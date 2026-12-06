@@ -163,7 +163,7 @@ penalties_short,ПЕН,PEN,PEN,PSO
 competition_reprezentacija,Репрезентација,Kombëtarja,Selección nacional,National team
 category_page_title,Натпревари по категорија,Ndeshjet sipas kategorisë,Partidos por categoría,Matches by category
 match_header_category,Категорија,Kategoria,Categoría,Category
-match_header_status,Наст.Nd.,Part.,Apps
+match_header_status,Наст.,Nd.,Part.,Apps
 national_team_all_time_stats,Статистика на сите времиња за репрезентацијата,Statistikat e të gjitha kohërave për Kombëtaren,Estadísticas de la selección,National team statistics
 category_header,Категорија,Kategoria,Categoría,Category
 player_stats_for_category,Статистика на фудбалерки за оваа категорија,Statistikat e lojtareve për këtë kategori,Estadísticas de jugadoras para esta categoría,Player statistics for this category
@@ -253,5 +253,10 @@ nav.ofl_tetovo,ОФЛ Тетово,OFL Tetovë,OFL Tetovo,OFL Tetovo
 nav.ofl_gostivar,ОФЛ Гостивар,OFL Gostivar,OFL Gostivar,OFL Gostivar
 nav.ofl_struga,ОФЛ Струга,OFL Strugë,OFL Struga,OFL Struga
 nav.pomali_petlinja_cat_base,Помали петлиња,Fëmijë të vegjël,Alevines,Younger kids
-category_other,Останато,Te tjera,Otras,Otherr
+category_other,Останато,Te tjera,Otras,Other
 share_match,Сподели,Shpërndaj,Compartir,Share
+theme_toggle_dark,Темен режим,Modaliteti i errët,Modo oscuro,Dark mode
+theme_toggle_light,Светол режим,Modaliteti i ndritshëm,Modo claro,Light mode
+footer_last_updated,Последно ажурирање:,Përditësimi i fundit:,Última actualización:,Last updated:
+footer_data_source,"Јавни податоци: ФФМ · Независен проект","Të dhëna publike: FFM · Projekt i pavarur","Datos públicos: FFM · Proyecto independiente","Public data: FFM · Independent project"
+gk_stats_short,Голманки,Portieret,Porteras,Goalkeepers

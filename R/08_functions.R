@@ -365,32 +365,78 @@ obtener_temporada_actual <- function() {
 ### 8.3. HTML Component Generation Functions
 
 #' @title Create the language selector.
-#' @description Generates links to switch between supported languages.
-#' @param idioma_pagina_actual The language code of the current page (e.g., "mk").
-#' @return An htmltools `div` object with the language links.
+#' @description Generates segmented buttons to switch between supported languages.
+#' @return An htmltools `div` object with the language buttons.
 crear_selector_idioma <- function() {
   tags$div(
     class = "language-selector",
-    style = "text-align: right; margin-bottom: 15px; font-size: 0.9em;",
+    role = "group",
+    `aria-label` = "Language",
     tagList(
       lapply(seq_along(IDIOMAS_SOPORTADOS), function(i) {
         lang_code <- IDIOMAS_SOPORTADOS[i]
         lang_name <- textos[[lang_code]][["lang_name"]] %||% lang_code
 
-        tag_element <- tags$a(
-          href = "#",
+        tags$button(
+          type = "button",
           class = "lang-btn",
           `data-lang` = lang_code,
-          onclick = sprintf("switchLanguage('%s'); return false;", lang_code),
-          paste0("[ ", lang_name, " ]")
+          onclick = sprintf("switchLanguage('%s');", lang_code),
+          lang_name
         )
-
-        if (i < length(IDIOMAS_SOPORTADOS)) {
-          tagList(tag_element, " ")
-        } else {
-          tag_element
-        }
       })
+    )
+  )
+}
+
+#' @title Create the top utility bar (language selector + theme toggle).
+#' @return An htmltools `div` object.
+crear_barra_utilidades <- function() {
+  tags$div(
+    class = "top-utility-bar",
+    crear_selector_idioma(),
+    tags$button(
+      type = "button",
+      id = "theme-toggle-btn",
+      class = "theme-toggle-btn",
+      onclick = "toggleTheme();",
+      `aria-pressed` = "false",
+      HTML('<svg class="theme-icon icon-moon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>'),
+      HTML('<svg class="theme-icon icon-sun" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>'),
+      tags$span(class = "theme-label theme-label-dark", t_html("theme_toggle_dark")),
+      tags$span(class = "theme-label theme-label-light", t_html("theme_toggle_light"))
+    )
+  )
+}
+
+#' @title Create the global site footer with last-updated timestamp.
+#' @param path_to_assets Relative path to the root docs/ directory.
+#' @return An htmltools `footer` object.
+crear_footer_html <- function(path_to_assets = ".") {
+  iso_ts <- if (exists("BUILD_TIMESTAMP_ISO", inherits = TRUE)) get("BUILD_TIMESTAMP_ISO", inherits = TRUE) else format(Sys.time(), tz = "UTC", format = "%Y-%m-%dT%H:%M:%SZ")
+  display_ts <- if (exists("BUILD_TIMESTAMP_MK", inherits = TRUE)) get("BUILD_TIMESTAMP_MK", inherits = TRUE) else format(Sys.time(), tz = "Europe/Skopje", format = "%Y-%m-%d · %H:%M %Z")
+
+  tags$footer(
+    class = "site-footer",
+    tags$div(
+      class = "site-footer-meta",
+      tags$div(
+        class = "site-footer-updated",
+        HTML('<svg class="site-footer-clock" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'),
+        tags$span(class = "site-footer-updated-label", t_html("footer_last_updated")),
+        " ",
+        tags$time(id = "site-last-updated", datetime = iso_ts, display_ts)
+      ),
+      tags$div(
+        class = "site-footer-source",
+        t_html("footer_data_source")
+      )
+    ),
+    tags$div(
+      class = "site-footer-links",
+      tags$a(href = file.path(path_to_assets, paste0(nombres_archivos_traducidos$about, ".html")), t_html("menu_about")),
+      tags$a(href = "https://www.instagram.com/zfudbalmk/", target = "_blank", rel = "noopener noreferrer", "@zfudbalmk"),
+      tags$a(href = "https://github.com/MarcosMarinM/zfudbalmk", target = "_blank", rel = "noopener noreferrer", "GitHub")
     )
   )
 }
@@ -413,7 +459,7 @@ crear_botones_navegacion <- function(path_to_lang_root = ".") {
 #' @param script_password The script tag for password protection.
 #' @param current_page_id A string identifying the current page for the navbar (e.g., "home", "players").
 #' @return A complete htmltools `html` object.
-crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets = ".", script_password = NULL, current_page_id = "home") {
+crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets = ".", script_password = NULL, current_page_id = "") {
   # In the flat architecture, assets are always at ./assets/ from root pages,
   # or ../assets/ from subfolders. path_to_assets handles this.
 
@@ -431,6 +477,8 @@ crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets
     IDIOMAS_SOPORTADOS
   ), auto_unbox = TRUE)
 
+  anti_fouc_script <- "(function(){try{var d=document.documentElement;var t=localStorage.getItem('zfudbalmk-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}d.setAttribute('data-theme',t);var p=new URLSearchParams(location.search).get('lang');var l=p||localStorage.getItem('zfudbalmk-lang')||'mk';if(['mk','sq','es','en'].indexOf(l)!==-1){d.lang=l;}}catch(e){}})();"
+
   tags$html(
     lang = IDIOMAS_SOPORTADOS[1],
     tags$head(
@@ -438,6 +486,7 @@ crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets
       tags$meta(name = "viewport", content = "width=device-width, initial-scale=1.0"),
       tags$title(titulo_pagina),
       tags$link(rel = "icon", type = "image/png", href = file.path(path_to_assets, "favicon.png")),
+      tags$script(HTML(anti_fouc_script)),
       tags$link(rel = "stylesheet", href = file.path(path_to_assets, nombres_carpetas_relativos$assets, "style.css")),
       script_password
     ),
@@ -447,12 +496,12 @@ crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets
       `data-search-prompt-msg` = search_prompt_json,
       tags$div(
         class = "container",
-        crear_selector_idioma(),
+        crear_barra_utilidades(),
 
         # --- Header with title and nav ---
         tags$div(
           class = "header-main",
-          tags$h1(tags$a(href = file.path(path_to_assets, "index.html"), style = "color: inherit; text-decoration: none;", t("site_title"))),
+          tags$h1(tags$a(href = file.path(path_to_assets, "index.html"), class = "site-brand-link", t("site_title"))),
           crear_barra_navegacion(path_to_root = path_to_assets, current_page_id = current_page_id)
         ),
         tags$div(
@@ -467,7 +516,8 @@ crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets
         tags$div(
           id = "main-content",
           contenido_principal
-        )
+        ),
+        crear_footer_html(path_to_assets = path_to_assets)
       ),
       tags$script(defer = NA, src = file.path(path_to_assets, nombres_carpetas_relativos$assets, "script.js"))
     )
@@ -1602,6 +1652,25 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
 }
 
 
+#' @title Map a classification style rule (key or hex) to a semantic CSS class.
+#' @param texto_key Translation key from classification_styles.txt.
+#' @param color Hex color fallback from classification_styles.txt.
+#' @return CSS class name ("zone-ucl", "zone-playoff", "zone-relegation") or NULL.
+obtener_clase_zona_clasificacion <- function(texto_key = NULL, color = NULL) {
+  k <- if (!is.null(texto_key) && length(texto_key) > 0 && !is.na(texto_key[1])) trimws(as.character(texto_key[1])) else ""
+  c_hex <- if (!is.null(color) && length(color) > 0 && !is.na(color[1])) toupper(trimws(as.character(color[1]))) else ""
+  if (k %in% c("legend_champions_league", "legend_direct_promotion", "legend_promotion") || c_hex == "#008000") {
+    return("zone-ucl")
+  }
+  if (k %in% c("legend_relegation_playoff", "legend_promotion_playoff") || c_hex == "#D4AF37") {
+    return("zone-playoff")
+  }
+  if (k == "legend_direct_relegation" || c_hex == "#FF0000") {
+    return("zone-relegation")
+  }
+  NULL
+}
+
 #' @title Create a simplified mini-standings table with a clickable header.
 #' @description Generates a container with a clickable competition title and a compact HTML table.
 #' @param comp_info A row from `competiciones_unicas_df`.
@@ -1659,16 +1728,20 @@ crear_tabla_clasificacion_portada <- function(comp_info, stats_clasificacion_por
           fila <- clasificacion_final_df[i, ]
           logo_src <- get_club_logo_path(fila$team, path_to_root = path_to_root)
 
-          estilo_borde <- ""
+          clase_zona <- NULL
+          estilo_borde <- NULL
           if (!is.null(estilos_comp)) {
             regla_match <- estilos_comp$reglas %>% filter(puesto == fila$Pos)
             if (nrow(regla_match) > 0) {
-              estilo_borde <- paste0("border-left: 3px solid ", regla_match[1, "color"], ";")
+              clase_zona <- obtener_clase_zona_clasificacion(regla_match[1, "texto_key"], regla_match[1, "color"])
+              if (is.null(clase_zona)) {
+                estilo_borde <- paste0("border-left: 3px solid ", regla_match[1, "color"], ";")
+              }
             }
           }
 
           tags$tr(
-            tags$td(style = estilo_borde, class = "pos-cell", fila$Pos),
+            tags$td(style = estilo_borde, class = paste(c("pos-cell", clase_zona), collapse = " "), fila$Pos),
             tags$td(class = "logo-cell", tags$img(class = "mini-logo", src = logo_src, loading = "lazy")),
             tags$td(class = "abbr-cell", tagList(lapply(IDIOMAS_SOPORTADOS, function(l) {
               abbr <- if (!is.null(abreviaturas_lang_df) && nrow(abreviaturas_lang_df) > 0) {
@@ -1973,7 +2046,12 @@ get_entity_name <- function(original_name_mk, lang) {
   return(nombre[1])
 }
 
-### 8.6. Path Definitions and Multilingual Directory Creation
+### 8.6. Path Definitions, Build Timestamp and Multilingual Directory Creation
+
+# 8.6.00. Canonical build timestamp (base R, Europe/Skopje CET/CEST)
+BUILD_TIMESTAMP_POSIX <- Sys.time()
+BUILD_TIMESTAMP_ISO   <- format(BUILD_TIMESTAMP_POSIX, tz = "UTC", format = "%Y-%m-%dT%H:%M:%SZ")
+BUILD_TIMESTAMP_MK    <- format(BUILD_TIMESTAMP_POSIX, tz = "Europe/Skopje", format = "%Y-%m-%d \u00b7 %H:%M %Z")
 
 # 8.6.0. CDN base URL for logos (served via jsDelivr from GitHub).
 CDN_LOGOS_URL <- "https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@main/Logos/"
