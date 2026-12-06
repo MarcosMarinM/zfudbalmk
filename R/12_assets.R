@@ -538,7 +538,7 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 .nav-links li a.active { background-color: var(--accent-brand); color: var(--text-on-accent); font-weight: 700; }
 .dropdown { position: relative; }
 .dropdown-content { display: none; position: absolute; right: 0; left: auto; background-color: var(--dropdown-bg); min-width: 220px; box-shadow: var(--shadow-dropdown); z-index: 1001; border-radius: var(--radius-md); border: 1px solid var(--dropdown-border); padding: 4px; }
-.dropdown-content a { color: var(--text-on-accent); font-weight: 600; padding: 10px 14px; text-decoration: none; display: block; text-align: left; border-radius: var(--radius-sm); }
+.dropdown-content a { color: var(--text-on-accent); font-weight: 600; padding: 10px 14px; text-decoration: none; display: block; text-align: left; border-radius: var(--radius-sm); white-space: nowrap; }
 .dropdown-content a:hover { background-color: var(--dropdown-hover-bg); text-decoration: none; }
 .dropdown:hover .dropdown-content { display: block; }
 .dropdown-content hr { border: 0; border-top: 1px solid var(--dropdown-border); margin: 5px 4px; }
@@ -552,6 +552,7 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
   .nav-links li { margin: 8px 0; width: 100%; max-width: 340px; text-align: center; }
   .nav-links li a { font-size: 1.25rem; background-color: transparent; }
   .dropdown-content { position: static; right: auto; left: auto; display: none; background-color: transparent; box-shadow: none; padding: 4px 0 4px 16px; border: none; min-width: 0; }
+  .dropdown-content a { white-space: normal; text-align: center; }
   .dropdown:hover .dropdown-content { display: none; }
   .dropdown.open .dropdown-content { display: block; }
   .dropdown .dropbtn { display: flex; align-items: center; justify-content: center; }
@@ -662,6 +663,8 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 .match-list--national .match-list-header,
 .match-list--national .match-list-row { grid-template-columns: 95px minmax(0, 1fr) 90px 60px 64px 60px; }
 .match-list-row.clickable-row { cursor: pointer; }
+a.match-list-row { text-decoration: none; color: inherit; }
+a.match-list-row:hover { text-decoration: none; }
 .match-list-row.clickable-row:hover { background-color: var(--bg-surface-hover); }
 .match-list-row.cancelled { opacity: 0.6; font-style: italic; cursor: default; }
 .cell-date { color: var(--text-muted); font-size: 0.85rem; white-space: nowrap; }
@@ -780,6 +783,8 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 .player-roster-table tbody tr:hover { background-color: var(--bg-surface-hover); }
 .player-roster-table tr:last-child td { border-bottom: none; }
 .player-info-cell .player-name { color: var(--accent-strong); font-weight: 700; }
+.player-name-link { color: inherit; text-decoration: none; }
+.player-name-link:hover { text-decoration: underline; }
 .player-info-cell .player-position { font-size: 0.85em; color: var(--text-muted); }
 
 .schedule-match-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 18px; }
@@ -1194,10 +1199,15 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 .sp-section-title { text-align: center; font-size: 1.25rem; margin-bottom: 18px; border-bottom: none; padding-bottom: 0; color: var(--text-primary); }
 .sp-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .sp-table th { background-color: var(--bg-surface-muted); color: var(--text-secondary); padding: 10px 12px; text-align: left; font-weight: 700; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 2px solid var(--border-default); }
+.sp-table th.sp-col-match,
+.sp-table .details-row .sp-table th.sp-col-match { text-align: center; }
 .sp-table td { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; color: var(--text-primary); }
 .sp-table tr:hover { background-color: var(--bg-surface-hover); }
 .sp-table a { color: inherit; text-decoration: none; }
 .sp-table a:hover { text-decoration: underline; color: var(--accent-strong); }
+.sp-table a.sp-match-link,
+.sp-table a.sp-match-link:hover { text-decoration: none; color: inherit; }
+.sp-table a.sp-match-link:hover .sp-team-name { text-decoration: underline; color: var(--accent-strong); }
 .sp-clickable-row { cursor: pointer; }
 .sp-clickable-row:hover { background-color: var(--accent-soft-bg); }
 .sp-match-cell {
@@ -1568,9 +1578,14 @@ function initializeSearch() {
         const suggestions = document.getElementById('search-suggestions');
         if(suggestions) suggestions.style.display = 'none';
       }
-      const clickableRow = event.target.closest('.clickable-row, .player-roster-table tbody tr');
+      const clickableRow = event.target.closest('.clickable-row, .sp-clickable-row, .player-roster-table tbody tr');
       if (clickableRow && clickableRow.dataset.href) {
-          if (event.target.closest('a')) return;
+          if (event.defaultPrevented || event.button !== 0 || event.shiftKey || event.altKey) return;
+          if (event.target.closest('a, button, input, select')) return;
+          if (event.metaKey || event.ctrlKey) {
+              window.open(clickableRow.dataset.href, '_blank', 'noopener');
+              return;
+          }
           window.location.href = clickableRow.dataset.href;
       }
   });
@@ -1867,9 +1882,9 @@ function initializeTeamProfilePage() {
       const position = t["position_" + player.posicion_final_unificada] || player.posicion_final_unificada || '';
       const playerName = player[`PlayerName_${currentLang}`] || player.PlayerName_mk || '';
       const playerURL = `${getBasePath()}igracki/${player.id}.html`;
-      html += `<tr onclick="window.location.href='${playerURL}'">
+      html += `<tr data-href="${playerURL}">
         <td>${player.dorsal_principal || '-'}</td>
-        <td><div class="player-info-cell"><div class="player-name">${playerName}</div><div class="player-position">${position}</div></div></td>
+        <td><div class="player-info-cell"><div class="player-name"><a href="${playerURL}" class="player-name-link">${playerName}</a></div><div class="player-position">${position}</div></div></td>
         <td style="text-align:center;">${player.Played || 0}</td><td style="text-align:center;">${player.Minutes || 0}</td>
         <td style="text-align:center;">${player.Goals || 0}</td>
         <td style="text-align:center;"><span class="card-icon-table yellow"></span> ${player.Yellows || 0}&nbsp;/&nbsp;<span class="card-icon-table red"></span> ${player.Reds || 0}</td>
@@ -1919,14 +1934,16 @@ function initializeTeamProfilePage() {
         const isCancelled = !!match.es_cancelado;
         const isOfficial = !!match.es_resultado_oficial;
         const hasLink = match.id_partido && (!isCancelled || isOfficial);
-        const matchURL = hasLink ? `${getBasePath()}natprevari/${match.id_partido}.html` : '#';
-        const rowClass = (isCancelled && !isOfficial) ? 'match-list-row cancelled' : 'match-list-row clickable-row';
+        const matchURL = hasLink ? `${getBasePath()}natprevari/${match.id_partido}.html` : '';
+        const rowTag = hasLink ? 'a' : 'div';
+        const hrefAttr = hasLink ? ` href="${matchURL}"` : '';
+        const rowClass = (isCancelled && !isOfficial) ? 'match-list-row cancelled' : (hasLink ? 'match-list-row clickable-row' : 'match-list-row');
         const scoreSuffix = isOfficial ? '*' : '';
         const scoreText = (isCancelled && !isOfficial) ? t.match_cancelled : `${match.goles_local}${scoreSuffix} : ${match.goles_visitante}${scoreSuffix}`;
-        html += `<div class="${rowClass}" onclick="${matchURL !== '#' ? `window.location.href='${matchURL}'` : ''}">
+        html += `<${rowTag} class="${rowClass}"${hrefAttr}>
           <div class="cell-date">${match.fecha}</div>
           <div class="cell-match"><span class="team-home">${match.local_lang} <img src="${match.home_logo_url}" class="team-logo-small" loading="lazy"></span><span class="match-score">${scoreText}</span><span class="team-away"><img src="${match.away_logo_url}" class="team-logo-small" loading="lazy"> ${match.visitante_lang}</span></div>
-          <div class="cell-competition">${match.CompeticionLang}</div></div>`;
+          <div class="cell-competition">${match.CompeticionLang}</div></${rowTag}>`;
     });
     html += '</div>';
     scheduleTableContainer.innerHTML = html;

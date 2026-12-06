@@ -564,19 +564,41 @@ crear_barra_navegacion <- function(path_to_root = ".", current_page_id = "home")
   }
 
   temporada_actual <- obtener_temporada_actual()
+  temporada_anterior <- if (grepl("^\\d{2}/\\d{2}$", temporada_actual)) {
+    sprintf(
+      "%02d/%02d",
+      as.integer(substr(temporada_actual, 1, 2)) - 1L,
+      as.integer(substr(temporada_actual, 4, 5)) - 1L
+    )
+  } else {
+    NA_character_
+  }
+  temporadas_nav <- unique(na.omit(c(temporada_actual, temporada_anterior)))
 
   # Preparar competiciones actuales para navegaci\u00f3n:
+  # - tomar la edici\u00f3n m\u00e1s reciente disponible por competici\u00f3n dentro de la
+  #   temporada actual o la inmediatamente anterior (evita que desaparezcan Copa,
+  #   Segunda o juveniles al iniciarse solo Prva liga en la nueva temporada)
   # - excluir siempre \u0411\u0430\u0440\u0430\u0436
   # - excluir variantes de \u041a\u0443\u043f + \u0415\u043b\u0438\u043c\u0438\u043d\u0430\u0446\u0438\u0458\u0430
   # - excluir amistosos
   competiciones_activas <- competiciones_unicas_df %>%
     filter(
-      competicion_temporada == temporada_actual,
+      competicion_temporada %in% temporadas_nav,
       !str_detect(competicion_nombre, regex("\u043f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438", ignore_case = TRUE)),
       !str_detect(competicion_nombre, regex("\\b\u0431\u0430\u0440\u0430\u0436\\b", ignore_case = TRUE)),
       !(str_detect(competicion_nombre, regex("(\u043a\u0443\u043f|kup)", ignore_case = TRUE)) &
           str_detect(competicion_nombre, regex("(\u0435\u043b\u0438\u043c\u0438\u043d\u0430\u0446\u0438\u0458\u0430|eliminacija)", ignore_case = TRUE)))
     ) %>%
+    mutate(
+      .is_current_season = competicion_temporada == temporada_actual,
+      .nav_season_num = suppressWarnings(as.integer(substr(as.character(competicion_temporada), 1, 2)))
+    ) %>%
+    arrange(desc(.is_current_season), desc(.nav_season_num)) %>%
+    group_by(competicion_nombre) %>%
+    slice(1) %>%
+    ungroup() %>%
+    select(-.is_current_season, -.nav_season_num) %>%
     mutate(
       categoria = str_squish(coalesce(as.character(categoria), "")),
       categoria_norm = normalizar_texto_nav(categoria),
@@ -596,6 +618,23 @@ crear_barra_navegacion <- function(path_to_root = ".", current_page_id = "home")
         comp_name_spans(c_item)
       )
     })
+  }
+
+  youth_comp_nav_spans <- function(c_item, max_age_val) {
+    tagList(
+      lapply(IDIOMAS_SOPORTADOS, function(lang) {
+        col <- paste0("nombre_completo_", lang)
+        nombre <- if (col %in% names(c_item)) c_item[[col]][1] else NA
+        if (is.null(nombre) || (length(nombre) == 1 && is.na(nombre))) {
+          nombre <- if ("competicion_nombre" %in% names(c_item)) c_item[["competicion_nombre"]][1] else "???"
+        }
+        if (!is.na(max_age_val) && is.finite(max_age_val)) {
+          prefix_lang <- textos[[lang]][["nav.sub_prefix"]] %||% "U"
+          nombre <- paste0(nombre, " (", prefix_lang, max_age_val, ")")
+        }
+        tags$span(class = paste0("lang-", lang), nombre)
+      })
+    )
   }
 
   # 0. Cubos Estrictos (Buckets)
@@ -644,13 +683,86 @@ crear_barra_navegacion <- function(path_to_root = ".", current_page_id = "home")
   # 1. \u041f\u0440\u0432\u0430 \u043b\u0438\u0433\u0430
   comp_dropdown_items <- append(comp_dropdown_items, crear_link_comp(df_prva))
 
-  # 2. \u0412\u0442\u043e\u0440\u0430 \u043b\u0438\u0433\u0430
-  comp_dropdown_items <- append(comp_dropdown_items, crear_link_comp(df_vtora))
-
-  # 3. \u041a\u0443\u043f na RM
+  # 2. \u041a\u0443\u043f \u043d\u0430 \u0420\u041c
   comp_dropdown_items <- append(comp_dropdown_items, crear_link_comp(df_kup_nacional))
 
-  # 4. \u0422\u0440\u0435\u0442\u0430 \u043b\u0438\u0433\u0430 (Submen\u00fa)
+  # 3. \u0412\u0442\u043e\u0440\u0430 \u043b\u0438\u0433\u0430
+  comp_dropdown_items <- append(comp_dropdown_items, crear_link_comp(df_vtora))
+
+  # 4. \u041c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0438 \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u0438 (directas en el men\u00fa, de mayor a menor edad oficial FFM)
+  mladinski_comps_df <- competiciones_activas %>%
+    filter(
+      is_youth_nav |
+        (
+          !str_detect(categoria_norm, "\u0441\u0435\u043d\u0438\u043e\u0440|senior") &
+            categoria != "" &
+            !str_detect(categoria_norm, "^\u0434\u0440\u0443\u0433\u0438$|^other$")
+        )
+    ) %>%
+    mutate(
+      categoria = if_else(is_youth_nav, categoria_nav, categoria),
+      max_age = case_when(
+        categoria == "\u041c\u043b\u0430\u0434\u0438\u043d\u0446\u0438" ~ 16,
+        categoria == "\u041a\u0430\u0434\u0435\u0442\u0438" ~ 14,
+        categoria == "\u041f\u0438\u043e\u043d\u0435\u0440\u0438" ~ 17,
+        categoria == "\u041c\u043b\u0430\u0434\u0438 \u041f\u0438\u043e\u043d\u0435\u0440\u0438" ~ 16,
+        categoria == "\u041f\u0435\u0442\u043b\u0438\u045a\u0430" ~ 15,
+        categoria == "\u041f\u043e\u043c\u0430\u043b\u0438 \u043f\u0435\u0442\u043b\u0438\u045a\u0430" ~ 14,
+        categoria == "\u0414\u0435\u0442\u0441\u043a\u0430 \u043b\u0438\u0433\u0430" ~ 13,
+        TRUE ~ max_age
+      )
+    )
+
+  if (nrow(mladinski_comps_df) > 0) {
+    cat_summary <- mladinski_comps_df %>%
+      group_by(categoria) %>%
+      summarise(max_age_cat = max(max_age, na.rm = TRUE), .groups = "drop") %>%
+      filter(is.finite(max_age_cat)) %>%
+      arrange(desc(max_age_cat))
+
+    for (i in seq_len(nrow(cat_summary))) {
+      current_cat <- cat_summary$categoria[i]
+      current_max_age <- cat_summary$max_age_cat[i]
+
+      cat_comps <- mladinski_comps_df %>%
+        filter(categoria == current_cat) %>%
+        mutate(
+          prio = case_when(
+            str_detect(competicion_nombre, "(?i)\u0441\u0443\u043f\u0435\u0440") ~ 1,
+            str_detect(competicion_nombre, "(?i)(\u043a\u0443\u043f|kup)") ~ 2,
+            str_detect(competicion_nombre, "(?i)\u043f\u0440\u0432\u0430") ~ 3,
+            str_detect(competicion_nombre, "(?i)\u0432\u0442\u043e\u0440\u0430") ~ 4,
+            str_detect(competicion_nombre, "(?i)\u0442\u0440\u0435\u0442\u0430") ~ 5,
+            TRUE ~ 6
+          )
+        ) %>%
+        arrange(prio, competicion_nombre)
+
+      if (nrow(cat_comps) == 1) {
+        c_item <- cat_comps[1, ]
+        comp_dropdown_items[[length(comp_dropdown_items) + 1]] <- tags$a(
+          href = file.path(path_to_root, nombres_carpetas_relativos$competiciones, paste0(c_item$competicion_id, ".html")),
+          youth_comp_nav_spans(c_item, current_max_age)
+        )
+      } else {
+        full_group_label <- category_label_spans(current_cat, current_max_age)
+        comp_links <- map(seq_len(nrow(cat_comps)), function(j) {
+          c_item <- cat_comps[j, ]
+          tags$a(
+            href = file.path(path_to_root, nombres_carpetas_relativos$competiciones, paste0(c_item$competicion_id, ".html")),
+            comp_name_spans(c_item)
+          )
+        })
+        comp_dropdown_items[[length(comp_dropdown_items) + 1]] <- tags$div(
+          class = "dropdown-submenu",
+          tags$a(href = "javascript:void(0)", class = "sub-dropbtn", tagList(full_group_label, " \u25B8")),
+          tags$div(class = "dropdown-submenu-content", comp_links)
+        )
+      }
+    }
+  }
+
+  # 5. \u0422\u0440\u0435\u0442\u0430 \u043b\u0438\u0433\u0430 (Submen\u00fa)
   items_treta <- crear_link_comp(df_treta)
   if (length(items_treta) > 0) {
     comp_dropdown_items[[length(comp_dropdown_items) + 1]] <- tags$div(
@@ -660,7 +772,7 @@ crear_barra_navegacion <- function(path_to_root = ".", current_page_id = "home")
     )
   }
 
-  # 5. \u041e\u043f\u0448\u0442\u0438\u043d\u0441\u043a\u0438 \u043b\u0438\u0433\u0438 (Dynamic sorting and grouping)
+  # 6. \u041e\u043f\u0448\u0442\u0438\u043d\u0441\u043a\u0438 \u043b\u0438\u0433\u0438 (Dynamic sorting and grouping)
   items_opstinski <- list()
 
   if (nrow(opstinski_comps_df) > 0) {
@@ -740,102 +852,6 @@ crear_barra_navegacion <- function(path_to_root = ".", current_page_id = "home")
       class = "dropdown-submenu",
       tags$a(href = "javascript:void(0)", class = "sub-dropbtn", tagList(t_html("nav.opstinski"), " \u25B8")),
       tags$div(class = "dropdown-submenu-content", items_opstinski)
-    )
-  }
-
-  # 6. \u041c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0438 \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u0438 (Oldest to youngest)
-  # Keep youth buckets even if source category is noisy (e.g., petlinja tagged as senior).
-  mladinski_comps_df <- competiciones_activas %>%
-    filter(
-      is_youth_nav |
-        (
-          !str_detect(categoria_norm, "\u0441\u0435\u043d\u0438\u043e\u0440|senior") &
-            categoria != "" &
-            !str_detect(categoria_norm, "^\u0434\u0440\u0443\u0433\u0438$|^other$")
-        )
-    ) %>%
-    mutate(
-      categoria = if_else(is_youth_nav, categoria_nav, categoria),
-      max_age = case_when(
-        categoria == "\u041c\u043b\u0430\u0434\u0438\u043d\u0446\u0438" ~ 16,
-        categoria == "\u041a\u0430\u0434\u0435\u0442\u0438" ~ 14,
-        categoria == "\u041f\u0438\u043e\u043d\u0435\u0440\u0438" ~ 17,
-        categoria == "\u041c\u043b\u0430\u0434\u0438 \u041f\u0438\u043e\u043d\u0435\u0440\u0438" ~ 16,
-        categoria == "\u041f\u0435\u0442\u043b\u0438\u045a\u0430" ~ 15,
-        categoria == "\u041f\u043e\u043c\u0430\u043b\u0438 \u043f\u0435\u0442\u043b\u0438\u045a\u0430" ~ 14,
-        categoria == "\u0414\u0435\u0442\u0441\u043a\u0430 \u043b\u0438\u0433\u0430" ~ 13,
-        TRUE ~ max_age
-      )
-
-    )
-
-  items_mladinski <- list()
-
-  if (nrow(mladinski_comps_df) > 0) {
-    cat_summary <- mladinski_comps_df %>%
-      group_by(categoria) %>%
-      summarise(max_age_cat = max(max_age, na.rm = TRUE), .groups = "drop") %>%
-      filter(is.finite(max_age_cat)) %>%
-      arrange(desc(max_age_cat))
-
-    for (i in seq_len(nrow(cat_summary))) {
-      current_cat <- cat_summary$categoria[i]
-      current_max_age <- cat_summary$max_age_cat[i]
-
-      # Label for category level
-      prefix <- t("nav.sub_prefix")
-      age_label <- paste0(prefix, current_max_age)
-
-      cat_key <- case_when(
-        current_cat == "\u041c\u043b\u0430\u0434\u0438\u043d\u0446\u0438" ~ "nav.mladinci_cat_base",
-        current_cat == "\u041a\u0430\u0434\u0435\u0442\u0438" ~ "nav.kadeti_cat_base",
-        current_cat == "\u041f\u0438\u043e\u043d\u0435\u0440\u0438" ~ "nav.pioneri_cat_base",
-        current_cat == "\u041c\u043b\u0430\u0434\u0438 \u041f\u0438\u043e\u043d\u0435\u0440\u0438" ~ "nav.ppioneri_cat_base",
-        current_cat == "\u041f\u0435\u0442\u043b\u0438\u045a\u0430" ~ "nav.petlinja_cat_base",
-        current_cat == "\u041f\u043e\u043c\u0430\u043b\u0438 \u043f\u0435\u0442\u043b\u0438\u045a\u0430" ~ "nav.pomali_petlinja_cat_base",
-        current_cat == "\u0414\u0435\u0442\u0441\u043a\u0430 \u043b\u0438\u0433\u0430" ~ "nav.detski_cat_base",
-        TRUE ~ NA_character_
-      )
-
-      # Multi-language category label construction (e.g., "Youth (U19)")
-      full_group_label <- category_label_spans(current_cat, current_max_age)
-
-      # All competitions in this category (Leagues + Cups)
-      cat_comps <- mladinski_comps_df %>%
-        filter(categoria == current_cat) %>%
-        mutate(
-          prio = case_when(
-            str_detect(competicion_nombre, "(?i)\u0441\u0443\u043f\u0435\u0440") ~ 1,
-            str_detect(competicion_nombre, "(?i)(\u043a\u0443\u043f|kup)") ~ 2,
-            str_detect(competicion_nombre, "(?i)\u043f\u0440\u0432\u0430") ~ 3,
-            str_detect(competicion_nombre, "(?i)\u0432\u0442\u043e\u0440\u0430") ~ 4,
-            str_detect(competicion_nombre, "(?i)\u0442\u0440\u0435\u0442\u0430") ~ 5,
-            TRUE ~ 6
-          )
-        ) %>%
-        arrange(prio, competicion_nombre)
-
-      comp_links <- map(seq_len(nrow(cat_comps)), function(j) {
-        c_item <- cat_comps[j, ]
-        tags$a(
-          href = file.path(path_to_root, nombres_carpetas_relativos$competiciones, paste0(c_item$competicion_id, ".html")),
-          comp_name_spans(c_item)
-        )
-      })
-
-      items_mladinski[[length(items_mladinski) + 1]] <- tags$div(
-        class = "dropdown-submenu",
-        tags$a(href = "javascript:void(0)", class = "sub-dropbtn", tagList(full_group_label, " \u25B8")),
-        tags$div(class = "dropdown-submenu-content", comp_links)
-      )
-    }
-  }
-
-  if (length(items_mladinski) > 0) {
-    comp_dropdown_items[[length(comp_dropdown_items) + 1]] <- tags$div(
-      class = "dropdown-submenu",
-      tags$a(href = "javascript:void(0)", class = "sub-dropbtn", tagList(t_html("nav.mladinski"), " \u25B8")),
-      tags$div(class = "dropdown-submenu-content", items_mladinski)
     )
   }
 
