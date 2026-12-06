@@ -351,6 +351,13 @@ if (hubo_cambios) {
       script_password_lang <- NULL
     }
 
+    # Canonical match subset used across legacy generation blocks.
+    # NOTE: Do NOT filter out cancelled/official-result matches here.
+    # They need to appear in competition hubs and team schedules.
+    valid_partidos_df <- partidos_df %>%
+      mutate(es_cancelado = if ("es_cancelado" %in% names(.)) coalesce(es_cancelado, FALSE) else FALSE) %>%
+      filter(!is.na(id_partido))
+
     if (GENERAR_PAGINAS_ESTATICAS) {
     # 13.1.2. Generate Home Page (Portal) with Latest Results and Standings.
     message("   > Generating new dynamic index.html...")
@@ -390,13 +397,6 @@ if (hubo_cambios) {
     } else {
       tibble(original_mk = character(), lang = character(), abbreviation = character())
     }
-
-    # Canonical match subset used across legacy generation blocks.
-    # NOTE: Do NOT filter out cancelled/official-result matches here.
-    # They need to appear in competition hubs and team schedules.
-    valid_partidos_df <- partidos_df %>%
-      mutate(es_cancelado = if ("es_cancelado" %in% names(.)) coalesce(es_cancelado, FALSE) else FALSE) %>%
-      filter(!is.na(id_partido))
 
     lista_componentes_html <- map(competiciones_en_portada_mk, function(nombre_comp_mk) {
       comp_info <- competiciones_unicas_df %>%
@@ -926,7 +926,7 @@ if (hubo_cambios) {
             map(jornadas_comp, function(j) {
               partidos_jornada <- partidos_comp %>%
                 filter(jornada == j) %>%
-                arrange(local)
+                ordenar_partidos_jornada()
               clave_jornada_copa <- unname(mapa_claves_ronda_copa[str_squish(as.character(j))])
               header_text <- if (is_friendly_comp) {
                 as.character(j)
@@ -1178,7 +1178,7 @@ if (hubo_cambios) {
           datos_jornadas_json <- map(jornadas_comp, function(j) {
             partidos_jornada <- partidos_comp %>%
               filter(jornada == j) %>%
-              arrange(local)
+              ordenar_partidos_jornada()
 
             partidos_data <- map(1:nrow(partidos_jornada), function(k) {
               partido <- partidos_jornada[k, ]

@@ -1130,6 +1130,60 @@ ordenar_jornadas <- function(jornadas_vector, descendente = FALSE) {
   df |> pull(jornada)
 }
 
+#' @title Order matches within a competition round.
+#' @description Sorts round matches chronologically by ascending date and kick-off time,
+#' breaking ties by ascending numeric match ID. Administrative/official-result matches
+#' without a real kick-off time (NA, empty, or "00:00") are always placed at the end
+#' of their round; official-result matches with a real kick-off time stay in their
+#' chronological slot.
+#' @param df Dataframe of matches belonging to a single round.
+#' @return The input dataframe ordered deterministically.
+ordenar_partidos_jornada <- function(df) {
+  if (is.null(df) || nrow(df) <= 1) {
+    return(df)
+  }
+
+  n <- nrow(df)
+  fecha_raw <- if ("fecha" %in% names(df)) trimws(as.character(df$fecha)) else rep(NA_character_, n)
+  hora_raw  <- if ("hora" %in% names(df)) trimws(as.character(df$hora)) else rep(NA_character_, n)
+  id_raw    <- if ("id_partido" %in% names(df)) trimws(as.character(df$id_partido)) else rep(NA_character_, n)
+  local_raw <- if ("local" %in% names(df)) as.character(df$local) else rep("", n)
+  visit_raw <- if ("visitante" %in% names(df)) as.character(df$visitante) else rep("", n)
+  oficial_lgl <- if ("es_resultado_oficial" %in% names(df)) {
+    !is.na(df$es_resultado_oficial) & as.logical(df$es_resultado_oficial)
+  } else {
+    rep(FALSE, n)
+  }
+
+  fecha_num <- suppressWarnings(as.numeric(as.Date(fecha_raw, format = "%d.%m.%Y")))
+  fecha_sort <- ifelse(is.na(fecha_num), Inf, fecha_num)
+
+  # Parse HH:MM or HH:MM:SS into seconds since midnight; treat NA, "", and 00:00(:00) as missing kick-off time
+  m_hora <- stringr::str_match(hora_raw, "^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$")
+  h_int <- suppressWarnings(as.integer(m_hora[, 2]))
+  min_int <- suppressWarnings(as.integer(m_hora[, 3]))
+  sec_int <- suppressWarnings(as.integer(ifelse(is.na(m_hora[, 4]) | m_hora[, 4] == "", "0", m_hora[, 4])))
+  hora_valid <- !is.na(h_int) & !is.na(min_int) & !is.na(sec_int) &
+    h_int >= 0L & h_int <= 23L & min_int >= 0L & min_int <= 59L & sec_int >= 0L & sec_int <= 59L
+  hora_sec <- ifelse(hora_valid, h_int * 3600 + min_int * 60 + sec_int, NA_real_)
+  hora_sec[!is.na(hora_sec) & hora_sec == 0] <- NA_real_
+
+  has_real_hora <- !is.na(hora_sec)
+  is_admin_sin_hora <- oficial_lgl & !has_real_hora
+
+  bucket_sort <- ifelse(is_admin_sin_hora, 1L, 0L)
+  hora_sort <- ifelse(has_real_hora, hora_sec, Inf)
+
+  id_num <- suppressWarnings(as.numeric(id_raw))
+  id_sort <- ifelse(is.na(id_num), Inf, id_num)
+
+  local_sort <- ifelse(is.na(local_raw), "", local_raw)
+  visit_sort <- ifelse(is.na(visit_raw), "", visit_raw)
+
+  ord <- order(bucket_sort, fecha_sort, hora_sort, id_sort, local_sort, visit_sort)
+  df[ord, , drop = FALSE]
+}
+
 #' @title Generate search index entries for a given entity type.
 #' @param df Dataframe with columns: original_name, current_lang_name, latin_name.
 #' @param nombres_filtro Character vector of names to include.
