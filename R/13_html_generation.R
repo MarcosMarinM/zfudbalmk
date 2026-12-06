@@ -775,6 +775,32 @@ if (hubo_cambios) {
     # 13.1.3. Generate Competition Pages.
     if (GENERAR_PAGINAS_COMPETICION) {
       message("   > Generating competition pages...")
+      apariciones_equipo_hub_map <- if (exists("apariciones_df") && nrow(apariciones_df) > 0) {
+        apariciones_df %>%
+          filter(!is.na(id), !is.na(equipo)) %>%
+          distinct(id_partido, id, equipo_ap = equipo)
+      } else {
+        tibble(id_partido = character(), id = character(), equipo_ap = character())
+      }
+      entidades_club_hub_map <- if (exists("entidades_maestro_df") && nrow(entidades_maestro_df) > 0) {
+        entidades_maestro_df %>%
+          select(original_name, starts_with("translated_name_")) %>%
+          tidyr::pivot_longer(cols = starts_with("translated_name_"), names_to = "lang_col", values_to = "tname") %>%
+          filter(!is.na(tname), nzchar(trimws(tname))) %>%
+          mutate(tname_norm = tolower(str_squish(as.character(tname)))) %>%
+          distinct(tname_norm, original_name)
+      } else {
+        tibble(tname_norm = character(), original_name = character())
+      }
+      norm_club_hub <- function(x) {
+        y <- tolower(str_squish(as.character(x)))
+        y <- str_replace(y, "^(zhfk|zfk|shfk|fk|\u0436\u0444\u043a|\u0448\u0444\u043a|\u0444\u043a)\\s+", "")
+        dig <- c("zh"="\u0436","sh"="\u0448","ch"="\u0447","nj"="\u045a","lj"="\u0459","kj"="\u045c","gj"="\u0453","dz"="\u0455","dj"="\u045f")
+        sim <- c("a"="\u0430","b"="\u0431","c"="\u0446","d"="\u0434","e"="\u0435","f"="\u0444","g"="\u0433","h"="\u0445","i"="\u0438","j"="\u0458","k"="\u043a","l"="\u043b","m"="\u043c","n"="\u043d","o"="\u043e","p"="\u043f","r"="\u0440","s"="\u0441","t"="\u0442","u"="\u0443","v"="\u0432","z"="\u0437","\u010d"="\u0447","\u0161"="\u0448","\u017e"="\u0436","\u0111"="\u0453","\u0107"="\u045c","\u00e7"="\u0447")
+        y <- str_replace_all(y, dig)
+        y <- str_replace_all(y, sim)
+        str_squish(str_replace(y, "^(\u0436\u0444\u043a|\u0448\u0444\u043a|\u0444\u043a)\\s+", ""))
+      }
       walk(1:nrow(competiciones_unicas_df), function(i) {
         comp_info <- competiciones_unicas_df[i, ]
         comp_id <- comp_info$competicion_id
@@ -1186,47 +1212,88 @@ if (hubo_cambios) {
               # Goal scorers for share snapshot
               goles_local_list <- list()
               goles_visitante_list <- list()
-              if (exists("goles_df_unificado") && "id_partido" %in% names(goles_df_unificado) && !is.na(partido$id_partido) && !is_placeholder_match && !is_cancelled) {
+              if (exists("goles_df_unificado") && "id_partido" %in% names(goles_df_unificado) && !is.na(partido$id_partido) && !is_placeholder_match && (!is_cancelled || is_official)) {
                 goles_match <- goles_df_unificado %>%
                   filter(id_partido == partido$id_partido, tipo %in% c("Normal", "Autogol")) %>%
-                  left_join(jugadoras_lang_df, by = "id")
+                  left_join(jugadoras_lang_df, by = "id") %>%
+                  left_join(apariciones_equipo_hub_map, by = c("id_partido", "id"))
                 if (nrow(goles_match) > 0) {
                   if (!"equipo_acreditado" %in% names(goles_match)) {
                     goles_match <- goles_match %>% mutate(equipo_acreditado = NA_character_)
                   }
-                  local_norm <- tolower(str_trim(partido$local))
-                  visitante_norm <- tolower(str_trim(partido$visitante))
+                  if (!"equipo_jugadora" %in% names(goles_match)) {
+                    goles_match <- goles_match %>% mutate(equipo_jugadora = NA_character_)
+                  }
+                  local_norm <- norm_club_hub(partido$local)
+                  visitante_norm <- norm_club_hub(partido$visitante)
                   goles_match <- goles_match %>%
                     mutate(
-                      is_local = !is.na(equipo_acreditado) & tolower(str_trim(equipo_acreditado)) == local_norm,
-                      is_visitante = !is.na(equipo_acreditado) & tolower(str_trim(equipo_acreditado)) == visitante_norm,
-                      is_autogol = tipo == "Autogol"
+                      eq_ac_lower = tolower(str_squish(as.character(equipo_acreditado)))
                     ) %>%
+                    left_join(entidades_club_hub_map, by = c("eq_ac_lower" = "tname_norm")) %>%
                     mutate(
-                      goal_for_local = ifelse(is_autogol, is_visitante, is_local),
-                      goal_for_visitante = ifelse(is_autogol, is_local, is_visitante)
+                      is_autogol = tipo == "Autogol",
+                      eq_jug_norm = norm_club_hub(equipo_jugadora),
+                      eq_ac_norm = norm_club_hub(coalesce(original_name, equipo_acreditado)),
+                      # Determine the scorer's own team first (apariciones_df -> equipo_jugadora)
+                      is_player_local = case_when(
+                        !is.na(equipo_ap) & equipo_ap == partido$local ~ TRUE,
+                        !is.na(equipo_ap) & equipo_ap == partido$visitante ~ FALSE,
+                        !is.na(eq_jug_norm) & nzchar(eq_jug_norm) & eq_jug_norm == local_norm ~ TRUE,
+                        !is.na(eq_jug_norm) & nzchar(eq_jug_norm) & eq_jug_norm == visitante_norm ~ FALSE,
+                        !is.na(eq_jug_norm) & nzchar(local_norm) & str_detect(eq_jug_norm, fixed(local_norm)) ~ TRUE,
+                        !is.na(eq_jug_norm) & nzchar(visitante_norm) & str_detect(eq_jug_norm, fixed(visitante_norm)) ~ FALSE,
+                        TRUE ~ NA
+                      ),
+                      # Fallback beneficiary side from equipo_acreditado (already the credited team on Autogol)
+                      ac_for_local = case_when(
+                        !is.na(original_name) & original_name == partido$local ~ TRUE,
+                        !is.na(original_name) & original_name == partido$visitante ~ FALSE,
+                        !is.na(eq_ac_norm) & nzchar(eq_ac_norm) & eq_ac_norm == local_norm ~ TRUE,
+                        !is.na(eq_ac_norm) & nzchar(eq_ac_norm) & eq_ac_norm == visitante_norm ~ FALSE,
+                        !is.na(eq_ac_norm) & nzchar(local_norm) & str_detect(eq_ac_norm, fixed(local_norm)) ~ TRUE,
+                        !is.na(eq_ac_norm) & nzchar(visitante_norm) & str_detect(eq_ac_norm, fixed(visitante_norm)) ~ FALSE,
+                        TRUE ~ NA
+                      ),
+                      goal_for_local = if_else(
+                        !is.na(is_player_local),
+                        if_else(is_autogol, !is_player_local, is_player_local),
+                        ac_for_local
+                      ),
+                      minuto_num = suppressWarnings(as.numeric(minuto)),
+                      minuto_sort = vapply(minuto_num, calcular_minuto_sort, numeric(1))
+                    ) %>%
+                    arrange(minuto_sort)
+
+                  format_hub_goal_item <- function(g) {
+                    nombre_html <- if ("PlayerName_mk" %in% names(g) && !is.na(g$PlayerName_mk) && nzchar(trimws(g$PlayerName_mk))) {
+                      as.character(player_name_spans_from_row(g))
+                    } else if ("jugadora" %in% names(g) && !is.na(g$jugadora) && nzchar(trimws(g$jugadora))) {
+                      as.character(entity_name_spans(g$jugadora))
+                    } else {
+                      as.character(player_name_spans_from_row(g))
+                    }
+                    min_txt <- if ("minuto" %in% names(g) && !is.na(g$minuto) && nzchar(trimws(as.character(g$minuto)))) {
+                      m_num <- suppressWarnings(as.numeric(g$minuto))
+                      m_fmt <- if (!is.na(m_num)) formatear_minuto_partido(m_num) else as.character(g$minuto)
+                      paste0(m_fmt, "'")
+                    } else {
+                      ""
+                    }
+                    list(
+                      nombre = nombre_html,
+                      minuto = min_txt,
+                      is_autogol = isTRUE(g$is_autogol)
                     )
-                  goles_local_df <- goles_match %>% filter(goal_for_local)
-                  goles_visitante_df <- goles_match %>% filter(goal_for_visitante)
+                  }
+
+                  goles_local_df <- goles_match %>% filter(goal_for_local %in% TRUE)
+                  goles_visitante_df <- goles_match %>% filter(goal_for_local %in% FALSE)
                   if (nrow(goles_local_df) > 0) {
-                    goles_local_list <- map(1:nrow(goles_local_df), function(gi) {
-                      g <- goles_local_df[gi, ]
-                      list(
-                        nombre = as.character(player_name_spans_from_row(g)),
-                        minuto = if ("minuto" %in% names(g) && !is.na(g$minuto)) paste0(g$minuto, "'") else "",
-                        is_autogol = isTRUE(g$is_autogol)
-                      )
-                    })
+                    goles_local_list <- map(seq_len(nrow(goles_local_df)), function(gi) format_hub_goal_item(goles_local_df[gi, ]))
                   }
                   if (nrow(goles_visitante_df) > 0) {
-                    goles_visitante_list <- map(1:nrow(goles_visitante_df), function(gi) {
-                      g <- goles_visitante_df[gi, ]
-                      list(
-                        nombre = as.character(player_name_spans_from_row(g)),
-                        minuto = if ("minuto" %in% names(g) && !is.na(g$minuto)) paste0(g$minuto, "'") else "",
-                        is_autogol = isTRUE(g$is_autogol)
-                      )
-                    })
+                    goles_visitante_list <- map(seq_len(nrow(goles_visitante_df)), function(gi) format_hub_goal_item(goles_visitante_df[gi, ]))
                   }
                 }
               }
@@ -1438,7 +1505,8 @@ if (hubo_cambios) {
               match_cancelled = as.character(t_html("match_cancelled")),
               no_matches_in_round = as.character(t_html("match_timeline_no_events")),
               share_round = as.character(t_html("share_round")),
-              results_title = as.character(t_html("match_header_results")),
+              results_title = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["match_header_results"]] %||% "Results"), IDIOMAS_SOPORTADOS),
+              own_goal = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["own_goal_label"]] %||% "(OG)"), IDIOMAS_SOPORTADOS),
               season = as.character(t_html("player_season"))
             )
           ), auto_unbox = TRUE, na = "null")
@@ -2880,6 +2948,12 @@ normalize_team_name <- function(x) {
             # --- 3.2. Preparaci\u00f3n de datos avanzada ---
             stadium_principal_mk <- find_main_stadium(team_mk, valid_partidos_df, estadios_df)
             stadium_principal_spans <- if (!is.na(stadium_principal_mk)) entity_name_spans(stadium_principal_mk) else NULL
+            stadium_principal_slug <- if (!is.na(stadium_principal_mk) && nzchar(trimws(stadium_principal_mk))) generar_id_seguro(stadium_principal_mk) else NA_character_
+            stadium_principal_href <- if (!is.na(stadium_principal_slug) && nzchar(stadium_principal_slug) && !(exists("stadium_ids_to_skip") && stadium_principal_slug %in% stadium_ids_to_skip)) {
+              file.path("..", nombres_carpetas_relativos$estadios, paste0(stadium_principal_slug, ".html"))
+            } else {
+              NULL
+            }
 
             ruta_logo_principal <- get_club_logo_path(team_mk)
 
@@ -3036,7 +3110,18 @@ normalize_team_name <- function(x) {
                   tags$div(
                     class = "info-item",
                     tags$div(class = "info-icon", HTML('<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 -960 960 960" width="24"><path d="M480-480q33 0 56.5-23.5T560-560q0-33-23.5-56.5T480-640q-33 0-56.5 23.5T400-560q0 33 23.5 56.5T480-480Zm0 400Q319-217 239.5-334.5T160-552q0-150 96.5-239T480-880q127 0 223.5 89T800-552q0 100-79.5 217.5T480-80Z"/></svg>')),
-                    tags$div(class = "info-text", tags$span(class = "info-label", t_html("match_stadium")), tags$span(class = "info-value", stadium_principal_spans))
+                    tags$div(
+                      class = "info-text",
+                      tags$span(class = "info-label", t_html("match_stadium")),
+                      tags$span(
+                        class = "info-value",
+                        if (!is.null(stadium_principal_href)) {
+                          tags$a(href = stadium_principal_href, class = "team-stadium-link", stadium_principal_spans)
+                        } else {
+                          stadium_principal_spans
+                        }
+                      )
+                    )
                   )
                 }
               )

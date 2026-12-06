@@ -599,14 +599,14 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 
 .stats-summary-card { position: relative; background-color: var(--bg-surface-raised); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); padding: 26px 20px 20px; margin-bottom: 36px; border: 1px solid var(--border-subtle); }
 .season-tag { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); background-color: var(--accent-brand); color: var(--text-on-accent); font-weight: 700; padding: 4px 16px; border-radius: var(--radius-pill); font-size: 0.85rem; }
-.stats-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; text-align: center; }
-.stat-item { padding: 8px 0; }
-.stat-icon { height: 30px; width: 30px; margin: 0 auto 8px auto; color: var(--accent-strong); }
-.stat-icon.card-icon { height: 26px; width: 19px; border-radius: 3px; }
+.stats-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 10px; text-align: center; align-items: start; }
+.stat-item { display: grid; grid-template-rows: 30px 34px minmax(2.4em, auto); row-gap: 6px; justify-items: center; align-items: center; padding: 8px 4px; }
+.stat-icon { display: block; height: 28px; width: 28px; margin: 0; color: var(--accent-strong); }
+.stat-icon.card-icon { height: 24px; width: 18px; border-radius: 3px; box-sizing: border-box; }
 .stat-icon.card-icon.yellow { background-color: var(--card-yellow-bg); border: 1px solid var(--card-yellow-border); }
 .stat-icon.card-icon.red { background-color: var(--card-red-bg); border: 1px solid var(--card-red-border); }
-.stat-value { font-size: 1.9rem; font-weight: 700; color: var(--text-primary); display: block; line-height: 1; font-variant-numeric: tabular-nums; }
-.stat-label { font-size: 0.8rem; color: var(--text-muted); margin-top: 6px; display: block; }
+.stat-value { font-size: 1.85rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; justify-content: center; height: 34px; line-height: 1; margin: 0; font-variant-numeric: tabular-nums; }
+.stat-label { font-size: 0.8rem; line-height: 1.2; color: var(--text-muted); margin: 0; display: block; align-self: start; }
 
 .season-accordion-container h3 { text-align: center; border: none; color: var(--text-primary); }
 .season-accordion { border: 1px solid var(--border-default); border-radius: var(--radius-md); margin-bottom: 10px; overflow: hidden; background-color: var(--bg-surface); }
@@ -633,11 +633,10 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
   .player-profile-header-new { flex-direction: column; align-items: flex-start; gap: 18px; }
   .player-name-new { font-size: 1.75rem; text-align: left; }
   .player-bio { width: 100%; }
-  .stats-grid { grid-template-columns: repeat(3, 1fr); }
-  .stat-item { margin-bottom: 8px; }
+  .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
-  .stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .sub-tab-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
@@ -723,6 +722,8 @@ a.match-list-row:hover { text-decoration: none; }
 .info-text { display: flex; flex-direction: column; min-width: 0; }
 .info-label { font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600; letter-spacing: 0.03em; }
 .info-value { font-size: 0.92rem; font-weight: 600; color: var(--text-primary); overflow-wrap: break-word; }
+.info-value a.team-stadium-link { color: var(--accent-strong); text-decoration: none; transition: color 0.15s ease; }
+.info-value a.team-stadium-link:hover { text-decoration: underline; }
 @media (max-width: 640px) {
   .team-header-container-v5 { gap: 16px; }
   .team-logo-main img { width: 64px; height: 64px; }
@@ -2067,16 +2068,18 @@ function ensureRubikFont() {
 
 function buildScorerGroups(goals, extractName, ogLabel) {
     var order = [];
-    var byName = {};
+    var byKey = {};
     (goals || []).forEach(function (g) {
       var rawName = extractName(g.player || '') || '';
       var ownGoalText = String(ogLabel || '(OG)').replace(/[()]/g, '').trim();
-      var name = g.is_autogol ? ownGoalText : rawName;
+      var isOg = !!g.is_autogol;
+      var name = isOg ? ownGoalText : rawName;
+      var key = (isOg ? 'og:' : 'p:') + name;
       var minute = String(g.minute || '').replace(/'/g, '').trim();
-      if (!byName[name]) { byName[name] = []; order.push(name); }
-      if (minute) byName[name].push(minute);
+      if (!byKey[key]) { byKey[key] = { name: name, minutes: [], isOwnGoal: isOg }; order.push(key); }
+      if (minute) byKey[key].minutes.push(minute);
     });
-    return order.map(function (name) { return { name: name, minutes: byName[name] }; });
+    return order.map(function (k) { return byKey[k]; });
 }
 
 function snapshotFont(ctx, weight, size) {
@@ -2209,21 +2212,42 @@ function snapshotClamp(value, lo, hi) {
     return Math.max(lo, Math.min(hi, value));
 }
 
+function normalizeScorerToken(word) {
+    return String(word || '').split('-').map(function (seg) {
+      var chars = Array.from(seg);
+      if (!chars.length) return '';
+      var first = chars[0].toUpperCase();
+      var rest = chars.slice(1).join('');
+      var isAllUpper = seg.length > 1 && seg === seg.toUpperCase() && seg !== seg.toLowerCase();
+      return first + (isAllUpper ? rest.toLowerCase() : rest);
+    }).join('-');
+}
+
 function roundScorerNameGroups(groups) {
     var list = groups || [];
-    var parts = list.map(function (g) { return String(g.name || '').trim().split(/\s+/).filter(Boolean); });
-    var surnames = parts.map(function (p) { return p.length ? p[p.length - 1] : ''; });
-    var surnameCount = {};
-    surnames.forEach(function (s) { surnameCount[s] = (surnameCount[s] || 0) + 1; });
-    var display = parts.map(function (p, i) {
-      var sn = surnames[i];
-      if (surnameCount[sn] > 1 && p.length > 1) return p[0].charAt(0) + '. ' + sn;
-      return sn;
+    var entries = list.map(function (g) {
+      var raw = String(g.name || '').replace(/\s+/g, ' ').trim();
+      if (g.isOwnGoal) return { parts: [raw], label: raw, isOwnGoal: true };
+      var parts = raw ? raw.split(' ').filter(Boolean) : [];
+      if (parts.length === 0) return { parts: [], label: '', isOwnGoal: false };
+      var surname = normalizeScorerToken(parts[parts.length - 1]);
+      if (parts.length === 1) return { parts: [surname], surname: surname, label: surname, isOwnGoal: false };
+      var firstChars = Array.from(parts[0]);
+      var initial = firstChars.length ? firstChars[0].toUpperCase() : '';
+      var label = initial ? initial + '. ' + surname : surname;
+      return { parts: parts, surname: surname, label: label, isOwnGoal: false };
     });
-    var displayCount = {};
-    display.forEach(function (d) { displayCount[d] = (displayCount[d] || 0) + 1; });
+    var labelCount = {};
+    entries.forEach(function (e) {
+      if (!e.isOwnGoal && e.label) labelCount[e.label] = (labelCount[e.label] || 0) + 1;
+    });
     return list.map(function (g, i) {
-      return { name: displayCount[display[i]] > 1 ? parts[i].join(' ') : display[i], minutes: g.minutes };
+      var e = entries[i];
+      var outName = e.label;
+      if (!e.isOwnGoal && e.parts.length > 1 && labelCount[e.label] > 1) {
+        outName = normalizeScorerToken(e.parts[0]) + ' ' + e.surname;
+      }
+      return { name: outName, minutes: g.minutes };
     });
 }
 
@@ -2378,11 +2402,25 @@ async function shareMatchSnapshot() {
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = url;
+        const tryLoad = (src, useCors, onFail) => {
+          const img = new Image();
+          if (useCors) img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = onFail;
+          img.src = src;
+        };
+        const filename = String(url).split('/').pop();
+        let decoded = filename;
+        try { decoded = decodeURIComponent(filename); } catch (e) {}
+        const localFallback = `${getBasePath()}assets/logos/${encodeURIComponent(decoded)}`;
+        const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+        tryLoad(url, true, () => {
+          if (localFallback && localFallback !== url) {
+            tryLoad(localFallback, !isHttpOrigin, () => resolve(null));
+          } else {
+            resolve(null);
+          }
+        });
       });
 
       const [homeLogo, awayLogo] = await Promise.all([
@@ -2548,16 +2586,36 @@ function initializeCompetitionHub() {
       const ctx = canvas.getContext('2d');
 
       const tr = hubData.translations || {};
-      const pickLang = (obj) => (obj && (obj[currentLang] || obj.mk || obj.en)) || '';
-      const ogLabel = pickLang(tr.own_goal) || 'OG';
+      const resolveTr = (val, fallback) => {
+        if (!val) return fallback || '';
+        if (typeof val === 'string') return extractCurrentLangText(val, currentLang).trim() || (fallback || '');
+        return val[currentLang] || val.mk || val.en || fallback || '';
+      };
+      const defaultResultsByLang = { mk: '\u0420\u0435\u0437\u0443\u043b\u0442\u0430\u0442\u0438', sq: 'Rezultatet', es: 'Resultados', en: 'Results' };
+      const defaultOgByLang = { mk: '(\u0410\u0413)', sq: '(AG)', es: '(AG)', en: '(OG)' };
+      const ogLabel = resolveTr(tr.own_goal, defaultOgByLang[currentLang] || '(OG)');
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = url;
+        const tryLoad = (src, useCors, onFail) => {
+          const img = new Image();
+          if (useCors) img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = onFail;
+          img.src = src;
+        };
+        const filename = String(url).split('/').pop();
+        let decoded = filename;
+        try { decoded = decodeURIComponent(filename); } catch (e) {}
+        const localFallback = `${getBasePath()}assets/logos/${encodeURIComponent(decoded)}`;
+        const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+        tryLoad(url, true, () => {
+          if (localFallback && localFallback !== url) {
+            tryLoad(localFallback, !isHttpOrigin, () => resolve(null));
+          } else {
+            resolve(null);
+          }
+        });
       });
 
       const partidos = roundData.partidos.slice(0, 10);
@@ -2573,21 +2631,22 @@ function initializeCompetitionHub() {
 
       const matches = partidos.map((p, i) => {
         const toGroup = (list) => (list || []).map((g) => ({ player: g.nombre, minute: g.minuto, is_autogol: g.is_autogol }));
-        const scoreText = p.es_cancelado
+        const isCancelledNoResult = !!p.es_cancelado && !p.es_resultado_oficial;
+        const scoreText = isCancelledNoResult
           ? extractCurrentLangText(tr.match_cancelled || '', currentLang)
           : String(p.resultado || '').replace(/\s*-\s*/g, ':');
         return {
           homeName: extractCurrentLangText(p.local_lang || '', currentLang),
           awayName: extractCurrentLangText(p.visitante_lang || '', currentLang),
           scoreText: scoreText,
-          homeScorers: p.es_cancelado ? [] : buildScorerGroups(toGroup(p.goles_local), (h) => extractCurrentLangText(h, currentLang), ogLabel),
-          awayScorers: p.es_cancelado ? [] : buildScorerGroups(toGroup(p.goles_visitante), (h) => extractCurrentLangText(h, currentLang), ogLabel),
+          homeScorers: isCancelledNoResult ? [] : buildScorerGroups(toGroup(p.goles_local), (h) => extractCurrentLangText(h, currentLang), ogLabel),
+          awayScorers: isCancelledNoResult ? [] : buildScorerGroups(toGroup(p.goles_visitante), (h) => extractCurrentLangText(h, currentLang), ogLabel),
           homeImg: logos[i][0],
           awayImg: logos[i][1]
         };
       });
 
-      const titleText = (pickLang(tr.results_title) || '').toUpperCase();
+      const titleText = resolveTr(tr.results_title, defaultResultsByLang[currentLang] || 'Results').toUpperCase();
       const roundText = extractCurrentLangText(roundData.jornada_label || roundData.jornada_nombre || '', currentLang).trim();
       const chunks = snapshotChunkMatches(matches, 6);
       const slugBase = (hubData.comp_slug || 'competition') + '_' + String(roundData.jornada_id_raw || 'round');
