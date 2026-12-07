@@ -1201,7 +1201,12 @@ if (hubo_cambios) {
               }
 
               lugar_partido_mk <- estadio_info_mk <- estadios_df %>%
-                filter(id_partido == partido$id_partido) %>%
+                filter(
+                  id_partido == partido$id_partido,
+                  !is.na(estadio),
+                  nzchar(trimws(as.character(estadio))),
+                  toupper(trimws(as.character(estadio))) != "NA"
+                ) %>%
                 pull(estadio)
               lugar_partido_lang <- if (length(lugar_partido_mk) > 0) {
                 (entidades_df_lang %>% filter(original_name == lugar_partido_mk[1]))$current_lang_name[1]
@@ -1708,7 +1713,12 @@ if (hubo_cambios) {
 
             estadio_info_mk <- if (exists("estadios_df") && "id_partido" %in% names(estadios_df)) {
               estadios_df %>%
-                filter(id_partido == id_p) %>%
+                filter(
+                  id_partido == id_p,
+                  !is.na(estadio),
+                  nzchar(trimws(as.character(estadio))),
+                  toupper(trimws(as.character(estadio))) != "NA"
+                ) %>%
                 head(1)
             } else {
               tibble()
@@ -1810,7 +1820,9 @@ normalize_team_name <- function(x) {
             # Override with referee_notes.txt if available (file is authoritative)
             if (exists("referee_notes_map") && !is.null(referee_notes_map) && id_p %in% names(referee_notes_map)) {
               val <- referee_notes_map[id_p]
-              if (!is.na(val) && nchar(trimws(val)) > 0) nota_arbitro <- val
+              if (!is.na(val) && nchar(trimws(val)) > 0) {
+                nota_arbitro <- str_squish(gsub("\\s*[\\r\\n]+\\s*", " ", as.character(val), perl = TRUE))
+              }
             }
             path_rel_competiciones <- file.path("..", nombres_carpetas_relativos$competiciones)
             path_rel_timovi <- file.path("..", nombres_carpetas_relativos$timovi)
@@ -2015,9 +2027,11 @@ normalize_team_name <- function(x) {
 
             # --- Build stadium element ---
             estadio_element <- if (nrow(estadio_info_mk) > 0) {
-              is_stadium_excluded <- partido_info$es_partido_seleccion && (generar_id_seguro(estadio_info_mk$estadio) %in% stadium_ids_to_skip)
+              estadio_slug <- generar_id_seguro(estadio_info_mk$estadio)
+              is_stadium_excluded <- (partido_info$es_partido_seleccion && (estadio_slug %in% stadium_ids_to_skip)) ||
+                is.na(estadio_slug) || !nzchar(estadio_slug) || tolower(estadio_slug) == "na"
               if (!is_stadium_excluded) {
-                tags$a(href = file.path(path_rel_estadios, paste0(generar_id_seguro(estadio_info_mk$estadio), ".html")), estadio_name_spans)
+                tags$a(href = file.path(path_rel_estadios, paste0(estadio_slug, ".html")), estadio_name_spans)
               } else {
                 estadio_name_spans
               }
@@ -2226,6 +2240,7 @@ normalize_team_name <- function(x) {
                 })
               } else list(),
               stadium = if (nrow(estadio_info_mk) > 0) as.character(estadio_name_spans) else "",
+              referee_note = if (!is.na(nota_arbitro) && nzchar(trimws(nota_arbitro))) trimws(nota_arbitro) else "",
               date = partido_info$fecha %||% "",
               time = partido_info$hora %||% "",
               lang = idioma_actual,
@@ -2256,7 +2271,8 @@ normalize_team_name <- function(x) {
               translations = list(
                 share_match = as.character(t_html("share_match")),
                 result_title = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["match_header_result"]] %||% "Result"), IDIOMAS_SOPORTADOS),
-                own_goal = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["own_goal_label"]] %||% "(OG)"), IDIOMAS_SOPORTADOS)
+                own_goal = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["own_goal_label"]] %||% "(OG)"), IDIOMAS_SOPORTADOS),
+                referee_note_title = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["officials_notes"]] %||% "Забелешка на судијата"), IDIOMAS_SOPORTADOS)
               )
             )
             # --- MAIN CONTENT ---

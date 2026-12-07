@@ -2181,6 +2181,53 @@ function withAlpha(hex, alpha) {
     return 'rgba(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + alpha + ')';
 }
 
+function cleanSnapshotStadium(text) {
+    var s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s || s.toUpperCase() === 'NA') return '';
+    return s;
+}
+
+function wrapSnapshotLines(ctx, text, maxWidth, size, weight) {
+    var clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    var supportsTracking = typeof ctx.letterSpacing === 'string';
+    snapshotFont(ctx, weight, size);
+    if (supportsTracking) ctx.letterSpacing = '0px';
+    var words = clean.split(' ');
+    var lines = [];
+    var current = '';
+    var pushBrokenWord = function (word) {
+      var chars = Array.from(word);
+      var piece = '';
+      for (var ci = 0; ci < chars.length; ci++) {
+        var next = piece + chars[ci];
+        if (piece && ctx.measureText(next).width > maxWidth) {
+          lines.push(piece);
+          piece = chars[ci];
+        } else {
+          piece = next;
+        }
+      }
+      return piece;
+    };
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      var candidate = current ? current + ' ' + w : w;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        if (ctx.measureText(w).width <= maxWidth) {
+          current = w;
+        } else {
+          current = pushBrokenWord(w);
+        }
+      }
+    }
+    if (current) lines.push(current);
+    return lines;
+}
+
 function drawMatchSnapshot(ctx, W, H, data, logos) {
     var theme = data.theme || {};
     var OUTER = theme.outer || '#c2281b';
@@ -2251,17 +2298,95 @@ function drawMatchSnapshot(ctx, W, H, data, logos) {
           y += scorerLead;
         }
       });
+      return y;
     };
-    drawScorers(data.homeScorers, homeCx, homeColW);
-    drawScorers(data.awayScorers, awayCx, awayColW);
+    var homeEndY = drawScorers(data.homeScorers, homeCx, homeColW);
+    var awayEndY = drawScorers(data.awayScorers, awayCx, awayColW);
+    var hasScorers = (data.homeScorers && data.homeScorers.length > 0) || (data.awayScorers && data.awayScorers.length > 0);
+    var scorersBottom = hasScorers ? Math.max(homeEndY, awayEndY) - Math.round(scorerLead * 0.25) : 1082;
 
-    var infoY = 1480;
-    if (data.dateLine) {
-      snapshotText(ctx, data.dateLine, W / 2, infoY, card.w - 200, 34, '400', withAlpha(TEXT, 0.85), 'center', 'middle', 0);
-      infoY += 54;
-    }
-    if (data.stadium) {
-      snapshotText(ctx, data.stadium, W / 2, infoY, card.w - 200, 30, '400', withAlpha(TEXT, 0.62), 'center', 'middle', 0);
+    var stadiumText = cleanSnapshotStadium(data.stadium);
+    var noteText = String(data.refereeNote || '').replace(/\s+/g, ' ').trim();
+    var noteTitle = String(data.refereeNoteTitle || '').trim();
+
+    if (noteText) {
+      var footerSafeY = 1712;
+      var infoBlockH = (data.dateLine && stadiumText) ? 88 : ((data.dateLine || stadiumText) ? 38 : 0);
+      var boxX = card.x + 68;
+      var boxW = card.w - 136;
+      var boxPadX = 32;
+      var boxPadY = 22;
+      var textMaxW = boxW - boxPadX * 2;
+      var bandTop = scorersBottom + 28;
+      var bandBottom = footerSafeY - (infoBlockH > 0 ? infoBlockH + 34 : 0);
+      var availH = Math.max(96, bandBottom - bandTop);
+
+      var sizes = [28, 26, 24, 22, 20, 18];
+      var chosen = null;
+      for (var si = 0; si < sizes.length; si++) {
+        var fs = sizes[si];
+        var ls = noteTitle ? Math.max(18, Math.min(23, fs - 3)) : 0;
+        var lg = noteTitle ? 14 : 0;
+        var lead = Math.round(fs * 1.34);
+        var wrapped = wrapSnapshotLines(ctx, noteText, textMaxW, fs, '400');
+        var bh = boxPadY * 2 + ls + lg + wrapped.length * lead;
+        chosen = { fs: fs, ls: ls, lg: lg, lead: lead, lines: wrapped, bh: bh };
+        if (bh <= availH) break;
+      }
+      if (chosen.bh > availH) {
+        var maxLines = Math.max(1, Math.floor((availH - boxPadY * 2 - chosen.ls - chosen.lg) / chosen.lead));
+        if (chosen.lines.length > maxLines) {
+          var trimmed = chosen.lines.slice(0, maxLines);
+          var lastLine = trimmed[maxLines - 1];
+          snapshotFont(ctx, '400', chosen.fs);
+          if (typeof ctx.letterSpacing === 'string') ctx.letterSpacing = '0px';
+          var lastChars = Array.from(lastLine);
+          while (lastChars.length > 1 && ctx.measureText(lastChars.join('') + '\u2026').width > textMaxW) {
+            lastChars.pop();
+          }
+          trimmed[maxLines - 1] = lastChars.join('').replace(/[\s,.;:]+$/, '') + '\u2026';
+          chosen.lines = trimmed;
+          chosen.bh = boxPadY * 2 + chosen.ls + chosen.lg + chosen.lines.length * chosen.lead;
+        }
+      }
+
+      var boxY = Math.round(bandTop + Math.max(0, (bandBottom - bandTop - chosen.bh) * 0.42));
+      ctx.fillStyle = withAlpha(TEXT, 0.09);
+      roundRect(ctx, boxX, boxY, boxW, chosen.bh, 22);
+      ctx.fill();
+      ctx.strokeStyle = withAlpha(TEXT, 0.20);
+      ctx.lineWidth = 2;
+      roundRect(ctx, boxX, boxY, boxW, chosen.bh, 22);
+      ctx.stroke();
+
+      var curY = boxY + boxPadY;
+      if (noteTitle) {
+        snapshotText(ctx, noteTitle.toUpperCase(), W / 2, curY + chosen.ls / 2, textMaxW, chosen.ls, '600', ACCENT, 'center', 'middle', 0.02);
+        curY += chosen.ls + chosen.lg;
+      }
+      for (var li = 0; li < chosen.lines.length; li++) {
+        snapshotText(ctx, chosen.lines[li], W / 2, curY + chosen.lead / 2, textMaxW, chosen.fs, '400', withAlpha(TEXT, 0.94), 'center', 'middle', 0);
+        curY += chosen.lead;
+      }
+
+      var maxInfoStartY = footerSafeY - (data.dateLine && stadiumText ? 72 : 20);
+      var infoYNote = Math.min(maxInfoStartY, Math.max(1480, boxY + chosen.bh + 44));
+      if (data.dateLine) {
+        snapshotText(ctx, data.dateLine, W / 2, infoYNote, card.w - 200, 34, '400', withAlpha(TEXT, 0.85), 'center', 'middle', 0);
+        infoYNote += 54;
+      }
+      if (stadiumText) {
+        snapshotText(ctx, stadiumText, W / 2, infoYNote, card.w - 200, 30, '400', withAlpha(TEXT, 0.62), 'center', 'middle', 0);
+      }
+    } else {
+      var infoY = 1480;
+      if (data.dateLine) {
+        snapshotText(ctx, data.dateLine, W / 2, infoY, card.w - 200, 34, '400', withAlpha(TEXT, 0.85), 'center', 'middle', 0);
+        infoY += 54;
+      }
+      if (stadiumText) {
+        snapshotText(ctx, stadiumText, W / 2, infoY, card.w - 200, 30, '400', withAlpha(TEXT, 0.62), 'center', 'middle', 0);
+      }
     }
 
     snapshotText(ctx, '@zfudbalmk', W / 2, 1757, card.w - 200, 28, '600', ACCENT, 'center', 'middle', -0.02);
@@ -2458,6 +2583,10 @@ async function shareMatchSnapshot() {
       const pickLang = (obj) => (obj && (obj[currentLang] || obj.mk || obj.en)) || '';
       const resultTitle = pickLang(tr.result_title);
       const ogLabel = pickLang(tr.own_goal);
+      const defaultNoteTitleByLang = { mk: '\u0417\u0430\u0431\u0435\u043b\u0435\u0448\u043a\u0430 \u043d\u0430 \u0441\u0443\u0434\u0438\u0458\u0430\u0442\u0430', sq: 'Sh\u00ebnimi i gjyqtarit', es: 'Notas del \u00e1rbitro', en: "Referee's notes" };
+      const noteTitle = pickLang(tr.referee_note_title) || defaultNoteTitleByLang[currentLang] || defaultNoteTitleByLang.mk;
+      const domNoteEl = document.querySelector('.mp-notes-text');
+      const refereeNote = String(matchData.referee_note || (domNoteEl ? domNoteEl.textContent : '') || '').trim();
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
@@ -2502,7 +2631,9 @@ async function shareMatchSnapshot() {
         homeScorers: buildScorerGroups(matchData.homeGoals, (h) => extractCurrentLangText(h, currentLang), ogLabel),
         awayScorers: buildScorerGroups(matchData.awayGoals, (h) => extractCurrentLangText(h, currentLang), ogLabel),
         dateLine: dateLineParts.join('  \u00b7  '),
-        stadium: extractCurrentLangText(matchData.stadium || '', currentLang),
+        stadium: cleanSnapshotStadium(extractCurrentLangText(matchData.stadium || '', currentLang)),
+        refereeNote: refereeNote,
+        refereeNoteTitle: noteTitle,
         theme: matchData.theme || null
       };
 
