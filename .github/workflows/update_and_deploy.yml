@@ -100,20 +100,25 @@ jobs:
           echo "Deleted build_log.rds, competition_log.rds and docs/ to force full rebuild from scratch."
 
       - name: Build HTML (full rebuild)
+        id: build-html
         run: Rscript buildhtml.R
 
       - name: Upload docs to release (single rotating asset)
-        if: always()
+        if: steps.build-html.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ ! -d docs ]; then
+            echo "docs/ directory not found — skipping docs release upload."
+            exit 0
+          fi
           tar czf docs-cache.tar.gz docs/
           if gh release view actas-cache &>/dev/null; then
             gh release upload actas-cache docs-cache.tar.gz --clobber
           else
             gh release create actas-cache docs-cache.tar.gz --title "actas-cache" --notes "Auto-updated cache files"
           fi
-          rm docs-cache.tar.gz
+          rm -f docs-cache.tar.gz
 
       # Guardar RDS después del build para incluir build_log.rds y competition_log.rds actualizados
       - name: Save RDS to cache
@@ -129,16 +134,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar czf rds-cache.tar.gz *.rds
+          shopt -s nullglob
+          rds_files=(*.rds)
+          if [ ${#rds_files[@]} -eq 0 ]; then
+            echo "No .rds files found — skipping RDS release upload."
+            exit 0
+          fi
+          tar czf rds-cache.tar.gz "${rds_files[@]}"
           if gh release view actas-cache &>/dev/null; then
             gh release upload actas-cache rds-cache.tar.gz --clobber
           else
             gh release create actas-cache rds-cache.tar.gz --title "actas-cache" --notes "Auto-updated cache files"
           fi
-          rm rds-cache.tar.gz
+          rm -f rds-cache.tar.gz
 
       - name: Save docs to cache
-        if: always()
+        if: steps.build-html.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: docs/

@@ -137,6 +137,7 @@ jobs:
           fi
 
       - name: Build HTML (incremental)
+        id: build-html
         if: steps.check-changes.outputs.hubo_cambios == 'true'
         run: Rscript buildhtml.R
 
@@ -154,16 +155,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar czf rds-cache.tar.gz *.rds
+          shopt -s nullglob
+          rds_files=(*.rds)
+          if [ ${#rds_files[@]} -eq 0 ]; then
+            echo "No .rds files found — skipping RDS release upload."
+            exit 0
+          fi
+          tar czf rds-cache.tar.gz "${rds_files[@]}"
           if gh release view actas-cache &>/dev/null; then
             gh release upload actas-cache rds-cache.tar.gz --clobber
           else
             gh release create actas-cache rds-cache.tar.gz --title "actas-cache" --notes "Auto-updated cache files"
           fi
-          rm rds-cache.tar.gz
+          rm -f rds-cache.tar.gz
 
       - name: Save docs to cache
-        if: steps.check-changes.outputs.hubo_cambios == 'true'
+        if: steps.check-changes.outputs.hubo_cambios == 'true' && steps.build-html.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: docs/

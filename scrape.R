@@ -628,6 +628,7 @@ leer_exclusiones <- function() {
 # ============================================================================
 RECHECK_SCHEDULED_MINUTES <- 150L
 HORIZONTE_PROGRAMACION_DIAS <- 21L
+VENTANA_PASADO_PROGRAMACION_DIAS <- 3L
 MAX_CONSECUTIVOS_NO_PROGRAMADOS <- 12L
 
 normalizar_texto_cmp <- function(x) {
@@ -643,10 +644,96 @@ normalizar_hora_cmp <- function(x) {
   val
 }
 
+leer_flag_partido <- function(pi, col) {
+  if (is.null(pi) || !is.data.frame(pi) || nrow(pi) == 0 || !col %in% names(pi)) {
+    return(FALSE)
+  }
+  isTRUE(pi[[col]][1])
+}
+
+entrada_cache_es_definitiva <- function(entry) {
+  if (is.null(entry) || is.null(entry$partido_info) || !is.data.frame(entry$partido_info) || nrow(entry$partido_info) == 0) {
+    return(FALSE)
+  }
+  pi <- entry$partido_info[1, ]
+  if (leer_flag_partido(pi, "es_cancelado") || leer_flag_partido(pi, "es_resultado_oficial")) {
+    return(TRUE)
+  }
+  if (!leer_flag_partido(pi, "es_programado")) {
+    tiene_al <- (!is.null(entry$alineacion_local) && is.data.frame(entry$alineacion_local) && nrow(entry$alineacion_local) > 0) ||
+      (!is.null(entry$alineacion_visitante) && is.data.frame(entry$alineacion_visitante) && nrow(entry$alineacion_visitante) > 0)
+    tiene_gol <- ("goles_local" %in% names(pi) && !is.na(pi[["goles_local"]][1])) ||
+      ("goles_visitante" %in% names(pi) && !is.na(pi[["goles_visitante"]][1]))
+    if (tiene_al || tiene_gol) return(TRUE)
+  }
+  FALSE
+}
+
+normalizar_clave_regla <- function(x) {
+  if (is.null(x) || length(x) == 0) return(character(0))
+  v <- tolower(str_squish(coalesce(as.character(x), "")))
+  # Normalizar homóglifos latinos frecuentes en nombres cirílicos y dígrafos macedonios
+  v <- str_replace_all(v, c("c" = "\u0446", "\u0459" = "\u043b\u0458", "\u045a" = "\u043d\u0458"))
+  v
+}
+
+buscar_regla_retirado <- function(local_nm, visit_nm, comp_nombre, comp_temp, comp_completa, jornada_val, reglas_df, permitir_sin_temporada = FALSE) {
+  if (is.null(reglas_df) || !is.data.frame(reglas_df) || nrow(reglas_df) == 0) {
+    return(NULL)
+  }
+  j_match <- suppressWarnings(as.integer(jornada_val))
+  if (length(j_match) == 0 || is.na(j_match[1])) return(NULL)
+  j_match <- j_match[1]
+
+  loc_norm <- normalizar_clave_regla(local_nm)
+  vis_norm <- normalizar_clave_regla(visit_nm)
+  loc_norm <- if (length(loc_norm) > 0) loc_norm[1] else ""
+  vis_norm <- if (length(vis_norm) > 0) vis_norm[1] else ""
+  if (!nzchar(loc_norm) && !nzchar(vis_norm)) return(NULL)
+
+  cn_norm <- normalizar_clave_regla(comp_nombre)
+  ct_norm <- normalizar_clave_regla(comp_temp)
+  cc_norm <- normalizar_clave_regla(comp_completa)
+  cn_norm <- if (length(cn_norm) > 0) cn_norm[1] else ""
+  ct_norm <- if (length(ct_norm) > 0) ct_norm[1] else ""
+  cc_norm <- if (length(cc_norm) > 0) cc_norm[1] else ""
+  comp_unida <- str_squish(paste(cn_norm, ct_norm))
+
+  for (i in seq_len(nrow(reglas_df))) {
+    j_ini <- suppressWarnings(as.integer(reglas_df$jornada_inicio[i]))
+    if (is.na(j_ini) || j_match < j_ini) next
+
+    r_comp <- normalizar_clave_regla(reglas_df$competicion[i])[1]
+    if (!nzchar(r_comp)) next
+    regla_tiene_temp <- str_detect(r_comp, "\\d{2}/\\d{2}|\\d{4}/\\d{2}")
+
+    comp_ok <- if (regla_tiene_temp) {
+      (nzchar(comp_unida) && comp_unida == r_comp) ||
+        (nzchar(cc_norm) && cc_norm == r_comp)
+    } else if (isTRUE(permitir_sin_temporada)) {
+      (nzchar(cn_norm) && cn_norm == r_comp) ||
+        (nzchar(cc_norm) && grepl(r_comp, cc_norm, fixed = TRUE))
+    } else {
+      FALSE
+    }
+    if (!comp_ok) next
+
+    r_club <- normalizar_clave_regla(reglas_df$club[i])[1]
+    if (!nzchar(r_club)) next
+
+    club_ok <- (nzchar(loc_norm) && (grepl(r_club, loc_norm, fixed = TRUE) || grepl(loc_norm, r_club, fixed = TRUE))) ||
+      (nzchar(vis_norm) && (grepl(r_club, vis_norm, fixed = TRUE) || grepl(vis_norm, r_club, fixed = TRUE)))
+    if (club_ok) {
+      return(reglas_df[i, , drop = FALSE])
+    }
+  }
+  NULL
+}
+
 normalizar_oficiales_cmp <- function(df) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0) return("")
   rol_col <- if ("rol" %in% names(df)) as.character(df$rol) else if ("role" %in% names(df)) as.character(df$role) else rep("", nrow(df))
-  nom_col <- if ("nombre" %in% names(df)) as.character(df$nombre) else rep("", nrow(df))
+  nom_col <- if ("nombre" %in% names(df)) as.character(df$nombre) else if ("name" %in% names(df)) as.character(df$name) else rep("", nrow(df))
   limpio <- tibble(
     rol = str_squish(str_remove(coalesce(rol_col, ""), ":$")),
     nombre = str_squish(coalesce(nom_col, ""))
@@ -659,25 +746,34 @@ normalizar_oficiales_cmp <- function(df) {
 }
 
 firma_programacion_partido <- function(entry) {
-  if (is.null(entry) || is.null(entry$partido_info) || nrow(entry$partido_info) == 0) {
-    return(NULL)
+  if (is.null(entry) || is.null(entry$partido_info) || !is.data.frame(entry$partido_info) || nrow(entry$partido_info) == 0) {
+    return(NA_character_)
   }
   pi <- entry$partido_info[1, ]
-  estadio_val <- normalizar_texto_cmp(entry$estadio %||% if ("estadio" %in% names(pi)) pi$estadio else NA_character_)
-  list(
-    es_programado = isTRUE(if ("es_programado" %in% names(pi)) pi$es_programado else FALSE),
-    es_cancelado = isTRUE(if ("es_cancelado" %in% names(pi)) pi$es_cancelado else FALSE),
-    es_resultado_oficial = isTRUE(if ("es_resultado_oficial" %in% names(pi)) pi$es_resultado_oficial else FALSE),
-    competicion_nombre = normalizar_texto_cmp(pi$competicion_nombre),
-    competicion_temporada = normalizar_texto_cmp(pi$competicion_temporada),
-    jornada = normalizar_texto_cmp(pi$jornada),
-    fecha = normalizar_texto_cmp(pi$fecha),
-    hora = normalizar_hora_cmp(pi$hora),
-    local = normalizar_texto_cmp(pi$local),
-    visitante = normalizar_texto_cmp(pi$visitante),
-    estadio = estadio_val,
-    oficiales = normalizar_oficiales_cmp(entry$oficiales_delegacion)
+  estadio_raw <- if (!is.null(entry$estadio)) entry$estadio else if ("estadio" %in% names(pi)) pi[["estadio"]][1] else NA_character_
+  estadio_val <- normalizar_texto_cmp(estadio_raw)
+  campos <- c(
+    as.character(leer_flag_partido(pi, "es_programado")),
+    as.character(leer_flag_partido(pi, "es_cancelado")),
+    as.character(leer_flag_partido(pi, "es_resultado_oficial")),
+    coalesce(normalizar_texto_cmp(if ("competicion_nombre" %in% names(pi)) pi[["competicion_nombre"]][1] else NA_character_), ""),
+    coalesce(normalizar_texto_cmp(if ("competicion_temporada" %in% names(pi)) pi[["competicion_temporada"]][1] else NA_character_), ""),
+    coalesce(normalizar_texto_cmp(if ("jornada" %in% names(pi)) pi[["jornada"]][1] else NA_character_), ""),
+    coalesce(normalizar_texto_cmp(if ("fecha" %in% names(pi)) pi[["fecha"]][1] else NA_character_), ""),
+    coalesce(normalizar_hora_cmp(if ("hora" %in% names(pi)) pi[["hora"]][1] else NA_character_), ""),
+    coalesce(normalizar_texto_cmp(if ("local" %in% names(pi)) pi[["local"]][1] else NA_character_), ""),
+    coalesce(normalizar_texto_cmp(if ("visitante" %in% names(pi)) pi[["visitante"]][1] else NA_character_), ""),
+    coalesce(estadio_val, ""),
+    coalesce(normalizar_oficiales_cmp(entry$oficiales_delegacion), "")
   )
+  paste(campos, collapse = "||")
+}
+
+firmas_programacion_iguales <- function(f1, f2) {
+  is.character(f1) && is.character(f2) &&
+    length(f1) == 1L && length(f2) == 1L &&
+    !is.na(f1) && !is.na(f2) &&
+    identical(f1, f2)
 }
 
 tiene_programacion_activa <- function(najava, ahora) {
@@ -694,7 +790,11 @@ tiene_programacion_activa <- function(najava, ahora) {
   if (!is.na(fecha_s)) {
     fecha_d <- suppressWarnings(as.Date(fecha_s, format = "%d.%m.%Y"))
     hoy_skopje <- as.Date(format(ahora, tz = "Europe/Skopje", format = "%Y-%m-%d"))
-    if (!is.na(fecha_d) && fecha_d > hoy_skopje + HORIZONTE_PROGRAMACION_DIAS && !tiene_oficiales) {
+    # Evitar clasificar partidos antiguos sin acta como programación futura activa
+    if (!is.na(fecha_d) && fecha_d < (hoy_skopje - VENTANA_PASADO_PROGRAMACION_DIAS)) {
+      return(FALSE)
+    }
+    if (!is.na(fecha_d) && fecha_d > (hoy_skopje + HORIZONTE_PROGRAMACION_DIAS) && !tiene_oficiales) {
       return(FALSE)
     }
     return(TRUE)
@@ -1446,62 +1546,74 @@ main <- function() {
     }, error = function(e) message("   ! Error loading official_results.txt: ", e$message))
   }
 
-  # Evaluate withdrawal rules against the cache to dynamically find excluded IDs
+  # Evaluar reglas de equipos retirados contra la caché para detectar IDs excluidos dinámicamente
   ids_excluidos_dinamicos <- character(0)
   if (nrow(exclusiones$reglas) > 0) {
     ids_excluidos_dinamicos <- unlist(lapply(cache_ids, function(id) {
-      p_info <- cache[[id]]$partido_info
-      if (is.null(p_info)) return(NULL)
-      j_match <- suppressWarnings(as.integer(p_info$jornada))
-      if (is.na(j_match)) return(NULL)
-
-      match_regla <- exclusiones$reglas %>%
-        rowwise() %>%
-        filter(
-          (grepl(tolower(trimws(club)), tolower(trimws(p_info$local)), fixed = TRUE) |
-           grepl(tolower(trimws(p_info$local)), tolower(trimws(club)), fixed = TRUE) |
-           grepl(tolower(trimws(club)), tolower(trimws(p_info$visitante)), fixed = TRUE) |
-           grepl(tolower(trimws(p_info$visitante)), tolower(trimws(club)), fixed = TRUE)),
-          tolower(trimws(paste(p_info$competicion_nombre, p_info$competicion_temporada))) == tolower(trimws(competicion)),
-          j_match >= jornada_inicio
-        ) %>%
-        ungroup()
-
-      if (nrow(match_regla) > 0) return(id)
-      return(NULL)
+      entry <- cache[[id]]
+      p_info <- entry$partido_info
+      if (is.null(p_info) || !is.data.frame(p_info) || nrow(p_info) == 0) return(NULL)
+      match_regla <- buscar_regla_retirado(
+        local_nm = if ("local" %in% names(p_info)) p_info[["local"]][1] else NA_character_,
+        visit_nm = if ("visitante" %in% names(p_info)) p_info[["visitante"]][1] else NA_character_,
+        comp_nombre = if ("competicion_nombre" %in% names(p_info)) p_info[["competicion_nombre"]][1] else NA_character_,
+        comp_temp = if ("competicion_temporada" %in% names(p_info)) p_info[["competicion_temporada"]][1] else NA_character_,
+        comp_completa = NA_character_,
+        jornada_val = if ("jornada" %in% names(p_info)) p_info[["jornada"]][1] else NA_character_,
+        reglas_df = exclusiones$reglas,
+        permitir_sin_temporada = leer_flag_partido(p_info, "es_cancelado") || leer_flag_partido(p_info, "es_resultado_oficial")
+      )
+      if (!is.null(match_regla)) return(id)
+      NULL
     }))
   }
 
   ids_excluidos_all <- unique(c(ids_excluidos, ids_excluidos_dinamicos))
 
-  # --- RETROACTIVE DETECTION: Detect previously-normal matches now in exclusion list ---
+  # --- Detección retroactiva: partidos normales que ahora entran en la lista de exclusión ---
   ids_retroactivos <- intersect(cache_ids, ids_excluidos_all)
-  # Filter to only those that are NOT already marked as excluded in cache
   if (length(ids_retroactivos) > 0) {
     ids_retroactivos <- ids_retroactivos[vapply(ids_retroactivos, function(id) {
       p_info <- cache[[id]]$partido_info
       if (is.null(p_info)) return(TRUE)
-      !isTRUE(p_info$es_resultado_oficial) && !isTRUE(p_info$es_cancelado)
+      !leer_flag_partido(p_info, "es_resultado_oficial") && !leer_flag_partido(p_info, "es_cancelado")
     }, FUN.VALUE = logical(1))]
   }
 
-  # --- REVERSE RETROACTIVE DETECTION: Detect matches that were excluded but no longer are ---
+  # --- Detección retroactiva inversa: partidos excluidos que ya no figuran como excluidos ---
   ids_retroactivos_reverse <- setdiff(cache_ids, ids_excluidos_all)
   if (length(ids_retroactivos_reverse) > 0) {
     ids_retroactivos_reverse <- ids_retroactivos_reverse[vapply(ids_retroactivos_reverse, function(id) {
       p_info <- cache[[id]]$partido_info
       if (is.null(p_info)) return(FALSE)
-      isTRUE(p_info$es_resultado_oficial) || isTRUE(p_info$es_cancelado)
+      leer_flag_partido(p_info, "es_resultado_oficial") || leer_flag_partido(p_info, "es_cancelado")
     }, FUN.VALUE = logical(1))]
   }
 
   ids_retroactivos_all <- unique(c(ids_retroactivos, ids_retroactivos_reverse))
 
   if (length(ids_retroactivos_all) > 0) {
-    message(sprintf("   > RETROACTIVE: %d match(es) changed exclusion status. Will re-scrape.", length(ids_retroactivos_all)))
-    # Remove from cache_ids and tracking so decidir_accion returns "scrape_ambos" or "scrape_najava_only"
+    message(sprintf("   > Retroactivo: %d partido(s) cambiaron su estado de exclusión y se volverán a consultar.", length(ids_retroactivos_all)))
     cache_ids <- setdiff(cache_ids, ids_retroactivos_all)
     tracking <- tracking %>% filter(!id_partido %in% ids_retroactivos_all)
+  }
+
+  # Incluir exclusiones dinámicas confirmadas en el conjunto de exclusiones para decidir_accion()
+  exclusiones$ids <- unique(c(exclusiones$ids, ids_excluidos_dinamicos))
+
+  # Sanear entradas definitivas en caché (jugadas, canceladas u oficiales) cuyo tracking quedó desactualizado
+  if (nrow(tracking) > 0 && length(cache_ids) > 0) {
+    ids_no_archivados <- tracking$id_partido[tracking$estado != "Archived"]
+    ids_a_sanear <- intersect(ids_no_archivados, cache_ids)
+    if (length(ids_a_sanear) > 0) {
+      ids_a_sanear <- ids_a_sanear[vapply(ids_a_sanear, function(id) {
+        entrada_cache_es_definitiva(cache[[id]])
+      }, FUN.VALUE = logical(1))]
+      if (length(ids_a_sanear) > 0) {
+        tracking$estado[tracking$id_partido %in% ids_a_sanear] <- "Archived"
+        message(sprintf("   > Tracking saneado: %d partido(s) definitivos en caché marcados como Archived.", length(ids_a_sanear)))
+      }
+    }
   }
 
   # Migrar entradas legacy del caché al tracking como Archived
@@ -1566,7 +1678,7 @@ main <- function() {
     rondas_programadas_comp <- character(0)
     for (id_c in intersect(as.character(comp$ids), names(cache))) {
       pi_c <- cache[[id_c]]$partido_info
-      if (!is.null(pi_c) && isTRUE(pi_c$es_programado)) {
+      if (!is.null(pi_c) && leer_flag_partido(pi_c, "es_programado")) {
         clave_r <- construir_clave_jornada_comp(pi_c$competicion_nombre, pi_c$competicion_temporada, pi_c$jornada)
         if (!is.na(clave_r)) rondas_programadas_comp <- union(rondas_programadas_comp, clave_r)
       }
@@ -1584,7 +1696,7 @@ main <- function() {
         # Modo backfill: si está en caché (ya jugado) pero sin los datos de oficiales
         if (id_chr %in% names(cache) &&
             is.null(cache[[id_chr]]$oficiales_delegacion) &&
-            !isTRUE(cache[[id_chr]]$partido_info$es_programado)) {
+            !leer_flag_partido(cache[[id_chr]]$partido_info, "es_programado")) {
           message(sprintf("  [%s] ID %s -> backfill delegiranje (AJAX quirúrgico)", comp$label, id_chr))
           del_data <- get_delegiranje_data(id_chr, ss_token_sesion)
 
@@ -1871,85 +1983,79 @@ main <- function() {
 
         # --- Equipo retirado a mitad de temporada ---
         if (nrow(reglas_retirados) > 0 && !is.na(jornada_naj)) {
-          j_match <- suppressWarnings(as.integer(jornada_naj))
-          if (!is.na(j_match)) {
-            match_regla <- reglas_retirados %>%
-              rowwise() %>%
-              filter(
-                (grepl(tolower(trimws(club)), tolower(trimws(najava$equipo_local_cyr)), fixed = TRUE) |
-                 grepl(tolower(trimws(najava$equipo_local_cyr)), tolower(trimws(club)), fixed = TRUE) |
-                 grepl(tolower(trimws(club)), tolower(trimws(najava$equipo_visitante_cyr)), fixed = TRUE) |
-                 grepl(tolower(trimws(najava$equipo_visitante_cyr)), tolower(trimws(club)), fixed = TRUE)),
-                (grepl(tolower(trimws(competicion)), tolower(trimws(najava$competicion_completa)), fixed = TRUE) |
-                 grepl(tolower(trimws(najava$competicion_completa)), tolower(trimws(competicion)), fixed = TRUE)),
-                j_match >= jornada_inicio
-              ) %>%
-              ungroup()
+          match_regla <- buscar_regla_retirado(
+            local_nm = najava$equipo_local_cyr,
+            visit_nm = najava$equipo_visitante_cyr,
+            comp_nombre = comp_nombre_tracking,
+            comp_temp = comp_temporada_tracking,
+            comp_completa = najava$competicion_completa,
+            jornada_val = jornada_naj,
+            reglas_df = reglas_retirados
+          )
 
-            if (nrow(match_regla) > 0) {
-              message(sprintf(
-                "   -> Partido %s omitido: equipo retirado (%s en %s)",
-                id_chr, match_regla$club[1], match_regla$competicion[1]
-              ))
+          if (!is.null(match_regla) && nrow(match_regla) > 0) {
+            message(sprintf(
+              "   -> Partido %s omitido: equipo retirado (%s en %s)",
+              id_chr, match_regla$club[1], match_regla$competicion[1]
+            ))
 
-              partido_info_excl <- tibble(
-                id_partido = id_chr,
-                competicion_nombre = comp_nombre_tracking,
-                competicion_temporada = comp_temporada_tracking,
-                jornada = jornada_naj,
-                fecha = fecha_str_naj,
-                hora = hora_str_naj,
-                local = najava$equipo_local_cyr %||% NA_character_,
-                visitante = najava$equipo_visitante_cyr %||% NA_character_,
-                goles_local = NA_integer_,
-                goles_visitante = NA_integer_,
-                penales_local = NA_integer_,
-                penales_visitante = NA_integer_,
-                es_resultado_oficial = FALSE,
-                es_cancelado = TRUE,
-                es_programado = FALSE,
-                estadio = estadio_naj,
-                arbitro_principal_nombre = najava$arbitro_principal_nombre %||% NA_character_,
-                arbitro_asist_1_nombre = najava$arbitro_asist_1_nombre %||% NA_character_,
-                arbitro_asist_2_nombre = najava$arbitro_asist_2_nombre %||% NA_character_,
-                arbitro_asist_4_nombre = najava$arbitro_asist_4_nombre %||% NA_character_,
-                delegado_nombre = najava$delegado_nombre %||% NA_character_,
-                kontrolor = najava$kontrolor %||% NA_character_,
-                var_1_nombre = najava$var_1_nombre %||% NA_character_,
-                var_2_nombre = najava$var_2_nombre %||% NA_character_,
-                var_3_nombre = najava$var_3_nombre %||% NA_character_
-              )
+            partido_info_excl <- tibble(
+              id_partido = id_chr,
+              competicion_nombre = comp_nombre_tracking,
+              competicion_temporada = comp_temporada_tracking,
+              jornada = jornada_naj,
+              fecha = fecha_str_naj,
+              hora = hora_str_naj,
+              local = najava$equipo_local_cyr %||% NA_character_,
+              visitante = najava$equipo_visitante_cyr %||% NA_character_,
+              goles_local = NA_integer_,
+              goles_visitante = NA_integer_,
+              penales_local = NA_integer_,
+              penales_visitante = NA_integer_,
+              es_resultado_oficial = FALSE,
+              es_cancelado = TRUE,
+              es_programado = FALSE,
+              estadio = estadio_naj,
+              arbitro_principal_nombre = najava$arbitro_principal_nombre %||% NA_character_,
+              arbitro_asist_1_nombre = najava$arbitro_asist_1_nombre %||% NA_character_,
+              arbitro_asist_2_nombre = najava$arbitro_asist_2_nombre %||% NA_character_,
+              arbitro_asist_4_nombre = najava$arbitro_asist_4_nombre %||% NA_character_,
+              delegado_nombre = najava$delegado_nombre %||% NA_character_,
+              kontrolor = najava$kontrolor %||% NA_character_,
+              var_1_nombre = najava$var_1_nombre %||% NA_character_,
+              var_2_nombre = najava$var_2_nombre %||% NA_character_,
+              var_3_nombre = najava$var_3_nombre %||% NA_character_
+            )
 
-              cache[[id_chr]] <- list(
-                partido_info = partido_info_excl,
-                goles = tibble(id_partido = character(), jugadora = character(), equipo_jugadora = character(), equipo_acreditado = character(), minuto = integer(), dorsal = integer(), tipo = character()),
-                tarjetas = tibble(id_partido = character(), jugadora = character(), id_jugadora = character(), equipo = character(), dorsal = integer(), minuto = integer(), tipo = character(), motivo = character()),
-                sustituciones = tibble(id_partido = character(), sale_dorsal = integer(), sale_jugadora = character(), entra_dorsal = integer(), entra_jugadora = character(), minuto = integer(), equipo = character()),
-                alineacion_local = if (is.null(najava$jugadoras_local)) tibble() else najava$jugadoras_local,
-                alineacion_visitante = if (is.null(najava$jugadoras_visitante)) tibble() else najava$jugadoras_visitante,
-                staff_local = if (is.null(najava$staff_local)) tibble() else najava$staff_local,
-                staff_visitante = if (is.null(najava$staff_visitante)) tibble() else najava$staff_visitante,
-                estadio = estadio_naj,
-                oficiales_delegacion = if (is.null(najava$oficiales_delegacion)) tibble() else najava$oficiales_delegacion
-              )
-              cache_ids <- unique(c(cache_ids, id_chr))
-              partidos_procesados <- partidos_procesados + 1
-              ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
-              consecutivos_no_programados <- 0
+            cache[[id_chr]] <- list(
+              partido_info = partido_info_excl,
+              goles = tibble(id_partido = character(), jugadora = character(), equipo_jugadora = character(), equipo_acreditado = character(), minuto = integer(), dorsal = integer(), tipo = character()),
+              tarjetas = tibble(id_partido = character(), jugadora = character(), id_jugadora = character(), equipo = character(), dorsal = integer(), minuto = integer(), tipo = character(), motivo = character()),
+              sustituciones = tibble(id_partido = character(), sale_dorsal = integer(), sale_jugadora = character(), entra_dorsal = integer(), entra_jugadora = character(), minuto = integer(), equipo = character()),
+              alineacion_local = if (is.null(najava$jugadoras_local)) tibble() else najava$jugadoras_local,
+              alineacion_visitante = if (is.null(najava$jugadoras_visitante)) tibble() else najava$jugadoras_visitante,
+              staff_local = if (is.null(najava$staff_local)) tibble() else najava$staff_local,
+              staff_visitante = if (is.null(najava$staff_visitante)) tibble() else najava$staff_visitante,
+              estadio = estadio_naj,
+              oficiales_delegacion = if (is.null(najava$oficiales_delegacion)) tibble() else najava$oficiales_delegacion
+            )
+            cache_ids <- unique(c(cache_ids, id_chr))
+            partidos_procesados <- partidos_procesados + 1
+            ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
+            consecutivos_no_programados <- 0
 
-              tracking <- actualizar_tracking(
-                tracking, id_chr, "Archived",
-                fecha_partido = if (!is.null(fecha_hora_partido) && !is.na(fecha_hora_partido)) fecha_hora_partido else as.POSIXct(NA, tz = "Europe/Skopje"),
-                ahora = ahora, intentos = 0L, tiene_datos = FALSE,
-                comp_nombre = comp_nombre_tracking, comp_temporada = comp_temporada_tracking,
-                fecha_str = fecha_str_naj, hora_str = hora_str_naj,
-                estadio = estadio_naj, jornada = jornada_naj
-              )
+            tracking <- actualizar_tracking(
+              tracking, id_chr, "Archived",
+              fecha_partido = if (!is.null(fecha_hora_partido) && !is.na(fecha_hora_partido)) fecha_hora_partido else as.POSIXct(NA, tz = "Europe/Skopje"),
+              ahora = ahora, intentos = 0L, tiene_datos = FALSE,
+              comp_nombre = comp_nombre_tracking, comp_temporada = comp_temporada_tracking,
+              fecha_str = fecha_str_naj, hora_str = hora_str_naj,
+              estadio = estadio_naj, jornada = jornada_naj
+            )
 
-              saveRDS(cache, ruta_cache)
-              guardar_tracking(tracking, "tracking.rds")
-              next
-            }
+            saveRDS(cache, ruta_cache)
+            guardar_tracking(tracking, "tracking.rds")
+            next
           }
         }
 
@@ -1962,14 +2068,16 @@ main <- function() {
 
         # Si el partido aún no está listo para consultar izvestaj, gestionar programación anticipada
         if (!listo_para_izvestaj) {
-          estaba_programado_en_cache <- (id_chr %in% names(cache)) && isTRUE(cache[[id_chr]]$partido_info$es_programado)
+          entrada_existente <- if (id_chr %in% names(cache)) cache[[id_chr]] else NULL
+          estaba_programado_en_cache <- !is.null(entrada_existente) && leer_flag_partido(entrada_existente$partido_info, "es_programado")
+          ya_definitivo_en_cache <- entrada_cache_es_definitiva(entrada_existente)
 
-          if (es_programado_activo || estaba_programado_en_cache) {
+          if (!ya_definitivo_en_cache && (es_programado_activo || estaba_programado_en_cache)) {
             nuevo_reg <- construir_registro_programado(id_chr, najava)
-            firma_previa <- if (id_chr %in% names(cache)) firma_programacion_partido(cache[[id_chr]]) else NA_character_
+            firma_previa <- firma_programacion_partido(entrada_existente)
             firma_nueva <- firma_programacion_partido(nuevo_reg)
 
-            if (is.na(firma_previa) || !identical(firma_previa, firma_nueva)) {
+            if (!firmas_programacion_iguales(firma_previa, firma_nueva)) {
               cache[[id_chr]] <- nuevo_reg
               cache_ids <- unique(c(cache_ids, id_chr))
               partidos_procesados <- partidos_procesados + 1
@@ -2124,13 +2232,15 @@ main <- function() {
               jornada = resultado$partido_info$jornada[1]
             )
           } else {
-            # Izvestaj existe pero sin alineaciones todavía: conservar programación sin falsos positivos
-            if (!is.null(najava) && (tiene_programacion_activa(najava, ahora) ||
-                ((id_chr %in% names(cache)) && isTRUE(cache[[id_chr]]$partido_info$es_programado)))) {
+            # Izvestaj existe pero sin alineaciones todavía: conservar programación sin sobrescribir entradas definitivas
+            entrada_existente <- if (id_chr %in% names(cache)) cache[[id_chr]] else NULL
+            if (!is.null(najava) && !entrada_cache_es_definitiva(entrada_existente) &&
+                (tiene_programacion_activa(najava, ahora) ||
+                 (!is.null(entrada_existente) && leer_flag_partido(entrada_existente$partido_info, "es_programado")))) {
               nuevo_reg <- construir_registro_programado(id_chr, najava)
-              firma_previa <- if (id_chr %in% names(cache)) firma_programacion_partido(cache[[id_chr]]) else NA_character_
+              firma_previa <- firma_programacion_partido(entrada_existente)
               firma_nueva <- firma_programacion_partido(nuevo_reg)
-              if (is.na(firma_previa) || !identical(firma_previa, firma_nueva)) {
+              if (!firmas_programacion_iguales(firma_previa, firma_nueva)) {
                 cache[[id_chr]] <- nuevo_reg
                 cache_ids <- unique(c(cache_ids, id_chr))
                 partidos_procesados <- partidos_procesados + 1
@@ -2164,13 +2274,15 @@ main <- function() {
             next
           }
         } else {
-          # Izvestaj no disponible (partido aplazado o acta pendiente): actualizar programación si aplica
-          if (!is.null(najava) && (tiene_programacion_activa(najava, ahora) ||
-              ((id_chr %in% names(cache)) && isTRUE(cache[[id_chr]]$partido_info$es_programado)))) {
+          # Izvestaj no disponible (partido aplazado o acta pendiente): actualizar programación sin sobrescribir entradas definitivas
+          entrada_existente <- if (id_chr %in% names(cache)) cache[[id_chr]] else NULL
+          if (!is.null(najava) && !entrada_cache_es_definitiva(entrada_existente) &&
+              (tiene_programacion_activa(najava, ahora) ||
+               (!is.null(entrada_existente) && leer_flag_partido(entrada_existente$partido_info, "es_programado")))) {
             nuevo_reg <- construir_registro_programado(id_chr, najava)
-            firma_previa <- if (id_chr %in% names(cache)) firma_programacion_partido(cache[[id_chr]]) else NA_character_
+            firma_previa <- firma_programacion_partido(entrada_existente)
             firma_nueva <- firma_programacion_partido(nuevo_reg)
-            if (is.na(firma_previa) || !identical(firma_previa, firma_nueva)) {
+            if (!firmas_programacion_iguales(firma_previa, firma_nueva)) {
               cache[[id_chr]] <- nuevo_reg
               cache_ids <- unique(c(cache_ids, id_chr))
               partidos_procesados <- partidos_procesados + 1
@@ -2217,27 +2329,30 @@ main <- function() {
         jornada_p <- if (length(naj_p$jornada) > 0 && !is.na(naj_p$jornada[1])) naj_p$jornada[1] else NA_character_
         clave_p <- construir_clave_jornada_comp(naj_p$competicion_najava, naj_p$competicion_season, jornada_p)
         if (!is.na(clave_p) && clave_p %in% rondas_programadas_comp) {
-          nuevo_reg <- construir_registro_programado(id_p, naj_p)
-          firma_previa <- if (id_p %in% names(cache)) firma_programacion_partido(cache[[id_p]]) else NA_character_
-          firma_nueva <- firma_programacion_partido(nuevo_reg)
-          if (is.na(firma_previa) || !identical(firma_previa, firma_nueva)) {
-            cache[[id_p]] <- nuevo_reg
-            cache_ids <- unique(c(cache_ids, id_p))
-            partidos_procesados <- partidos_procesados + 1
-            ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_p))
-            hubo_promocion <- TRUE
+          entrada_existente_p <- if (id_p %in% names(cache)) cache[[id_p]] else NULL
+          if (!entrada_cache_es_definitiva(entrada_existente_p)) {
+            nuevo_reg <- construir_registro_programado(id_p, naj_p)
+            firma_previa <- firma_programacion_partido(entrada_existente_p)
+            firma_nueva <- firma_programacion_partido(nuevo_reg)
+            if (!firmas_programacion_iguales(firma_previa, firma_nueva)) {
+              cache[[id_p]] <- nuevo_reg
+              cache_ids <- unique(c(cache_ids, id_p))
+              partidos_procesados <- partidos_procesados + 1
+              ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_p))
+              hubo_promocion <- TRUE
+            }
+            tracking <- actualizar_tracking(
+              tracking, id_p, "Scheduled",
+              fecha_partido = as.POSIXct(NA, tz = "Europe/Skopje"),
+              ahora = ahora, intentos = 0L, tiene_datos = FALSE,
+              comp_nombre = naj_p$competicion_najava %||% NA_character_,
+              comp_temporada = naj_p$competicion_season %||% NA_character_,
+              fecha_str = NA_character_, hora_str = NA_character_,
+              estadio = normalizar_texto_cmp(naj_p$estadio),
+              jornada = jornada_p
+            )
+            message(sprintf("   + ID %s: promovido como partido hermano de jornada programada (%s)", id_p, jornada_p))
           }
-          tracking <- actualizar_tracking(
-            tracking, id_p, "Scheduled",
-            fecha_partido = as.POSIXct(NA, tz = "Europe/Skopje"),
-            ahora = ahora, intentos = 0L, tiene_datos = FALSE,
-            comp_nombre = naj_p$competicion_najava %||% NA_character_,
-            comp_temporada = naj_p$competicion_season %||% NA_character_,
-            fecha_str = NA_character_, hora_str = NA_character_,
-            estadio = normalizar_texto_cmp(naj_p$estadio),
-            jornada = jornada_p
-          )
-          message(sprintf("   + ID %s: promovido como partido hermano de jornada programada (%s)", id_p, jornada_p))
         }
       }
       if (hubo_promocion) {
