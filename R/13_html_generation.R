@@ -2249,7 +2249,7 @@ normalize_team_name <- function(x) {
               jornada_texto = as.character(jornada_texto),
               jornada = as.character(partido_info$jornada %||% ""),
               round_label = as.character(
-                if (!is.na(partido_info$jornada) && grepl("^[0-9]+$", as.character(partido_info$jornada))) {
+                if (!is_cup_match && !isTRUE(partido_info$es_partido_seleccion) && !is.na(partido_info$jornada) && grepl("^[0-9]+$", as.character(partido_info$jornada))) {
                   tagList(lapply(IDIOMAS_SOPORTADOS, function(l) {
                     palabra_ronda <- textos[[l]][["round_prefix"]] %||% ""
                     valor_ronda <- if (identical(l, "mk")) {
