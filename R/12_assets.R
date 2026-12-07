@@ -2028,37 +2028,93 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // >>> MATCH_SNAPSHOT_RENDER_START
-var MATCH_SNAPSHOT_FONT = 'Rubik, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+var MATCH_SNAPSHOT_FALLBACK_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+var MATCH_SNAPSHOT_FONT = 'Rubik, ' + MATCH_SNAPSHOT_FALLBACK_FONT;
 
 function ensureRubikFont() {
-    if (window.__rubikReady) return window.__rubikReady;
+    if (window.__rubikReady && window.__rubikCyrillicLoaded) return window.__rubikReady;
     window.__rubikReady = new Promise(function (resolve) {
       var settled = false;
-      var done = function () { if (!settled) { settled = true; resolve(); } };
-      var loadFaces = function () {
-        if (document.fonts && document.fonts.load) {
-          Promise.all([
-            document.fonts.load('400 40px Rubik'),
-            document.fonts.load('600 92px Rubik')
-          ]).then(done, done);
-        } else {
-          done();
+      var noop = function () {};
+      var checkLoaded = function () {
+        var cyr600 = false;
+        var cyr400 = false;
+        if (document.fonts && typeof document.fonts.forEach === 'function') {
+          document.fonts.forEach(function (face) {
+            var fam = String(face.family || '').replace(/["']/g, '').trim();
+            var ur = String(face.unicodeRange || 'U+0-10FFFF');
+            var hasCyr = /U\+0*400|U\+0-10FFFF/i.test(ur);
+            if (fam === 'Rubik' && hasCyr && face.status === 'loaded') {
+              var w = String(face.weight || '').trim();
+              if (w === '600') cyr600 = true;
+              if (w === '400' || w === 'normal') cyr400 = true;
+            }
+          });
         }
+        window.__rubikCyrillicLoaded = cyr600 && cyr400;
+        if (!window.__rubikCyrillicLoaded) {
+          window.__rubikReady = null;
+        }
+      };
+      var done = function () {
+        if (!settled) {
+          settled = true;
+          checkLoaded();
+          resolve();
+        }
+      };
+      var loadFaces = function () {
+        if (!document.fonts) { done(); return; }
+        var promises = [];
+        if (typeof document.fonts.forEach === 'function') {
+          document.fonts.forEach(function (face) {
+            var fam = String(face.family || '').replace(/["']/g, '').trim();
+            var ur = String(face.unicodeRange || 'U+0-10FFFF');
+            var needed = /U\+0*(?:0000|0-10FFFF|100|301|400|460)\b|U\+0-/i.test(ur);
+            if (fam === 'Rubik' && needed && typeof face.load === 'function') {
+              promises.push(face.load().then(noop, noop));
+            }
+          });
+        }
+        if (document.fonts.load) {
+          var samples = ['R', '\u010c\u0161\u017e', '\u0420\u0403\u0409\u045c', '\u0462'];
+          var specs = ['400 40px Rubik', '600 99px Rubik'];
+          specs.forEach(function (spec) {
+            samples.forEach(function (s) {
+              promises.push(document.fonts.load(spec, s).then(noop, noop));
+            });
+          });
+        }
+        Promise.all(promises).then(function () {
+          if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(done, done);
+          } else {
+            done();
+          }
+        }, done);
+      };
+      var scheduleLoadFaces = function () {
+        setTimeout(loadFaces, 0);
       };
       try {
         var existing = document.getElementById('rubik-font-link');
         if (existing) {
-          loadFaces();
+          if (existing.sheet) {
+            scheduleLoadFaces();
+          } else {
+            existing.addEventListener('load', scheduleLoadFaces, { once: true });
+            existing.addEventListener('error', done, { once: true });
+          }
         } else {
           var link = document.createElement('link');
           link.id = 'rubik-font-link';
           link.rel = 'stylesheet';
           link.href = 'https://fonts.googleapis.com/css2?family=Rubik:wght@400;600&display=swap';
-          link.onload = loadFaces;
+          link.onload = scheduleLoadFaces;
           link.onerror = done;
           document.head.appendChild(link);
         }
-        setTimeout(done, 4000);
+        setTimeout(done, 5000);
       } catch (e) {
         done();
       }
@@ -2083,7 +2139,10 @@ function buildScorerGroups(goals, extractName, ogLabel) {
 }
 
 function snapshotFont(ctx, weight, size) {
-    ctx.font = weight + ' ' + size + 'px ' + MATCH_SNAPSHOT_FONT;
+    var useRubik = (typeof document === 'undefined') || (typeof window !== 'undefined' && !!window.__rubikCyrillicLoaded);
+    var family = useRubik ? MATCH_SNAPSHOT_FONT : MATCH_SNAPSHOT_FALLBACK_FONT;
+    var effWeight = (!useRubik && String(weight) === '600') ? '700' : weight;
+    ctx.font = effWeight + ' ' + size + 'px ' + family;
 }
 
 function snapshotText(ctx, text, x, y, maxWidth, size, weight, color, align, baseline, trackingEm) {
