@@ -1929,20 +1929,31 @@ function initializeTeamProfilePage() {
     const season = scheduleSeason.value; const category = scheduleCategory.value; const competition = activePill.dataset.competitionId;
     let filteredMatches = pageData.matches_data.filter(m => m.competicion_temporada === season && m.category_key === category && getCompetitionId(m) === competition);
     if (filteredMatches.length === 0) { scheduleTableContainer.innerHTML = `<p style="text-align:center; padding: 20px;">${t.no_matches_found}</p>`; return; }
-    filteredMatches.sort((a, b) => new Date(b.fecha.split('.').reverse().join('-')) - new Date(a.fecha.split('.').reverse().join('-')));
+    const parseDateMs = (dStr) => {
+      if (!dStr || typeof dStr !== 'string') return -Infinity;
+      const parts = dStr.trim().split('.');
+      if (parts.length !== 3) return -Infinity;
+      const ms = Date.UTC(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
+      return Number.isFinite(ms) ? ms : -Infinity;
+    };
+    filteredMatches.sort((a, b) => parseDateMs(b.fecha) - parseDateMs(a.fecha));
     let html = `<div class="match-list-container match-list--team"><div class="match-list-header"><div>${t.col_date}</div><div>${t.col_match}</div><div>${t.col_competition || 'Competition'}</div></div>`;
     filteredMatches.forEach(match => {
         const isCancelled = !!match.es_cancelado;
         const isOfficial = !!match.es_resultado_oficial;
-        const hasLink = match.id_partido && (!isCancelled || isOfficial);
+        const isScheduled = !!match.es_programado;
+        const hasLink = match.id_partido && !isScheduled && (!isCancelled || isOfficial);
         const matchURL = hasLink ? `${getBasePath()}natprevari/${match.id_partido}.html` : '';
         const rowTag = hasLink ? 'a' : 'div';
         const hrefAttr = hasLink ? ` href="${matchURL}"` : '';
         const rowClass = (isCancelled && !isOfficial) ? 'match-list-row cancelled' : (hasLink ? 'match-list-row clickable-row' : 'match-list-row');
         const scoreSuffix = isOfficial ? '*' : '';
-        const scoreText = (isCancelled && !isOfficial) ? t.match_cancelled : `${match.goles_local}${scoreSuffix} : ${match.goles_visitante}${scoreSuffix}`;
+        const cleanHora = (match.hora && String(match.hora).trim() !== '' && String(match.hora).trim() !== '00:00') ? String(match.hora).trim() : '';
+        const scoreText = (isCancelled && !isOfficial)
+          ? t.match_cancelled
+          : (isScheduled ? (cleanHora || '-') : `${match.goles_local}${scoreSuffix} : ${match.goles_visitante}${scoreSuffix}`);
         html += `<${rowTag} class="${rowClass}"${hrefAttr}>
-          <div class="cell-date">${match.fecha}</div>
+          <div class="cell-date">${match.fecha || '-'}</div>
           <div class="cell-match"><span class="team-home">${match.local_lang} <img src="${match.home_logo_url}" class="team-logo-small" loading="lazy"></span><span class="match-score">${scoreText}</span><span class="team-away"><img src="${match.away_logo_url}" class="team-logo-small" loading="lazy"> ${match.visitante_lang}</span></div>
           <div class="cell-competition">${match.CompeticionLang}</div></${rowTag}>`;
     });
@@ -2691,12 +2702,12 @@ function initializeCompetitionHub() {
     roundData.partidos.forEach(partido => {
       const isCancelled = !!partido.es_cancelado;
       const isOfficial = !!partido.es_resultado_oficial;
-      const hasLink = partido.id_partido && (!isCancelled || isOfficial);
+      const isScheduled = !!partido.es_programado;
+      const hasLink = partido.id_partido && !isScheduled && (!isCancelled || isOfficial);
       const matchLink = hasLink ? `${getBasePath()}natprevari/${partido.id_partido}.html` : 'javascript:void(0)';
       const wrapperTag = hasLink ? 'a' : 'div';
       const hrefAttr = hasLink ? `href="${matchLink}"` : '';
       const isClickable = hasLink ? 'clickable' : '';
-      const scoreSuffix = isOfficial ? '*' : '';
       const scoreText = (isCancelled && !isOfficial) ? t.match_cancelled : (partido.resultado ? partido.resultado : '-');
       const stadiumInfo = partido.lugar_lang ? `<div class="comp-hub-match-stadium">${t.stadium}: ${partido.lugar_lang}</div>` : '';
       const dateInfo = partido.fecha ? `<div class="comp-hub-match-date">${partido.fecha}</div>` : '';
@@ -2739,7 +2750,128 @@ function initializeCompetitionHub() {
       renderStatsTable(tabName);
     });
   }
-  const defaultRoundRaw = hubData.jornada_por_defecto_raw;
+  function resolveDefaultRoundRaw(data, refDateOverride) {
+    const rounds = Array.isArray(data && data.jornadas_data) ? data.jornadas_data : [];
+    if (rounds.length === 0) return data ? data.jornada_por_defecto_raw : null;
+
+    const toEpochDayYmd = (ymd) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+      if (!m) return null;
+      return Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000);
+    };
+    const toEpochDayDmy = (dmy) => {
+      const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(dmy || '').trim());
+      if (!m) return null;
+      return Math.floor(Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1])) / 86400000);
+    };
+
+    let todayDay = null;
+    try {
+      if (refDateOverride) {
+        todayDay = toEpochDayYmd(refDateOverride);
+      } else {
+        const skopjeYmd = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Europe/Skopje',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).format(new Date());
+        todayDay = toEpochDayYmd(skopjeYmd);
+      }
+    } catch (e) {
+      todayDay = null;
+    }
+    if (todayDay === null) return data.jornada_por_defecto_raw;
+
+    const summary = rounds.map((r) => {
+      const matches = Array.isArray(r.partidos) ? r.partidos : [];
+      let nValid = 0;
+      let nPlayed = 0;
+      let nSched = 0;
+      let minFechaProg = null;
+      let maxFechaProg = null;
+      let minFechaPlayed = null;
+      let maxFechaPlayed = null;
+
+      matches.forEach((p) => {
+        const isCancelledOnly = !!p.es_cancelado && !p.es_resultado_oficial;
+        const isScheduled = !!p.es_programado;
+        const isPlaceholder = !p.id_partido;
+        const hasScore = typeof p.resultado === 'string' && /\d+\s*-\s*\d+/.test(p.resultado);
+        const isPlayed = !isPlaceholder && !isScheduled && !isCancelledOnly && hasScore;
+        const dayVal = toEpochDayDmy(p.fecha);
+
+        if (!isCancelledOnly) nValid++;
+        if (isPlayed) {
+          nPlayed++;
+          if (dayVal !== null) {
+            if (minFechaPlayed === null || dayVal < minFechaPlayed) minFechaPlayed = dayVal;
+            if (maxFechaPlayed === null || dayVal > maxFechaPlayed) maxFechaPlayed = dayVal;
+          }
+        }
+        if (isScheduled && !isCancelledOnly) {
+          nSched++;
+          if (dayVal !== null) {
+            if (minFechaProg === null || dayVal < minFechaProg) minFechaProg = dayVal;
+            if (maxFechaProg === null || dayVal > maxFechaProg) maxFechaProg = dayVal;
+          }
+        }
+      });
+
+      let minFechaInicio = minFechaProg;
+      if (minFechaInicio !== null && minFechaPlayed !== null && maxFechaPlayed !== null && maxFechaPlayed >= (todayDay - 3)) {
+        if (minFechaPlayed < minFechaInicio) minFechaInicio = minFechaPlayed;
+      }
+
+      return {
+        idRaw: r.jornada_id_raw,
+        nValid: nValid,
+        nPlayed: nPlayed,
+        nSched: nSched,
+        minFechaProg: minFechaProg,
+        maxFechaProg: maxFechaProg,
+        minFechaInicio: minFechaInicio
+      };
+    });
+
+    let idxPrev = -1;
+    let idxPrevAny = -1;
+    for (let i = 0; i < summary.length; i++) {
+      const s = summary[i];
+      if (s.nPlayed > 0) {
+        idxPrevAny = i;
+        if (s.nPlayed >= Math.ceil(s.nValid / 2)) {
+          idxPrev = i;
+        }
+      }
+    }
+    if (idxPrev === -1) idxPrev = idxPrevAny;
+
+    let idxNext = -1;
+    const startSearch = idxPrev === -1 ? 0 : idxPrev + 1;
+    for (let i = startSearch; i < summary.length; i++) {
+      const s = summary[i];
+      if (s.nSched > 0 && s.minFechaProg !== null && s.maxFechaProg >= (todayDay - 3)) {
+        idxNext = i;
+        break;
+      }
+    }
+
+    if (idxPrev === -1) {
+      return idxNext !== -1 ? summary[idxNext].idRaw : summary[0].idRaw;
+    }
+    if (idxNext === -1) {
+      return summary[idxPrev].idRaw;
+    }
+
+    const deltaDays = summary[idxNext].minFechaInicio - todayDay;
+    if (deltaDays <= 2) {
+      return summary[idxNext].idRaw;
+    }
+    return summary[idxPrev].idRaw;
+  }
+
+  const defaultRoundRaw = resolveDefaultRoundRaw(hubData) || hubData.jornada_por_defecto_raw;
   let initialIndex = 0;
   if (defaultRoundRaw) { const foundIndex = hubData.jornadas_data.findIndex(j => j.jornada_id_raw === defaultRoundRaw); if (foundIndex !== -1) initialIndex = foundIndex; }
   currentRoundIndex = initialIndex;
@@ -2747,6 +2879,7 @@ function initializeCompetitionHub() {
   window.renderScheduleRound = renderScheduleRound;
   window.renderStatsTable = renderStatsTable;
   window.hubData = hubData; // Expose for snapshot
+  window.resolveDefaultRoundRaw = resolveDefaultRoundRaw;
   renderScheduleRound(currentRoundIndex);
   renderStatsTable('goleadoras');
 
@@ -2822,15 +2955,17 @@ function initializeCompetitionHub() {
       const matches = partidos.map((p, i) => {
         const toGroup = (list) => (list || []).map((g) => ({ player: g.nombre, minute: g.minuto, is_autogol: g.is_autogol }));
         const isCancelledNoResult = !!p.es_cancelado && !p.es_resultado_oficial;
+        const isScheduledMatch = !!p.es_programado;
+        const rawResultado = String(p.resultado || '').trim();
         const scoreText = isCancelledNoResult
           ? extractCurrentLangText(tr.match_cancelled || '', currentLang)
-          : String(p.resultado || '').replace(/\s*-\s*/g, ':');
+          : (isScheduledMatch ? (/\d/.test(rawResultado) ? rawResultado : '-') : rawResultado.replace(/\s*-\s*/g, ':'));
         return {
           homeName: extractCurrentLangText(p.local_lang || '', currentLang),
           awayName: extractCurrentLangText(p.visitante_lang || '', currentLang),
           scoreText: scoreText,
-          homeScorers: isCancelledNoResult ? [] : buildScorerGroups(toGroup(p.goles_local), (h) => extractCurrentLangText(h, currentLang), ogLabel),
-          awayScorers: isCancelledNoResult ? [] : buildScorerGroups(toGroup(p.goles_visitante), (h) => extractCurrentLangText(h, currentLang), ogLabel),
+          homeScorers: (isCancelledNoResult || isScheduledMatch) ? [] : buildScorerGroups(toGroup(p.goles_local), (h) => extractCurrentLangText(h, currentLang), ogLabel),
+          awayScorers: (isCancelledNoResult || isScheduledMatch) ? [] : buildScorerGroups(toGroup(p.goles_visitante), (h) => extractCurrentLangText(h, currentLang), ogLabel),
           homeImg: logos[i][0],
           awayImg: logos[i][1]
         };

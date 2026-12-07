@@ -1184,6 +1184,113 @@ ordenar_partidos_jornada <- function(df) {
   df[ord, , drop = FALSE]
 }
 
+#' @title Select default round for a competition hub.
+#' @description Aplica la regla temporal en zona Europe/Skopje: hasta 3 días antes
+#' del primer partido de la jornada entrante muestra la última jornada disputada;
+#' desde 2 días antes (o cuando ya ha arrancado) muestra la jornada entrante.
+#' @param partidos_comp Dataframe de partidos de la competición.
+#' @param jornadas_comp Vector opcional de jornadas ya ordenadas ascendentemente.
+#' @param fecha_ref_skopje Fecha de referencia opcional (clase Date) para pruebas.
+#' @return Nombre bruto de la jornada por defecto (character(1)) o NA_character_.
+seleccionar_jornada_por_defecto_hub <- function(partidos_comp, jornadas_comp = NULL, fecha_ref_skopje = NULL) {
+  if (is.null(partidos_comp) || nrow(partidos_comp) == 0) {
+    if (!is.null(jornadas_comp) && length(jornadas_comp) > 0) return(as.character(jornadas_comp[1]))
+    return(NA_character_)
+  }
+
+  jornadas_ord <- if (!is.null(jornadas_comp) && length(jornadas_comp) > 0) {
+    as.character(jornadas_comp)
+  } else {
+    ordenar_jornadas(unique(partidos_comp$jornada), descendente = FALSE)
+  }
+  if (length(jornadas_ord) == 0) return(NA_character_)
+
+  hoy <- if (!is.null(fecha_ref_skopje)) {
+    as.Date(fecha_ref_skopje)
+  } else {
+    as.Date(format(Sys.time(), tz = "Europe/Skopje", format = "%Y-%m-%d"))
+  }
+
+  df <- partidos_comp
+  n <- nrow(df)
+  es_prog <- if ("es_programado" %in% names(df)) coalesce(as.logical(df$es_programado), FALSE) else rep(FALSE, n)
+  es_canc <- if ("es_cancelado" %in% names(df)) coalesce(as.logical(df$es_cancelado), FALSE) else rep(FALSE, n)
+  es_ofic <- if ("es_resultado_oficial" %in% names(df)) coalesce(as.logical(df$es_resultado_oficial), FALSE) else rep(FALSE, n)
+  id_chr <- if ("id_partido" %in% names(df)) as.character(df$id_partido) else rep(NA_character_, n)
+  goles_l <- if ("goles_local" %in% names(df)) df$goles_local else rep(NA_real_, n)
+  fecha_dt <- if ("fecha" %in% names(df)) suppressWarnings(as.Date(trimws(as.character(df$fecha)), format = "%d.%m.%Y")) else rep(as.Date(NA), n)
+
+  is_cancelled_only <- es_canc & !es_ofic
+  is_placeholder <- is.na(id_chr) | trimws(id_chr) == ""
+  is_played <- !is_placeholder & !es_prog & !is_cancelled_only & !is.na(goles_l)
+  is_scheduled <- es_prog & !is_cancelled_only
+  is_valid <- !is_cancelled_only
+
+  m <- length(jornadas_ord)
+  n_valid_v <- integer(m)
+  n_played_v <- integer(m)
+  n_sched_v <- integer(m)
+  min_fecha_prog_v <- rep(as.Date(NA), m)
+  max_fecha_prog_v <- rep(as.Date(NA), m)
+  min_fecha_inicio_v <- rep(as.Date(NA), m)
+
+  for (idx in seq_len(m)) {
+    sel <- which(as.character(df$jornada) == jornadas_ord[idx])
+    if (length(sel) == 0) next
+    n_valid_v[idx] <- sum(is_valid[sel])
+    n_played_v[idx] <- sum(is_played[sel])
+    n_sched_v[idx] <- sum(is_scheduled[sel])
+
+    fechas_p <- fecha_dt[sel[is_scheduled[sel] & !is.na(fecha_dt[sel])]]
+    if (length(fechas_p) > 0) {
+      min_fecha_prog_v[idx] <- min(fechas_p)
+      max_fecha_prog_v[idx] <- max(fechas_p)
+      min_fecha_inicio_v[idx] <- min(fechas_p)
+    }
+
+    # Si la jornada entrante ya tiene algún partido jugado recientemente, su primer partido ya ocurrió
+    fechas_j <- fecha_dt[sel[is_played[sel] & !is.na(fecha_dt[sel])]]
+    if (length(fechas_j) > 0 && !is.na(min_fecha_inicio_v[idx]) && max(fechas_j) >= (hoy - 3L)) {
+      min_fecha_inicio_v[idx] <- min(min_fecha_inicio_v[idx], min(fechas_j))
+    }
+  }
+
+  # 1. Última jornada disputada (evitando que un partido aislado adelantado desplace la vigente)
+  played_major <- which(n_played_v > 0L & n_played_v >= ceiling(n_valid_v / 2))
+  idx_prev <- if (length(played_major) > 0) {
+    max(played_major)
+  } else if (any(n_played_v > 0L)) {
+    max(which(n_played_v > 0L))
+  } else {
+    NA_integer_
+  }
+
+  # 2. Primera jornada entrante programada posterior a idx_prev
+  inicio_busqueda <- if (is.na(idx_prev)) 1L else idx_prev + 1L
+  idx_next <- NA_integer_
+  if (inicio_busqueda <= m) {
+    for (idx in seq.int(inicio_busqueda, m)) {
+      if (n_sched_v[idx] > 0L && !is.na(min_fecha_prog_v[idx]) && max_fecha_prog_v[idx] >= (hoy - 3L)) {
+        idx_next <- idx
+        break
+      }
+    }
+  }
+
+  if (is.na(idx_prev)) {
+    return(if (!is.na(idx_next)) jornadas_ord[idx_next] else jornadas_ord[1])
+  }
+  if (is.na(idx_next)) {
+    return(jornadas_ord[idx_prev])
+  }
+
+  delta_dias <- as.integer(min_fecha_inicio_v[idx_next] - hoy)
+  if (!is.na(delta_dias) && delta_dias <= 2L) {
+    return(jornadas_ord[idx_next])
+  }
+  jornadas_ord[idx_prev]
+}
+
 #' @title Generate search index entries for a given entity type.
 #' @param df Dataframe with columns: original_name, current_lang_name, latin_name.
 #' @param nombres_filtro Character vector of names to include.
@@ -1646,9 +1753,13 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
 
     is_cancelled <- isTRUE(partido$es_cancelado)
     is_official <- isTRUE(partido$es_resultado_oficial)
-    # Cancelled-only matches are not clickable; official results (even if also cancelled) link to their profile
-    has_link <- !is.na(partido$id_partido) && (!is_cancelled || is_official)
+    is_scheduled <- isTRUE(partido$es_programado)
+    # Cancelled-only and scheduled (not yet played) matches are not clickable
+    has_link <- !is.na(partido$id_partido) && !is_scheduled && (!is_cancelled || is_official)
     ruta_partido_html <- if (has_link) file.path(nombres_carpetas_relativos$partidos, paste0(partido$id_partido, ".html")) else "javascript:void(0)"
+
+    hora_limpia <- if ("hora" %in% names(partido) && !is.na(partido$hora)) trimws(as.character(partido$hora)) else NA_character_
+    if (!is.na(hora_limpia) && (hora_limpia == "" || hora_limpia == "00:00")) hora_limpia <- NA_character_
 
     # Show scores for played matches and official results (with asterisk)
     show_score <- has_link && !is.na(partido$goles_local) && !is.na(partido$goles_visitante)
@@ -1668,7 +1779,7 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
     tags$a(
       class = case_when(
         is_cancelled && !is_official ~ "match-block cancelled",
-        is.na(partido$id_partido) ~ "match-block placeholder",
+        is_scheduled || is.na(partido$id_partido) ~ "match-block placeholder",
         TRUE ~ "match-block"
       ),
       href = ruta_partido_html,
@@ -1687,6 +1798,8 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
         fila_local,
         if (is_cancelled && !is_official) {
           tags$span(class = "score-separator-cancelled", t_html("match_cancelled"))
+        } else if (is_scheduled) {
+          tags$span(class = "score-separator-placeholder", if (!is.na(hora_limpia)) hora_limpia else "-")
         } else if (is.na(partido$id_partido)) {
           tags$span(class = "score-separator-placeholder", "-")
         } else {

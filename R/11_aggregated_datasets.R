@@ -84,7 +84,8 @@ stats_clasificacion_por_comp_df <- competiciones_unicas_df %>%
         competicion_temporada == grupo_actual$competicion_temporada,
         !is.na(id_partido),
         !(es_cancelado %in% TRUE),
-        !(es_retirado %in% TRUE)
+        !(es_retirado %in% TRUE),
+        !(es_programado %in% TRUE)
       )
     
     # --- LA CORRECCIÓN ESTÁ AQUÍ ---
@@ -750,9 +751,9 @@ objetos_a_guardar <- c(
   "textos", "IDIOMAS_SOPORTADOS", "nombres_carpetas_relativos", 
   "estilos_clasificacion_data", "nombres_archivos_traducidos",
   
-  # Variables de exclusi\u00f3n
+  # Variables de exclusi\u00f3n y seguimiento
   "player_ids_to_skip", "team_names_to_skip_mk", "referee_ids_to_skip", "stadium_ids_to_skip",
-  "staff_names_to_skip", "desambiguacion_df", "affected_staff_ids"
+  "staff_names_to_skip", "desambiguacion_df", "affected_staff_ids", "partidos_firmas_actuales"
 )
 
 # Guardar solo los objetos existentes en el entorno

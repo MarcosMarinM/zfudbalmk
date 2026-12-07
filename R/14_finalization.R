@@ -8,7 +8,12 @@ if (hubo_cambios) {
   message(paste("\nCompetition log updated successfully at:", ruta_comp_log))
   # >>> FIN DEL C\u00d3DIGO A\u00d1ADIDO (Paso 3) <<<
   
-  saveRDS(partidos_actuales_ids, file = ruta_build_log)
+  build_log_a_guardar <- if (exists("partidos_firmas_actuales") && length(partidos_firmas_actuales) > 0) {
+    partidos_firmas_actuales
+  } else {
+    partidos_actuales_ids
+  }
+  saveRDS(build_log_a_guardar, file = ruta_build_log)
   message(paste("\nBuild log updated successfully at:", ruta_build_log))
   
   message(paste("\n", t("final_process_success")));

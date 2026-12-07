@@ -289,7 +289,12 @@ if (hubo_cambios) {
     # --- 3. Entidades (Teams, Referees, Stadiums, Staff) ---
     nombres_equipos_search <- if (exists("team_names_to_skip_mk")) setdiff(nombres_equipos, team_names_to_skip_mk) else nombres_equipos
     nombres_arbitros_search <- if (exists("referee_ids_to_skip")) nombres_arbitros[!(generar_id_seguro(nombres_arbitros) %in% referee_ids_to_skip)] else nombres_arbitros
-    nombres_estadios_search <- if (exists("stadium_ids_to_skip")) nombres_estadios[!(generar_id_seguro(nombres_estadios) %in% stadium_ids_to_skip)] else nombres_estadios
+    nombres_estadios_jugados <- if ("es_programado" %in% names(estadios_df)) {
+      estadios_df %>% filter(!(es_programado %in% TRUE)) %>% pull(estadio) %>% na.omit() %>% unique()
+    } else {
+      nombres_estadios
+    }
+    nombres_estadios_search <- if (exists("stadium_ids_to_skip")) nombres_estadios_jugados[!(generar_id_seguro(nombres_estadios_jugados) %in% stadium_ids_to_skip)] else nombres_estadios_jugados
     
     search_equipos <- standardize_search_df(generar_search_entidad(entidades_df_lang_all, nombres_equipos_search, "team_type", "equipo-"))
     search_arbitros <- standardize_search_df(generar_search_entidad(entidades_df_lang_all, nombres_arbitros_search, "referee_type", "arbitro-"))
@@ -355,7 +360,10 @@ if (hubo_cambios) {
     # NOTE: Do NOT filter out cancelled/official-result matches here.
     # They need to appear in competition hubs and team schedules.
     valid_partidos_df <- partidos_df %>%
-      mutate(es_cancelado = if ("es_cancelado" %in% names(.)) coalesce(es_cancelado, FALSE) else FALSE) %>%
+      mutate(
+        es_cancelado = if ("es_cancelado" %in% names(.)) coalesce(es_cancelado, FALSE) else FALSE,
+        es_programado = if ("es_programado" %in% names(.)) coalesce(as.logical(es_programado), FALSE) else FALSE
+      ) %>%
       filter(!is.na(id_partido))
 
     if (GENERAR_PAGINAS_ESTATICAS) {
@@ -413,7 +421,8 @@ if (hubo_cambios) {
           competicion_temporada == temporada_actual_str, 
           !is.na(id_partido),
           !is.na(goles_local),
-          !(es_cancelado %in% TRUE)
+          !(es_cancelado %in% TRUE),
+          !(es_programado %in% TRUE)
         )
 
       bloque_resultados_html <- NULL
@@ -943,10 +952,16 @@ if (hubo_cambios) {
                 map(1:nrow(partidos_jornada), function(k) {
                   partido <- partidos_jornada[k, ]
                   is_placeholder_match <- is.na(partido$id_partido)
+                  is_scheduled_match <- isTRUE(partido$es_programado)
                   is_cancelled <- isTRUE(partido$es_cancelado) && !isTRUE(partido$es_resultado_oficial)
+
+                  hora_sched_txt <- if (!is.na(partido$hora)) trimws(as.character(partido$hora)) else NA_character_
+                  if (!is.na(hora_sched_txt) && (hora_sched_txt == "" || hora_sched_txt == "00:00")) hora_sched_txt <- NA_character_
 
                   resultado_texto <- if (is_cancelled) {
                     t_html("match_cancelled")
+                  } else if (is_scheduled_match) {
+                    if (!is.na(hora_sched_txt)) hora_sched_txt else " - "
                   } else if (is_placeholder_match) {
                     " - "
                   } else {
@@ -968,7 +983,7 @@ if (hubo_cambios) {
                   date_html <- if (!is.na(partido$fecha)) tags$div(class = "comp-hub-match-date", partido$fecha) else NULL
                   stadium_html <- if (!is.na(lugar_partido_lang)) tags$div(class = "comp-hub-match-stadium", t_html("match_stadium"), ": ", entity_name_spans(lugar_partido_mk[1])) else NULL
 
-                  is_clickable <- !is_placeholder_match && !is_cancelled
+                  is_clickable <- !is_placeholder_match && !is_scheduled_match && !is_cancelled
                   wrapper_class <- paste0("comp-hub-match-row", if (is_clickable) " clickable" else "")
 
                   match_content <- tagList(
@@ -1073,7 +1088,8 @@ if (hubo_cambios) {
               filter(
                 competicion_nombre == comp_info$competicion_nombre,
                 competicion_temporada == comp_info$competicion_temporada,
-                !is.na(id_partido) # \u00a1LA CLAVE! Solo partidos con acta (ID).
+                !is.na(id_partido), # Solo partidos con acta disputados
+                !(es_programado %in% TRUE)
               ) %>%
               select(local, visitante, duracion_partido) %>%
               pivot_longer(cols = c(local, visitante), names_to = "tipo_equipo", values_to = "equipo") %>%
@@ -1155,25 +1171,8 @@ if (hubo_cambios) {
           # --- 1. Logo helper \u2014 uses centralized get_club_logo_path() from 08_functions.R
           get_logo_path_relativo <- function(nombre_equipo_mk) get_club_logo_path(nombre_equipo_mk)
 
-          # --- 2. Preparar datos de JORNADAS (Schedule) ---
-          partidos_jugados <- partidos_comp %>% 
-            filter(
-              !is.na(id_partido),
-              !is.na(goles_local),
-              !(es_cancelado %in% TRUE)
-            )
-          jornada_por_defecto_raw <- NA_character_
-
-          if (nrow(partidos_jugados) > 0) {
-            jornadas_jugadas_desc <- ordenar_jornadas(unique(partidos_jugados$jornada), descendente = TRUE)
-            if (length(jornadas_jugadas_desc) > 0) {
-              jornada_por_defecto_raw <- jornadas_jugadas_desc[1]
-            }
-          }
-
-          if (is.na(jornada_por_defecto_raw) && length(jornadas_comp) > 0) {
-            jornada_por_defecto_raw <- jornadas_comp[1]
-          }
+          # --- 2. Preparar datos de jornadas (regla temporal 3 días vs. 2 días en Europe/Skopje) ---
+          jornada_por_defecto_raw <- seleccionar_jornada_por_defecto_hub(partidos_comp, jornadas_comp)
 
           datos_jornadas_json <- map(jornadas_comp, function(j) {
             partidos_jornada <- partidos_comp %>%
@@ -1183,16 +1182,22 @@ if (hubo_cambios) {
             partidos_data <- map(1:nrow(partidos_jornada), function(k) {
               partido <- partidos_jornada[k, ]
               is_placeholder_match <- is.na(partido$id_partido)
+              is_scheduled_match <- isTRUE(partido$es_programado)
 
               local_name <- entidades_df_lang$current_lang_name[match(partido$local, entidades_df_lang$original_name)]
               visitante_name <- entidades_df_lang$current_lang_name[match(partido$visitante, entidades_df_lang$original_name)]
 
               is_cancelled <- isTRUE(partido$es_cancelado)
               is_official <- isTRUE(partido$es_resultado_oficial)
+              hora_limpia_hub <- if (!is.na(partido$hora)) trimws(as.character(partido$hora)) else NA_character_
+              if (!is.na(hora_limpia_hub) && (hora_limpia_hub == "" || hora_limpia_hub == "00:00")) hora_limpia_hub <- NA_character_
+
               resultado_texto <- if (is_cancelled && !is_official) {
                 t("match_cancelled")
+              } else if (is_scheduled_match) {
+                if (!is.na(hora_limpia_hub)) hora_limpia_hub else " - "
               } else if (is_placeholder_match) {
-                partido$hora %||% " - "
+                if (!is.na(hora_limpia_hub)) hora_limpia_hub else " - "
               } else {
                 res_base <- paste(partido$goles_local, "-", partido$goles_visitante)
                 if (!is.na(partido$penales_local)) res_base <- sprintf("%s (%s - %s)", res_base, partido$penales_local, partido$penales_visitante)
@@ -1217,7 +1222,7 @@ if (hubo_cambios) {
               # Goal scorers for share snapshot
               goles_local_list <- list()
               goles_visitante_list <- list()
-              if (exists("goles_df_unificado") && "id_partido" %in% names(goles_df_unificado) && !is.na(partido$id_partido) && !is_placeholder_match && (!is_cancelled || is_official)) {
+              if (exists("goles_df_unificado") && "id_partido" %in% names(goles_df_unificado) && !is.na(partido$id_partido) && !is_placeholder_match && !is_scheduled_match && (!is_cancelled || is_official)) {
                 goles_match <- goles_df_unificado %>%
                   filter(id_partido == partido$id_partido, tipo %in% c("Normal", "Autogol")) %>%
                   left_join(jugadoras_lang_df, by = "id") %>%
@@ -1312,7 +1317,8 @@ if (hubo_cambios) {
                 resultado = resultado_texto,
                 lugar_lang = if (length(lugar_partido_mk) > 0) as.character(entity_name_spans(lugar_partido_mk[1])) else NA_character_,
                 fecha = partido$fecha %||% NA_character_,
-                hora = partido$hora %||% NA_character_,
+                hora = if (!is.na(hora_limpia_hub)) hora_limpia_hub else NA_character_,
+                es_programado = is_scheduled_match,
                 es_cancelado = isTRUE(partido$es_cancelado),
                 es_resultado_oficial = isTRUE(partido$es_resultado_oficial),
                 goles_local = goles_local_list,
@@ -1399,7 +1405,8 @@ if (hubo_cambios) {
             filter(
               competicion_nombre == comp_info$competicion_nombre,
               competicion_temporada == comp_info$competicion_temporada,
-              !is.na(id_partido)
+              !is.na(id_partido),
+              !(es_programado %in% TRUE)
             ) %>%
             select(local, visitante, duracion_partido) %>%
             pivot_longer(cols = c(local, visitante), names_to = "tipo_equipo", values_to = "equipo") %>%
@@ -1657,6 +1664,7 @@ if (hubo_cambios) {
     if (GENERAR_PERFILES_PARTIDO) {
       indices_partidos <- which(
         !is.na(partidos_df$id_partido) &
+          !(partidos_df$es_programado %in% TRUE) &
           !(sapply(seq_len(nrow(partidos_df)), function(i) isTRUE(partidos_df$es_cancelado[i])) &
             !sapply(seq_len(nrow(partidos_df)), function(i) isTRUE(partidos_df$es_resultado_oficial[i]))) & # Skip cancelled-only, keep official results
           (full_rebuild_needed | partidos_df$id_partido %in% affected_match_ids)
@@ -3356,7 +3364,12 @@ normalize_team_name <- function(x) {
     }
 
     if (GENERAR_PERFILES_ESTADIO) {
-      todos_estadios <- unique(na.omit(estadios_df$estadio))
+      estadios_jugados_df <- if ("es_programado" %in% names(estadios_df)) {
+        estadios_df %>% filter(!(es_programado %in% TRUE))
+      } else {
+        estadios_df
+      }
+      todos_estadios <- unique(na.omit(estadios_jugados_df$estadio))
       estadios_a_generar <- todos_estadios[
         !(generar_id_seguro(todos_estadios) %in% stadium_ids_to_skip) &
           (full_rebuild_needed | generar_id_seguro(todos_estadios) %in% affected_stadium_ids)
@@ -3369,10 +3382,12 @@ normalize_team_name <- function(x) {
           future_lapply(estadios_a_generar, function(est_mk) {
             id_e <- generar_id_seguro(est_mk)
             est_name_spans <- entity_name_spans(est_mk)
-            historial_mk <- estadios_df %>%
+            historial_mk <- estadios_jugados_df %>%
               filter(estadio == est_mk) %>%
               left_join(
-                valid_partidos_df %>% select(id_partido, goles_local, goles_visitante, jornada, es_cancelado, es_resultado_oficial),
+                valid_partidos_df %>%
+                  filter(!(es_programado %in% TRUE)) %>%
+                  select(id_partido, goles_local, goles_visitante, jornada, es_cancelado, es_resultado_oficial),
                 by = "id_partido"
               ) %>%
               mutate(fecha_date = as.Date(fecha, format = "%d.%m.%Y")) %>%

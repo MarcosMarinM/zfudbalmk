@@ -150,7 +150,7 @@ obtener_ss_token <- function(match_id) {
 # ============================================================================
 # EXTRACCIÓN DE ÁRBITROS Y OFICIALES VÍA AJAX (DELEGIRANJE)
 # ============================================================================
-get_delegiranje_data <- function(match_id, ss_token = NULL) {
+get_delegiranje_data <- function(match_id, ss_token = NULL, priorizar_scheduled = FALSE, solo_scheduled = FALSE) {
   # Si no hay token, intentar obtener uno para este match_id específico
   if (is.null(ss_token) || ss_token == "") {
     ss_token <- obtener_ss_token(match_id)
@@ -201,17 +201,18 @@ get_delegiranje_data <- function(match_id, ss_token = NULL) {
     })
   }
   
-  # --- INTENTO 1: FINISHED ---
-  res_final <- solicitar("FINISHED")
-  
-  # --- INTENTO 2: PLAYED (muy común para partidos completados en Comet) ---
-  if (is.null(res_final) || nrow(res_final) == 0) {
-    res_final <- solicitar("PLAYED")
+  estados_consulta <- if (isTRUE(solo_scheduled)) {
+    c("SCHEDULED")
+  } else if (isTRUE(priorizar_scheduled)) {
+    c("SCHEDULED", "PLAYED", "FINISHED")
+  } else {
+    c("FINISHED", "PLAYED", "SCHEDULED")
   }
   
-  # --- INTENTO 3: SCHEDULED (fallback extremo) ---
-  if (is.null(res_final) || nrow(res_final) == 0) {
-    res_final <- solicitar("SCHEDULED")
+  res_final <- NULL
+  for (st in estados_consulta) {
+    res_final <- solicitar(st)
+    if (!is.null(res_final) && nrow(res_final) > 0) break
   }
   
   # Si después de todos los intentos sigue siendo NULL, devolvemos tibble vacío para persistencia satisfactoria
@@ -412,6 +413,8 @@ parsear_informe_web <- function(url, id_partido, competicion_info, ss_token = NU
     penales_local = NA_integer_,
     penales_visitante = NA_integer_,
     es_resultado_oficial = FALSE,
+    es_cancelado = FALSE,
+    es_programado = FALSE,
     estadio = ifelse(length(estadio_raw) == 0, NA_character_, estadio_raw),
     arbitro_principal_nombre = ifelse(is.na(arbitro_principal) || arbitro_principal == "", "Desconocido", latin_to_cyrillic(arbitro_principal)),
     arbitro_asist_1_nombre = ifelse(is.na(asistente_1) || asistente_1 == "", "Desconocido", latin_to_cyrillic(asistente_1)),
@@ -608,19 +611,209 @@ leer_exclusiones <- function() {
 }
 
 # ============================================================================
-# TRACKING: Sistema de seguimiento de estados de partido
+# TRACKING: sistema de seguimiento de estados de partido
 #
 # Estados:
-#   "Scheduled"  → Najava encontrada con fecha futura; no re-consultar hasta
-#                   120 min después del pitido inicial.
-#   "Live_Post"  → Ya pasaron 120 min pero el izvestaj aún no tiene datos
-#                   completos; reintentar en la próxima ejecución.
-#                   También se usa para najavas que fallaron (red/rate-limit).
-#                   Se reintenta hasta 3 veces antes de archivar.
-#   "Archived"   → Izvestaj con alineaciones = datos definitivos; NUNCA
-#                   volver a consultar.
-#                   O najava vacía después de 3 intentos fallidos.
+#   "Unscheduled" → Najava encontrada sin fecha, hora ni delegaciones todavía.
+#                   Se reconsulta periódicamente dentro de la ventana de búsqueda.
+#   "Scheduled"   → Partido programado con fecha/hora/delegación (o hermano de
+#                   una jornada ya programada); se reconsulta cada
+#                   RECHECK_SCHEDULED_MINUTES para detectar cambios de día,
+#                   hora, estadio o árbitros, y pasa a scrape_ambos 120 min
+#                   después del inicio previsto.
+#   "Live_Post"   → Ya pasaron 120 min pero el izvestaj aún no tiene datos
+#                   completos (o najava vacía transitoria < 3 intentos).
+#   "Archived"    → Izvestaj con alineaciones, partido excluido o najava vacía
+#                   tras 3 intentos; no vuelve a consultarse.
 # ============================================================================
+RECHECK_SCHEDULED_MINUTES <- 150L
+HORIZONTE_PROGRAMACION_DIAS <- 21L
+MAX_CONSECUTIVOS_NO_PROGRAMADOS <- 12L
+
+normalizar_texto_cmp <- function(x) {
+  if (is.null(x) || length(x) == 0) return(NA_character_)
+  val <- str_squish(as.character(x[1]))
+  if (is.na(val) || !nzchar(val) || toupper(val) == "NA") return(NA_character_)
+  val
+}
+
+normalizar_hora_cmp <- function(x) {
+  val <- normalizar_texto_cmp(x)
+  if (is.na(val) || val == "00:00" || val == "00:00:00") return(NA_character_)
+  val
+}
+
+normalizar_oficiales_cmp <- function(df) {
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0) return("")
+  rol_col <- if ("rol" %in% names(df)) as.character(df$rol) else if ("role" %in% names(df)) as.character(df$role) else rep("", nrow(df))
+  nom_col <- if ("nombre" %in% names(df)) as.character(df$nombre) else rep("", nrow(df))
+  limpio <- tibble(
+    rol = str_squish(str_remove(coalesce(rol_col, ""), ":$")),
+    nombre = str_squish(coalesce(nom_col, ""))
+  ) %>%
+    filter(nzchar(nombre)) %>%
+    distinct() %>%
+    arrange(rol, nombre)
+  if (nrow(limpio) == 0) return("")
+  paste(paste0(limpio$rol, "=", limpio$nombre), collapse = "|")
+}
+
+firma_programacion_partido <- function(entry) {
+  if (is.null(entry) || is.null(entry$partido_info) || nrow(entry$partido_info) == 0) {
+    return(NULL)
+  }
+  pi <- entry$partido_info[1, ]
+  estadio_val <- normalizar_texto_cmp(entry$estadio %||% if ("estadio" %in% names(pi)) pi$estadio else NA_character_)
+  list(
+    es_programado = isTRUE(if ("es_programado" %in% names(pi)) pi$es_programado else FALSE),
+    es_cancelado = isTRUE(if ("es_cancelado" %in% names(pi)) pi$es_cancelado else FALSE),
+    es_resultado_oficial = isTRUE(if ("es_resultado_oficial" %in% names(pi)) pi$es_resultado_oficial else FALSE),
+    competicion_nombre = normalizar_texto_cmp(pi$competicion_nombre),
+    competicion_temporada = normalizar_texto_cmp(pi$competicion_temporada),
+    jornada = normalizar_texto_cmp(pi$jornada),
+    fecha = normalizar_texto_cmp(pi$fecha),
+    hora = normalizar_hora_cmp(pi$hora),
+    local = normalizar_texto_cmp(pi$local),
+    visitante = normalizar_texto_cmp(pi$visitante),
+    estadio = estadio_val,
+    oficiales = normalizar_oficiales_cmp(entry$oficiales_delegacion)
+  )
+}
+
+tiene_programacion_activa <- function(najava, ahora) {
+  if (is.null(najava)) return(FALSE)
+  if (is.na(najava$equipo_local_cyr) && is.na(najava$equipo_visitante_cyr)) return(FALSE)
+
+  fecha_s <- normalizar_texto_cmp(najava$fecha_str)
+  hora_s <- normalizar_hora_cmp(najava$hora_str)
+  tiene_oficiales <- (!is.null(najava$oficiales_delegacion) &&
+    is.data.frame(najava$oficiales_delegacion) &&
+    nrow(najava$oficiales_delegacion) > 0) ||
+    !is.na(normalizar_texto_cmp(najava$arbitro_principal_nombre))
+
+  if (!is.na(fecha_s)) {
+    fecha_d <- suppressWarnings(as.Date(fecha_s, format = "%d.%m.%Y"))
+    hoy_skopje <- as.Date(format(ahora, tz = "Europe/Skopje", format = "%Y-%m-%d"))
+    if (!is.na(fecha_d) && fecha_d > hoy_skopje + HORIZONTE_PROGRAMACION_DIAS && !tiene_oficiales) {
+      return(FALSE)
+    }
+    return(TRUE)
+  }
+
+  !is.na(hora_s) || tiene_oficiales
+}
+
+es_fecha_fuera_de_horizonte <- function(najava, ahora) {
+  if (is.null(najava)) return(FALSE)
+  fecha_s <- normalizar_texto_cmp(najava$fecha_str)
+  if (is.na(fecha_s)) return(FALSE)
+  fecha_d <- suppressWarnings(as.Date(fecha_s, format = "%d.%m.%Y"))
+  hoy_skopje <- as.Date(format(ahora, tz = "Europe/Skopje", format = "%Y-%m-%d"))
+  !is.na(fecha_d) && fecha_d > hoy_skopje + HORIZONTE_PROGRAMACION_DIAS
+}
+
+construir_clave_jornada_comp <- function(comp_nombre, comp_temporada, jornada) {
+  cn <- normalizar_texto_cmp(comp_nombre)
+  ct <- normalizar_texto_cmp(comp_temporada)
+  j <- normalizar_texto_cmp(jornada)
+  if (is.na(cn) || is.na(j)) return(NA_character_)
+  paste(tolower(cn), coalesce(tolower(ct), ""), tolower(j), sep = "||")
+}
+
+construir_registro_programado <- function(id_chr, najava) {
+  conv_oficial <- function(val) {
+    v <- normalizar_texto_cmp(val)
+    if (is.na(v)) return(NA_character_)
+    if (grepl("[A-Za-z\u00C0-\u017F]", v)) latin_to_cyrillic(v) else v
+  }
+
+  comp_nombre_p <- normalizar_texto_cmp(najava$competicion_najava)
+  comp_temp_p <- normalizar_texto_cmp(najava$competicion_season)
+  jornada_p <- normalizar_texto_cmp(najava$jornada)
+  fecha_p <- normalizar_texto_cmp(najava$fecha_str)
+  hora_p <- normalizar_hora_cmp(najava$hora_str)
+  estadio_p <- normalizar_texto_cmp(najava$estadio)
+
+  arb_princ <- conv_oficial(najava$arbitro_principal_nombre)
+  arb_as1 <- conv_oficial(najava$arbitro_asist_1_nombre)
+  arb_as2 <- conv_oficial(najava$arbitro_asist_2_nombre)
+  arb_as4 <- conv_oficial(najava$arbitro_asist_4_nombre)
+  deleg_p <- conv_oficial(najava$delegado_nombre)
+  kont_p <- conv_oficial(najava$kontrolor)
+  var1_p <- conv_oficial(najava$var_1_nombre)
+  var2_p <- conv_oficial(najava$var_2_nombre)
+  var3_p <- conv_oficial(najava$var_3_nombre)
+
+  partido_info_prog <- tibble(
+    id_partido = as.character(id_chr),
+    competicion_nombre = comp_nombre_p,
+    competicion_temporada = comp_temp_p,
+    jornada = jornada_p,
+    fecha = fecha_p,
+    hora = hora_p,
+    local = normalizar_texto_cmp(najava$equipo_local_cyr),
+    visitante = normalizar_texto_cmp(najava$equipo_visitante_cyr),
+    goles_local = NA_integer_,
+    goles_visitante = NA_integer_,
+    penales_local = NA_integer_,
+    penales_visitante = NA_integer_,
+    es_resultado_oficial = FALSE,
+    es_cancelado = FALSE,
+    es_programado = TRUE,
+    estadio = estadio_p,
+    arbitro_principal_nombre = arb_princ,
+    arbitro_asist_1_nombre = arb_as1,
+    arbitro_asist_2_nombre = arb_as2,
+    arbitro_asist_4_nombre = arb_as4,
+    delegado_nombre = deleg_p,
+    kontrolor = kont_p,
+    var_1_nombre = var1_p,
+    var_2_nombre = var2_p,
+    var_3_nombre = var3_p
+  )
+
+  list(
+    partido_info = partido_info_prog,
+    goles = tibble(
+      id_partido = character(), jugadora = character(), equipo_jugadora = character(),
+      equipo_acreditado = character(), minuto = integer(), dorsal = integer(), tipo = character()
+    ),
+    tarjetas = tibble(
+      id_partido = character(), jugadora = character(), id_jugadora = character(),
+      equipo = character(), dorsal = integer(), minuto = integer(), tipo = character(), motivo = character()
+    ),
+    alineacion_local = tibble(
+      id = character(), dorsal = integer(), nombre = character(),
+      nombre_latin = character(), es_portera = logical(), es_capitana = logical(), tipo = character()
+    ),
+    alineacion_visitante = tibble(
+      id = character(), dorsal = integer(), nombre = character(),
+      nombre_latin = character(), es_portera = logical(), es_capitana = logical(), tipo = character()
+    ),
+    cambios_local = tibble(minuto = integer(), texto = character()),
+    cambios_visitante = tibble(minuto = integer(), texto = character()),
+    arbitro_principal_nombre = arb_princ,
+    arbitro_asist_1_nombre = arb_as1,
+    arbitro_asist_2_nombre = arb_as2,
+    arbitro_asist_4_nombre = arb_as4,
+    delegado_nombre = deleg_p,
+    kontrolor = kont_p,
+    var_1_nombre = var1_p,
+    var_2_nombre = var2_p,
+    var_3_nombre = var3_p,
+    estadio = estadio_p,
+    oficiales_delegacion = if (!is.null(najava$oficiales_delegacion) && is.data.frame(najava$oficiales_delegacion)) {
+      najava$oficiales_delegacion
+    } else {
+      tibble(rol = character(), nombre = character())
+    },
+    staff_local = tibble(rol = character(), nombre = character()),
+    staff_visitante = tibble(rol = character(), nombre = character()),
+    entrenador_local = NA_character_,
+    entrenador_visitante = NA_character_
+  )
+}
+
 cargar_tracking <- function(ruta = "tracking.rds") {
   if (file.exists(ruta)) {
     tracking <- readRDS(ruta)
@@ -630,6 +823,12 @@ cargar_tracking <- function(ruta = "tracking.rds") {
     }
     if ("ultima_consulta" %in% names(tracking) && !is.null(tracking$ultima_consulta)) {
       tracking$ultima_consulta <- force_tz(tracking$ultima_consulta, tzone = "Europe/Skopje")
+    }
+    # Migración retrocompatible de columnas de programación anticipada
+    for (col_extra in c("fecha_str", "hora_str", "estadio", "jornada")) {
+      if (!col_extra %in% names(tracking)) {
+        tracking[[col_extra]] <- NA_character_
+      }
     }
     return(tracking)
   }
@@ -642,7 +841,11 @@ cargar_tracking <- function(ruta = "tracking.rds") {
     intentos_izvestaj = integer(),
     tiene_datos_completos = logical(),
     competicion_nombre = character(),
-    competicion_temporada = character()
+    competicion_temporada = character(),
+    fecha_str = character(),
+    hora_str = character(),
+    estadio = character(),
+    jornada = character()
   )
 }
 
@@ -652,11 +855,13 @@ guardar_tracking <- function(tracking_df, ruta = "tracking.rds") {
 }
 
 # ============================================================================
-# DECISIÓN: Máquina de estados para cada ID
+# DECISIÓN: máquina de estados para cada ID
 #
-# Retorna: "skip", "scrape_ambos", "scrape_izvestaj", "scrape_najava_only"
+# Retorna: "skip", "skip_scheduled_fresh", "skip_unscheduled_fresh",
+#          "scrape_programacion", "scrape_ambos", "scrape_izvestaj",
+#          "scrape_najava_only"
 # ============================================================================
-decidir_accion <- function(id_chr, tracking_df, exclusiones, cache_ids, ahora) {
+decidir_accion <- function(id_chr, tracking_df, exclusiones, cache_ids, ahora, force_schedule_check = FALSE) {
   # 1. Excluidos por ID directo → scrape najava only if not yet in cache
   if (id_chr %in% exclusiones$ids) {
     if (id_chr %in% cache_ids) {
@@ -677,6 +882,8 @@ decidir_accion <- function(id_chr, tracking_df, exclusiones, cache_ids, ahora) {
   } # Nuevo descubrimiento
 
   estado <- tracking_df$estado[idx[1]]
+  ultima_c <- if ("ultima_consulta" %in% names(tracking_df)) tracking_df$ultima_consulta[idx[1]] else as.POSIXct(NA, tz = "Europe/Skopje")
+  ttl_vencido <- isTRUE(force_schedule_check) || is.na(ultima_c) || ahora >= ultima_c + minutes(RECHECK_SCHEDULED_MINUTES)
 
   if (estado == "Archived") {
     return("skip")
@@ -684,22 +891,38 @@ decidir_accion <- function(id_chr, tracking_df, exclusiones, cache_ids, ahora) {
 
   if (estado == "Scheduled") {
     fecha_p <- tracking_df$fecha_partido[idx[1]]
-    if (!is.na(fecha_p) && ahora < fecha_p + minutes(120)) {
-      return("skip") # Demasiado pronto, el partido no ha terminado
+    if (!is.na(fecha_p) && ahora >= fecha_p + minutes(120)) {
+      return("scrape_ambos") # Ya debería existir acta definitiva
     }
-    return("scrape_ambos") # Must fetch najava again to check withdrawal rules
+    if (ttl_vencido) {
+      return("scrape_programacion") # Reconsultar najava + delegiranje para detectar cambios
+    }
+    return("skip_scheduled_fresh")
+  }
+
+  if (estado == "Unscheduled") {
+    if (ttl_vencido) {
+      return("scrape_programacion")
+    }
+    return("skip_unscheduled_fresh")
   }
 
   if (estado == "Live_Post") {
-    return("scrape_ambos") # Must fetch najava again to check withdrawal rules
-  } # Reintento
+    fecha_p <- tracking_df$fecha_partido[idx[1]]
+    if (!is.na(fecha_p) && ahora > fecha_p + hours(48) && !ttl_vencido) {
+      return("skip_scheduled_fresh") # Partido posiblemente aplazado: limitar reintentos a cada 150 min
+    }
+    return("scrape_ambos") # Reintento
+  }
 
   return("scrape_ambos") # Estado desconocido, intentar todo
 }
 
 # Función auxiliar para actualizar una fila en el tracking
 actualizar_tracking <- function(tracking_df, id_chr, estado, fecha_partido, ahora,
-                                intentos, tiene_datos, comp_nombre, comp_temporada) {
+                                intentos, tiene_datos, comp_nombre, comp_temporada,
+                                fecha_str = NA_character_, hora_str = NA_character_,
+                                estadio = NA_character_, jornada = NA_character_) {
   # Eliminar entrada anterior si existe
   tracking_df <- tracking_df %>% filter(id_partido != id_chr)
   # Añadir nueva entrada
@@ -711,19 +934,20 @@ actualizar_tracking <- function(tracking_df, id_chr, estado, fecha_partido, ahor
     intentos_izvestaj = as.integer(intentos),
     tiene_datos_completos = tiene_datos,
     competicion_nombre = comp_nombre,
-    competicion_temporada = comp_temporada
+    competicion_temporada = comp_temporada,
+    fecha_str = normalizar_texto_cmp(fecha_str),
+    hora_str = normalizar_hora_cmp(hora_str),
+    estadio = normalizar_texto_cmp(estadio),
+    jornada = normalizar_texto_cmp(jornada)
   ))
 }
 
 # ============================================================================
-# PARSEO DE NAJAVA (con extracción de fecha/hora para tracking)
+# PARSEO DE NAJAVA (con extracción de fecha, hora, estadio y oficiales)
 # ============================================================================
-parsear_najava <- function(url, id_partido, ss_token = NULL) {
+parsear_najava <- function(url, id_partido, ss_token = NULL, consultar_delegiranje = TRUE, ahora = now(tzone = "Europe/Skopje")) {
   message(sprintf("   -> Najava %s", url))
   doc <- read_html(url)
-
-  # Intentar obtener delegaciones AJAX (más completo)
-  delegacion_oficiales <- get_delegiranje_data(id_partido, ss_token)
 
   equipo_local_cyr <- doc %>%
     html_element(".ffm-najava__team-home") %>%
@@ -735,23 +959,94 @@ parsear_najava <- function(url, id_partido, ss_token = NULL) {
     html_element(".ffm-najava__competition") %>%
     html_text(trim = TRUE)
 
-  # Extraer jornada de la najava
+  if (is.na(equipo_local_cyr) && is.na(equipo_visitante_cyr)) {
+    return(list(
+      equipo_local_cyr = NA_character_,
+      equipo_visitante_cyr = NA_character_
+    ))
+  }
+
+  # Extraer jornada y estadio de la najava
   jornada_najava <- NA_character_
+  estadio_najava <- NA_character_
   try(
     {
       info_text_najava <- doc %>%
         html_elements(".ffm-najava__meta span, .ffm-match-meta__details span, .ffm-najava__info span") %>%
         html_text(trim = TRUE)
-      # Try standard league round: "N. коло"
-      kolo_texts <- str_subset(info_text_najava, "(?i)коло")
+      meta_full_najava <- doc %>%
+        html_elements(".ffm-najava__meta, .ffm-match-meta__details") %>%
+        html_text(trim = TRUE)
+      textos_meta <- c(info_text_najava, meta_full_najava)
+      textos_meta <- textos_meta[!is.na(textos_meta) & nzchar(trimws(textos_meta))]
+
+      # Jornada estándar de liga: "N. коло"
+      kolo_texts <- str_subset(textos_meta, "(?i)коло")
       if (length(kolo_texts) > 0) {
         jornada_najava <- str_extract(kolo_texts[1], "\\d+")
       } else {
-        # Fallback: cup rounds like "1/16", "1/8", "1/4", "1/2", "Ф" (final), etc.
-        cup_texts <- str_subset(info_text_najava, "(?i)1/\\d+|полуфинале|финале|четвртфинале|3/4")
+        # Fallback: rondas de copa ("1/16", "1/8", "1/4", "1/2", "Ф", etc.)
+        cup_texts <- str_subset(textos_meta, "(?i)1/\\d+|полуфинале|финале|четвртфинале|3/4")
         if (length(cup_texts) > 0) {
           jornada_najava <- str_trim(cup_texts[1])
         }
+      }
+
+      # Estadio en najava: prefijo 📍 (\U0001F4CD) o "Стадион:"
+      estadio_spans <- str_subset(info_text_najava, "\U0001F4CD|(?i)Стадион:")
+      if (length(estadio_spans) > 0) {
+        estadio_najava <- str_remove(estadio_spans[1], "^.*?(\U0001F4CD|(?i)Стадион:)\\s*") %>% str_squish()
+      } else if (length(meta_full_najava) > 0) {
+        estadio_match <- str_match(meta_full_najava[1], "(?:\U0001F4CD|(?i)Стадион:)\\s*(.+)$")[, 2]
+        if (!is.na(estadio_match)) {
+          estadio_najava <- str_squish(estadio_match)
+        }
+      }
+      estadio_najava <- normalizar_texto_cmp(estadio_najava)
+    },
+    silent = TRUE
+  )
+
+  # ---- EXTRACCIÓN DE FECHA Y HORA DEL PARTIDO (acotada al bloque del partido) ----
+  fecha_partido_str <- NA_character_
+  hora_partido_str <- NA_character_
+  hora_limpia <- NA_character_
+  tiene_hora_exacta <- FALSE
+  fecha_hora_partido <- as.POSIXct(NA, tz = "Europe/Skopje")
+
+  try(
+    {
+      # Estrategia 1: selectores específicos de la najava
+      info_spans <- doc %>%
+        html_elements(".ffm-najava__info span, .ffm-najava__date, .ffm-najava__time, .ffm-najava__meta span, .ffm-najava__details span, .ffm-match-meta__details span") %>%
+        html_text(trim = TRUE)
+
+      # Estrategia 2: contenedores del bloque najava (sin recurrir a body *)
+      info_bloques <- doc %>%
+        html_elements(".ffm-najava__meta, .ffm-najava__header span, .ffm-najava__header, .ffm-najava span") %>%
+        html_text(trim = TRUE)
+
+      candidatos_dt <- c(info_spans, info_bloques)
+      candidatos_dt <- candidatos_dt[!is.na(candidatos_dt) & nzchar(trimws(candidatos_dt))]
+
+      fecha_candidates <- str_subset(candidatos_dt, "\\d{2}\\.\\d{2}\\.\\d{4}")
+      hora_candidates <- str_subset(candidatos_dt, "\\d{2}:\\d{2}")
+
+      if (length(fecha_candidates) > 0) {
+        fecha_partido_str <- str_extract(fecha_candidates[1], "\\d{2}\\.\\d{2}\\.\\d{4}")
+      }
+      if (length(hora_candidates) > 0) {
+        hora_partido_str <- str_extract(hora_candidates[1], "\\d{2}:\\d{2}")
+      }
+
+      hora_limpia <- normalizar_hora_cmp(hora_partido_str)
+      tiene_hora_exacta <- !is.na(hora_limpia)
+
+      if (!is.na(fecha_partido_str) && !is.na(hora_limpia)) {
+        fecha_hora_partido <- dmy_hm(paste(fecha_partido_str, hora_limpia), tz = "Europe/Skopje")
+      } else if (!is.na(fecha_partido_str)) {
+        # Hora diurna de guarda (15:00) para evitar consultas prematuras a izvestaj a las 02:00
+        fecha_hora_partido <- dmy_hm(paste(fecha_partido_str, "15:00"), tz = "Europe/Skopje")
       }
     },
     silent = TRUE
@@ -896,6 +1191,7 @@ parsear_najava <- function(url, id_partido, ss_token = NULL) {
         }
       }
 
+      oficiales_najava <- tibble(role = character(), nombre = character())
       sec_oficiales <- buscar_seccion("Судии и делегати")
       if (!is.null(sec_oficiales)) {
         oficiales_najava <- extraer_oficiales_najava(sec_oficiales)
@@ -925,8 +1221,39 @@ parsear_najava <- function(url, id_partido, ss_token = NULL) {
         }
       }
 
-      # Si tenemos datos de delegiranje, priorizar nombres mapeados
-      if (!is.null(delegacion_oficiales)) {
+      # Consultar delegiranje AJAX cuando proceda (priorizando SCHEDULED en partidos previos)
+      debe_consultar_ajax <- isTRUE(consultar_delegiranje) ||
+        !is.na(fecha_partido_str) ||
+        !is.na(hora_limpia) ||
+        !is.null(sec_oficiales) ||
+        nrow(oficiales_najava) > 0
+
+      delegacion_oficiales <- tibble(rol = character(), nombre = character())
+      if (debe_consultar_ajax) {
+        es_futuro_ajax <- is.na(fecha_hora_partido) || ahora < fecha_hora_partido
+        del_res <- get_delegiranje_data(
+          id_partido,
+          ss_token,
+          priorizar_scheduled = TRUE,
+          solo_scheduled = es_futuro_ajax
+        )
+        if (!is.null(del_res) && is.data.frame(del_res)) {
+          delegacion_oficiales <- del_res
+        }
+      }
+
+      # Respaldo con oficiales de la sección de najava si AJAX vino vacío
+      if ((is.null(delegacion_oficiales) || nrow(delegacion_oficiales) == 0) && nrow(oficiales_najava) > 0) {
+        delegacion_oficiales <- oficiales_najava %>%
+          transmute(
+            rol = str_remove(role, ":$") %>% str_trim(),
+            nombre = str_trim(nombre)
+          ) %>%
+          filter(!is.na(nombre), nzchar(nombre))
+      }
+
+      # Si tenemos datos de delegiranje, priorizar nombres mapeados (todos los roles)
+      if (!is.null(delegacion_oficiales) && nrow(delegacion_oficiales) > 0) {
         m_princ <- delegacion_oficiales %>%
           filter(str_detect(rol, "(?i)Главен судија")) %>%
           pull(nombre)
@@ -939,65 +1266,39 @@ parsear_najava <- function(url, id_partido, ss_token = NULL) {
         m_as4 <- delegacion_oficiales %>%
           filter(str_detect(rol, "(?i)Четврти судија")) %>%
           pull(nombre)
+        m_deleg <- delegacion_oficiales %>%
+          filter(str_detect(rol, "(?i)Делегат")) %>%
+          pull(nombre)
         m_kont <- delegacion_oficiales %>%
           filter(str_detect(rol, "(?i)Контролор")) %>%
+          pull(nombre)
+        m_var <- delegacion_oficiales %>%
+          filter(str_detect(rol, "(?i)ВАР судија")) %>%
+          pull(nombre)
+        m_avar <- delegacion_oficiales %>%
+          filter(str_detect(rol, "(?i)АВАР судија")) %>%
+          pull(nombre)
+        m_var_op <- delegacion_oficiales %>%
+          filter(str_detect(rol, "(?i)ВАР оператор")) %>%
           pull(nombre)
 
         if (length(m_princ) > 0) arbitro_principal_nombre <- m_princ[1]
         if (length(m_as1) > 0) arbitro_asist_1_nombre <- m_as1[1]
         if (length(m_as2) > 0) arbitro_asist_2_nombre <- m_as2[1]
         if (length(m_as4) > 0) arbitro_asist_4_nombre <- m_as4[1]
+        if (length(m_deleg) > 0) delegado_nombre <- m_deleg[1]
         if (length(m_kont) > 0) kontrolor <- m_kont[1]
+        if (length(m_var) > 0) var_1_nombre <- m_var[1]
+        if (length(m_avar) > 0) var_2_nombre <- m_avar[1]
+        if (length(m_var_op) > 0) var_3_nombre <- m_var_op[1]
       }
     },
     silent = TRUE
   )
 
-  # ---- EXTRACCIÓN DE FECHA Y HORA DEL PARTIDO (para tracking) ----
-  fecha_partido_str <- NA_character_
-  hora_partido_str <- NA_character_
-  fecha_hora_partido <- as.POSIXct(NA, tz = "Europe/Skopje")
-
-  try(
-    {
-      # Estrategia 1: Selectores específicos de la najava
-      info_spans <- doc %>%
-        html_elements(".ffm-najava__info span, .ffm-najava__date, .ffm-najava__time, .ffm-najava__meta span, .ffm-najava__details span") %>%
-        html_text(trim = TRUE)
-
-      # Estrategia 2: Buscar en los textos de sección más amplios
-      if (length(info_spans) == 0) {
-        info_spans <- doc %>%
-          html_elements(".ffm-najava__header span, .ffm-najava span") %>%
-          html_text(trim = TRUE)
-      }
-
-      # Estrategia 3: Último recurso — todo el texto del documento
-      if (length(info_spans) == 0) {
-        all_text_lines <- doc %>%
-          html_elements("body *") %>%
-          html_text(trim = TRUE)
-        info_spans <- all_text_lines[nchar(all_text_lines) > 0 & nchar(all_text_lines) < 100]
-      }
-
-      fecha_candidates <- str_subset(info_spans, "\\d{2}\\.\\d{2}\\.\\d{4}")
-      hora_candidates <- str_subset(info_spans, "\\d{2}:\\d{2}")
-
-      if (length(fecha_candidates) > 0) {
-        fecha_partido_str <- str_extract(fecha_candidates[1], "\\d{2}\\.\\d{2}\\.\\d{4}")
-      }
-      if (length(hora_candidates) > 0) {
-        hora_partido_str <- str_extract(hora_candidates[1], "\\d{2}:\\d{2}")
-      }
-
-      if (!is.na(fecha_partido_str) && !is.na(hora_partido_str)) {
-        fecha_hora_partido <- dmy_hm(paste(fecha_partido_str, hora_partido_str), tz = "Europe/Skopje")
-      } else if (!is.na(fecha_partido_str)) {
-        fecha_hora_partido <- dmy(fecha_partido_str, tz = "Europe/Skopje")
-      }
-    },
-    silent = TRUE
-  )
+  if (!exists("delegacion_oficiales", inherits = FALSE) || is.null(delegacion_oficiales)) {
+    delegacion_oficiales <- tibble(rol = character(), nombre = character())
+  }
 
   list(
     equipo_local_cyr = if (!is.na(equipo_local_cyr) && equipo_local_cyr != "") equipo_local_cyr else NA_character_,
@@ -1020,6 +1321,10 @@ parsear_najava <- function(url, id_partido, ss_token = NULL) {
     var_2_nombre = var_2_nombre,
     var_3_nombre = var_3_nombre,
     fecha_hora_partido = fecha_hora_partido,
+    fecha_str = fecha_partido_str,
+    hora_str = hora_limpia,
+    tiene_hora_exacta = tiene_hora_exacta,
+    estadio = estadio_najava,
     jornada = jornada_najava,
     competicion_completa = competicion_najava_raw,
     oficiales_delegacion = delegacion_oficiales
@@ -1098,9 +1403,17 @@ enriquecer_con_najava <- function(resultado, najava) {
     resultado$var_3_nombre <- najava$var_3_nombre
   }
 
-  if (!is.null(najava$oficiales_delegacion)) {
+  if (!is.null(najava$oficiales_delegacion) && nrow(najava$oficiales_delegacion) > 0) {
     resultado$oficiales_delegacion <- najava$oficiales_delegacion
   }
+
+  # Respaldo de estadio desde najava si faltara en el izvestaj
+  if (is.na(normalizar_texto_cmp(resultado$estadio)) && !is.na(normalizar_texto_cmp(najava$estadio))) {
+    resultado$estadio <- normalizar_texto_cmp(najava$estadio)
+    resultado$partido_info$estadio <- resultado$estadio
+  }
+
+  resultado$partido_info$es_programado <- FALSE
 
   resultado
 }
@@ -1121,6 +1434,7 @@ main <- function() {
   reglas_retirados <- exclusiones$reglas
   cache_ids <- names(cache)
   ahora <- now(tzone = "Europe/Skopje")
+  force_schedule_check <- tolower(trimws(Sys.getenv("FORCE_SCHEDULE_CHECK", "false"))) %in% c("true", "1", "yes")
 
   # Load official results for score lookup during najava-only scraping
   official_results_lookup <- tibble(id_partido = character(), goles_local = numeric(), goles_visitante = numeric())
@@ -1202,19 +1516,23 @@ main <- function() {
       intentos_izvestaj = 0L,
       tiene_datos_completos = TRUE,
       competicion_nombre = NA_character_,
-      competicion_temporada = NA_character_
+      competicion_temporada = NA_character_,
+      fecha_str = NA_character_,
+      hora_str = NA_character_,
+      estadio = NA_character_,
+      jornada = NA_character_
     ))
   }
 
   total_ids <- sum(sapply(competiciones_rangos, function(c) length(c$ids)))
- 
+
   # Obtener el token SS dinámicamente (intentar con varios IDs si es necesario)
   ss_token_sesion <- NULL
   if (total_ids > 0) {
     # Intentar con el primero, el del medio y el último de la primera competición
     ids_prueba <- c(
       as.character(competiciones_rangos[[1]]$ids[1]),
-      as.character(competiciones_rangos[[1]]$ids[floor(length(competiciones_rangos[[1]]$ids)/2) + 1]),
+      as.character(competiciones_rangos[[1]]$ids[floor(length(competiciones_rangos[[1]]$ids) / 2) + 1]),
       as.character(competiciones_rangos[[1]]$ids[length(competiciones_rangos[[1]]$ids)])
     )
     for (id_t in unique(ids_prueba)) {
@@ -1222,7 +1540,7 @@ main <- function() {
       if (!is.null(ss_token_sesion)) break
     }
   }
- 
+
   message(sprintf(
     "Competiciones: %d | IDs totales: %d | Caché: %d | Tracking: %d | Excluidos: %d | Token: %s",
     length(competiciones_rangos), total_ids, length(cache), nrow(tracking), length(ids_excluidos),
@@ -1231,6 +1549,7 @@ main <- function() {
 
   partidos_procesados <- 0
   partidos_skipped <- 0
+  ids_modificados_sesion <- character(0)
 
   for (comp_idx in seq_along(competiciones_rangos)) {
     comp <- competiciones_rangos[[comp_idx]]
@@ -1240,57 +1559,93 @@ main <- function() {
     ))
     consecutivos_vacios <- 0
     consecutivos_sin_acta <- 0
+    consecutivos_no_programados <- 0
+    pendientes_ronda <- list()
+
+    # Pre-cargar las jornadas que ya tienen partidos programados en caché para esta competición
+    rondas_programadas_comp <- character(0)
+    for (id_c in intersect(as.character(comp$ids), names(cache))) {
+      pi_c <- cache[[id_c]]$partido_info
+      if (!is.null(pi_c) && isTRUE(pi_c$es_programado)) {
+        clave_r <- construir_clave_jornada_comp(pi_c$competicion_nombre, pi_c$competicion_temporada, pi_c$jornada)
+        if (!is.na(clave_r)) rondas_programadas_comp <- union(rondas_programadas_comp, clave_r)
+      }
+    }
 
     for (id_num in comp$ids) {
       id_chr <- as.character(id_num)
 
-      accion <- decidir_accion(id_chr, tracking, exclusiones, cache_ids, ahora)
+      accion <- decidir_accion(
+        id_chr, tracking, exclusiones, cache_ids, ahora,
+        force_schedule_check = force_schedule_check
+      )
 
       if (accion == "skip") {
-        # MODO BACKFILL: Si está en caché pero sin los nuevos datos de oficiales
-        if (id_chr %in% names(cache) && is.null(cache[[id_chr]]$oficiales_delegacion)) {
-          message(sprintf("  [%s] ID %s -> backfill delegiranje (surgical AJAX)", comp$label, id_chr))
+        # Modo backfill: si está en caché (ya jugado) pero sin los datos de oficiales
+        if (id_chr %in% names(cache) &&
+            is.null(cache[[id_chr]]$oficiales_delegacion) &&
+            !isTRUE(cache[[id_chr]]$partido_info$es_programado)) {
+          message(sprintf("  [%s] ID %s -> backfill delegiranje (AJAX quirúrgico)", comp$label, id_chr))
           del_data <- get_delegiranje_data(id_chr, ss_token_sesion)
-          
-          # Actualizar el token de sesión si get_delegiranje_data obtuvo uno nuevo satisfactoriamente
-          # (Aunque get_delegiranje_data no devuelve el token, si del_data es v'alido, el token que usamos funciona)
-          
+
           if (is.null(del_data)) {
-            # Error de red o token inválido, no contamos como vacío real aún
-            message(sprintf("   ID %s: error en delegiranje (posible token/red)", id_chr))
+            message(sprintf("   ID %s: error en delegiranje (posible token o red)", id_chr))
           } else if (nrow(del_data) == 0) {
             consecutivos_vacios <- consecutivos_vacios + 1
             message(sprintf("   ID %s: delegiranje vacío (%d/15 consecutivos)", id_chr, consecutivos_vacios))
-            if (consecutivos_vacios >= 15) { # Más permisivo en backfill
-              message(sprintf("   >>> EARLY EXIT (Backfill): 15 vacíos en %s.", comp$label))
+            if (consecutivos_vacios >= 15) {
+              message(sprintf("   >>> Salida anticipada (backfill): 15 vacíos en %s.", comp$label))
               break
             }
           } else {
             consecutivos_vacios <- 0
             consecutivos_sin_acta <- 0
+            consecutivos_no_programados <- 0
             cache[[id_chr]]$oficiales_delegacion <- del_data
             partidos_procesados <- partidos_procesados + 1
-            # Forzar guardado inmediato en backfill ya que 'next' saltará el guardado al final del loop
+            ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
             saveRDS(cache, ruta_cache)
           }
           Sys.sleep(runif(1, 0.8, 2.0))
           next
         }
-        # Si ya tiene delegiranje, resetear contador (es un partido válido en caché)
         consecutivos_vacios <- 0
         consecutivos_sin_acta <- 0
+        consecutivos_no_programados <- 0
         partidos_skipped <- partidos_skipped + 1
         next
       }
 
-      # --- SCRAPE NAJAVA ONLY (excluded matches: cancelled / official result) ---
+      if (accion == "skip_scheduled_fresh") {
+        consecutivos_vacios <- 0
+        consecutivos_sin_acta <- 0
+        consecutivos_no_programados <- 0
+        partidos_skipped <- partidos_skipped + 1
+        next
+      }
+
+      if (accion == "skip_unscheduled_fresh") {
+        consecutivos_vacios <- 0
+        consecutivos_no_programados <- consecutivos_no_programados + 1
+        partidos_skipped <- partidos_skipped + 1
+        if (consecutivos_no_programados >= MAX_CONSECUTIVOS_NO_PROGRAMADOS) {
+          message(sprintf(
+            "   >>> Salida anticipada (sin programar): %d partidos consecutivos sin fecha en %s.",
+            consecutivos_no_programados, comp$label
+          ))
+          break
+        }
+        next
+      }
+
+      # --- SCRAPE NAJAVA ONLY (partidos excluidos: cancelados o resultado oficial) ---
       if (accion == "scrape_najava_only") {
-        message(sprintf("  [%s] ID %s -> scrape_najava_only (excluded match)", comp$label, id_chr))
+        message(sprintf("  [%s] ID %s -> scrape_najava_only (partido excluido)", comp$label, id_chr))
         url_najava <- sprintf("https://ffm.mk/najava/%s/", id_chr)
         Sys.sleep(runif(1, 1.5, 3))
 
         najava_excl <- tryCatch(
-          parsear_najava(url_najava, id_chr, ss_token_sesion),
+          parsear_najava(url_najava, id_chr, ss_token_sesion, ahora = ahora),
           error = function(e) {
             message(sprintf("   Najava %s fallo: %s", id_chr, e$message))
             NULL
@@ -1302,28 +1657,24 @@ main <- function() {
 
         if (najava_vacia_excl) {
           consecutivos_vacios <- consecutivos_vacios + 1
-          message(sprintf("   ID %s: najava vacía (excluded, %d/7 consecutivos)", id_chr, consecutivos_vacios))
-          
-          # No archivar inmediatamente: reintentar hasta 3 veces por si es
-          # rate-limiting transitorio de FFM
+          message(sprintf("   ID %s: najava vacía (excluido, %d/7 consecutivos)", id_chr, consecutivos_vacios))
+
           intentos_prev_excl <- 0L
           idx_excl <- which(tracking$id_partido == id_chr)
           if (length(idx_excl) > 0) {
             intentos_prev_excl <- tracking$intentos_izvestaj[idx_excl[1]]
           }
           nuevos_intentos_excl <- intentos_prev_excl + 1L
-          
+
           if (nuevos_intentos_excl >= 3) {
-            # 3 strikes: archivar permanentemente (probablemente no es un partido real)
             tracking <- actualizar_tracking(
               tracking, id_chr, "Archived",
               fecha_partido = as.POSIXct(NA, tz = "Europe/Skopje"),
               ahora = ahora, intentos = nuevos_intentos_excl, tiene_datos = FALSE,
               comp_nombre = NA_character_, comp_temporada = NA_character_
             )
-            message(sprintf("   ID %s: najava vacía x3 → ARCHIVED permanentemente.", id_chr))
+            message(sprintf("   ID %s: najava vacía x3 → Archived permanentemente.", id_chr))
           } else {
-            # Reintentar en la próxima ejecución
             tracking <- actualizar_tracking(
               tracking, id_chr, "Live_Post",
               fecha_partido = as.POSIXct(NA, tz = "Europe/Skopje"),
@@ -1332,31 +1683,30 @@ main <- function() {
             )
             message(sprintf("   ID %s: najava vacía (intento %d/3) → Live_Post para reintentar.", id_chr, nuevos_intentos_excl))
           }
-          
+          guardar_tracking(tracking, "tracking.rds")
+
           if (consecutivos_vacios >= 7) {
-            message(sprintf("   >>> EARLY EXIT: 7 IDs vacíos consecutivos en %s.", comp$label))
+            message(sprintf("   >>> Salida anticipada: 7 IDs vacíos consecutivos en %s.", comp$label))
             break
           }
           next
         }
         consecutivos_vacios <- 0
+        consecutivos_no_programados <- 0
 
-        # Determine if this is an official result or a plain cancellation
         is_official <- id_chr %in% official_results_lookup$id_partido
         is_cancelled_match <- !is_official
 
-        # Build a minimal partido_info tibble
         comp_nombre_excl <- najava_excl$competicion_najava %||% NA_character_
         comp_temporada_excl <- najava_excl$competicion_season %||% NA_character_
         jornada_excl <- if (length(najava_excl$jornada) > 0 && !is.na(najava_excl$jornada[1])) najava_excl$jornada[1] else NA_character_
-        fecha_excl <- NA_character_
-        hora_excl <- NA_character_
-        if (!is.null(najava_excl$fecha_hora_partido) && !is.na(najava_excl$fecha_hora_partido)) {
+        fecha_excl <- normalizar_texto_cmp(najava_excl$fecha_str)
+        hora_excl <- normalizar_hora_cmp(najava_excl$hora_str)
+        estadio_excl <- normalizar_texto_cmp(najava_excl$estadio)
+        if (is.na(fecha_excl) && !is.null(najava_excl$fecha_hora_partido) && !is.na(najava_excl$fecha_hora_partido)) {
           fecha_excl <- format(najava_excl$fecha_hora_partido, "%d.%m.%Y")
-          hora_excl <- format(najava_excl$fecha_hora_partido, "%H:%M")
         }
 
-        # Get official score if applicable
         goles_l <- NA_integer_
         goles_v <- NA_integer_
         if (is_official) {
@@ -1382,7 +1732,8 @@ main <- function() {
           penales_visitante = NA_integer_,
           es_resultado_oficial = is_official,
           es_cancelado = is_cancelled_match,
-          estadio = NA_character_,
+          es_programado = FALSE,
+          estadio = estadio_excl,
           arbitro_principal_nombre = najava_excl$arbitro_principal_nombre %||% NA_character_,
           arbitro_asist_1_nombre = najava_excl$arbitro_asist_1_nombre %||% NA_character_,
           arbitro_asist_2_nombre = najava_excl$arbitro_asist_2_nombre %||% NA_character_,
@@ -1394,7 +1745,6 @@ main <- function() {
           var_3_nombre = najava_excl$var_3_nombre %||% NA_character_
         )
 
-        # Build cache entry with empty event data
         resultado_excl <- list(
           partido_info = partido_info_excl,
           goles = tibble(id_partido = character(), jugadora = character(), equipo_jugadora = character(),
@@ -1416,7 +1766,7 @@ main <- function() {
           var_1_nombre = najava_excl$var_1_nombre %||% NA_character_,
           var_2_nombre = najava_excl$var_2_nombre %||% NA_character_,
           var_3_nombre = najava_excl$var_3_nombre %||% NA_character_,
-          estadio = NA_character_,
+          estadio = estadio_excl,
           oficiales_delegacion = najava_excl$oficiales_delegacion,
           staff_local = najava_excl$staff_local,
           staff_visitante = najava_excl$staff_visitante,
@@ -1425,18 +1775,21 @@ main <- function() {
         )
 
         cache[[id_chr]] <- resultado_excl
-        cache_ids <- c(cache_ids, id_chr)
+        cache_ids <- unique(c(cache_ids, id_chr))
         partidos_procesados <- partidos_procesados + 1
+        ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
 
         fecha_hora_excl <- najava_excl$fecha_hora_partido
         tracking <- actualizar_tracking(
           tracking, id_chr, "Archived",
           fecha_partido = if (!is.null(fecha_hora_excl) && !is.na(fecha_hora_excl)) fecha_hora_excl else as.POSIXct(NA, tz = "Europe/Skopje"),
           ahora = ahora, intentos = 0L, tiene_datos = FALSE,
-          comp_nombre = comp_nombre_excl, comp_temporada = comp_temporada_excl
+          comp_nombre = comp_nombre_excl, comp_temporada = comp_temporada_excl,
+          fecha_str = fecha_excl, hora_str = hora_excl,
+          estadio = estadio_excl, jornada = jornada_excl
         )
 
-        message(sprintf("   OK ID %s: ARCHIVED (excluded - %s)", id_chr, if (is_official) "official result" else "cancelled"))
+        message(sprintf("   OK ID %s: Archived (excluido - %s)", id_chr, if (is_official) "resultado oficial" else "cancelado"))
 
         saveRDS(cache, ruta_cache)
         guardar_tracking(tracking, "tracking.rds")
@@ -1451,11 +1804,20 @@ main <- function() {
       comp_nombre_tracking <- NA_character_
       comp_temporada_tracking <- NA_character_
 
-      # --- PASO 1: Scrape Najava (si necesario) ---
-      if (accion == "scrape_ambos") {
+      fila_actual_idx <- which(tracking$id_partido == id_chr)
+      intentos_prev <- if (length(fila_actual_idx) > 0) tracking$intentos_izvestaj[fila_actual_idx[1]] else 0L
+      fecha_p_prev <- if (length(fila_actual_idx) > 0) tracking$fecha_partido[fila_actual_idx[1]] else as.POSIXct(NA, tz = "Europe/Skopje")
+
+      # --- PASO 1: Consulta de najava (programación, estadio y delegiranje) ---
+      if (accion %in% c("scrape_ambos", "scrape_programacion")) {
         Sys.sleep(runif(1, 1.5, 3))
+        consultar_del_flag <- (accion == "scrape_ambos") || (consecutivos_no_programados < 6)
         najava <- tryCatch(
-          parsear_najava(url_najava, id_chr, ss_token_sesion),
+          parsear_najava(
+            url_najava, id_chr, ss_token_sesion,
+            consultar_delegiranje = consultar_del_flag,
+            ahora = ahora
+          ),
           error = function(e) {
             message(sprintf("   Najava %s fallo: %s", id_chr, e$message))
             NULL
@@ -1469,27 +1831,17 @@ main <- function() {
         if (najava_vacia) {
           consecutivos_vacios <- consecutivos_vacios + 1
           message(sprintf("   ID %s: najava vacía (%d/7 consecutivos)", id_chr, consecutivos_vacios))
-          
-          # No archivar inmediatamente: reintentar hasta 3 veces por si es
-          # rate-limiting transitorio de FFM
-          intentos_prev_naj <- 0L
-          idx_naj <- which(tracking$id_partido == id_chr)
-          if (length(idx_naj) > 0) {
-            intentos_prev_naj <- tracking$intentos_izvestaj[idx_naj[1]]
-          }
-          nuevos_intentos_naj <- intentos_prev_naj + 1L
-          
+
+          nuevos_intentos_naj <- intentos_prev + 1L
           if (nuevos_intentos_naj >= 3) {
-            # 3 strikes: archivar permanentemente (probablemente no es un partido real)
             tracking <- actualizar_tracking(
               tracking, id_chr, "Archived",
               fecha_partido = as.POSIXct(NA, tz = "Europe/Skopje"),
               ahora = ahora, intentos = nuevos_intentos_naj, tiene_datos = FALSE,
               comp_nombre = NA_character_, comp_temporada = NA_character_
             )
-            message(sprintf("   ID %s: najava vacía x3 → ARCHIVED permanentemente.", id_chr))
+            message(sprintf("   ID %s: najava vacía x3 → Archived permanentemente.", id_chr))
           } else {
-            # Reintentar en la próxima ejecución
             tracking <- actualizar_tracking(
               tracking, id_chr, "Live_Post",
               fecha_partido = as.POSIXct(NA, tz = "Europe/Skopje"),
@@ -1498,144 +1850,213 @@ main <- function() {
             )
             message(sprintf("   ID %s: najava vacía (intento %d/3) → Live_Post para reintentar.", id_chr, nuevos_intentos_naj))
           }
+          guardar_tracking(tracking, "tracking.rds")
 
           if (consecutivos_vacios >= 7) {
-            message(sprintf("   >>> EARLY EXIT: 7 IDs vacíos consecutivos en %s. Saltando competición.", comp$label))
+            message(sprintf("   >>> Salida anticipada: 7 IDs vacíos consecutivos en %s. Saltando competición.", comp$label))
             break
           }
           next
         }
 
-        # Najava OK → resetear contador
         consecutivos_vacios <- 0
 
         comp_nombre_tracking <- najava$competicion_najava %||% NA_character_
         comp_temporada_tracking <- najava$competicion_season %||% NA_character_
-
-        # Extraer fecha/hora del partido
+        jornada_naj <- if (length(najava$jornada) > 0 && !is.na(najava$jornada[1])) najava$jornada[1] else NA_character_
         fecha_hora_partido <- najava$fecha_hora_partido
+        fecha_str_naj <- normalizar_texto_cmp(najava$fecha_str)
+        hora_str_naj <- normalizar_hora_cmp(najava$hora_str)
+        estadio_naj <- normalizar_texto_cmp(najava$estadio)
 
-        # Registrar en tracking como Scheduled
-        tracking <- actualizar_tracking(
-          tracking, id_chr, "Scheduled",
-          fecha_partido = if (!is.null(fecha_hora_partido) && !is.na(fecha_hora_partido)) fecha_hora_partido else as.POSIXct(NA, tz = "Europe/Skopje"),
-          ahora = ahora, intentos = 0L, tiene_datos = FALSE,
-          comp_nombre = comp_nombre_tracking, comp_temporada = comp_temporada_tracking
-        )
+        # --- Equipo retirado a mitad de temporada ---
+        if (nrow(reglas_retirados) > 0 && !is.na(jornada_naj)) {
+          j_match <- suppressWarnings(as.integer(jornada_naj))
+          if (!is.na(j_match)) {
+            match_regla <- reglas_retirados %>%
+              rowwise() %>%
+              filter(
+                (grepl(tolower(trimws(club)), tolower(trimws(najava$equipo_local_cyr)), fixed = TRUE) |
+                 grepl(tolower(trimws(najava$equipo_local_cyr)), tolower(trimws(club)), fixed = TRUE) |
+                 grepl(tolower(trimws(club)), tolower(trimws(najava$equipo_visitante_cyr)), fixed = TRUE) |
+                 grepl(tolower(trimws(najava$equipo_visitante_cyr)), tolower(trimws(club)), fixed = TRUE)),
+                (grepl(tolower(trimws(competicion)), tolower(trimws(najava$competicion_completa)), fixed = TRUE) |
+                 grepl(tolower(trimws(najava$competicion_completa)), tolower(trimws(competicion)), fixed = TRUE)),
+                j_match >= jornada_inicio
+              ) %>%
+              ungroup()
 
-        # --- NUEVA LÓGICA: Equipo retirado (mid-season) ---
-        if (nrow(reglas_retirados) > 0 && length(najava$jornada) > 0 && !is.na(najava$jornada[1])) {
-          j_match <- as.integer(najava$jornada[1])
+            if (nrow(match_regla) > 0) {
+              message(sprintf(
+                "   -> Partido %s omitido: equipo retirado (%s en %s)",
+                id_chr, match_regla$club[1], match_regla$competicion[1]
+              ))
 
-          match_regla <- reglas_retirados %>%
-            rowwise() %>%
-            filter(
-              (grepl(tolower(trimws(club)), tolower(trimws(najava$equipo_local_cyr)), fixed = TRUE) |
-               grepl(tolower(trimws(najava$equipo_local_cyr)), tolower(trimws(club)), fixed = TRUE) |
-               grepl(tolower(trimws(club)), tolower(trimws(najava$equipo_visitante_cyr)), fixed = TRUE) |
-               grepl(tolower(trimws(najava$equipo_visitante_cyr)), tolower(trimws(club)), fixed = TRUE)),
-              (grepl(tolower(trimws(competicion)), tolower(trimws(najava$competicion_completa)), fixed = TRUE) |
-               grepl(tolower(trimws(najava$competicion_completa)), tolower(trimws(competicion)), fixed = TRUE)),
-              j_match >= jornada_inicio
-            ) %>%
-            ungroup()
+              partido_info_excl <- tibble(
+                id_partido = id_chr,
+                competicion_nombre = comp_nombre_tracking,
+                competicion_temporada = comp_temporada_tracking,
+                jornada = jornada_naj,
+                fecha = fecha_str_naj,
+                hora = hora_str_naj,
+                local = najava$equipo_local_cyr %||% NA_character_,
+                visitante = najava$equipo_visitante_cyr %||% NA_character_,
+                goles_local = NA_integer_,
+                goles_visitante = NA_integer_,
+                penales_local = NA_integer_,
+                penales_visitante = NA_integer_,
+                es_resultado_oficial = FALSE,
+                es_cancelado = TRUE,
+                es_programado = FALSE,
+                estadio = estadio_naj,
+                arbitro_principal_nombre = najava$arbitro_principal_nombre %||% NA_character_,
+                arbitro_asist_1_nombre = najava$arbitro_asist_1_nombre %||% NA_character_,
+                arbitro_asist_2_nombre = najava$arbitro_asist_2_nombre %||% NA_character_,
+                arbitro_asist_4_nombre = najava$arbitro_asist_4_nombre %||% NA_character_,
+                delegado_nombre = najava$delegado_nombre %||% NA_character_,
+                kontrolor = najava$kontrolor %||% NA_character_,
+                var_1_nombre = najava$var_1_nombre %||% NA_character_,
+                var_2_nombre = najava$var_2_nombre %||% NA_character_,
+                var_3_nombre = najava$var_3_nombre %||% NA_character_
+              )
 
-          if (nrow(match_regla) > 0) {
-            message(sprintf(
-              "   -> Partido %s omitido: Equipo retirado (%s en %s)",
-              id_chr, match_regla$club[1], match_regla$competicion[1]
-            ))
-            
-            fecha_excl <- NA_character_
-            hora_excl <- NA_character_
-            if (!is.null(fecha_hora_partido) && !is.na(fecha_hora_partido)) {
-              fecha_excl <- format(fecha_hora_partido, "%d.%m.%Y")
-              hora_excl <- format(fecha_hora_partido, "%H:%M")
+              cache[[id_chr]] <- list(
+                partido_info = partido_info_excl,
+                goles = tibble(id_partido = character(), jugadora = character(), equipo_jugadora = character(), equipo_acreditado = character(), minuto = integer(), dorsal = integer(), tipo = character()),
+                tarjetas = tibble(id_partido = character(), jugadora = character(), id_jugadora = character(), equipo = character(), dorsal = integer(), minuto = integer(), tipo = character(), motivo = character()),
+                sustituciones = tibble(id_partido = character(), sale_dorsal = integer(), sale_jugadora = character(), entra_dorsal = integer(), entra_jugadora = character(), minuto = integer(), equipo = character()),
+                alineacion_local = if (is.null(najava$jugadoras_local)) tibble() else najava$jugadoras_local,
+                alineacion_visitante = if (is.null(najava$jugadoras_visitante)) tibble() else najava$jugadoras_visitante,
+                staff_local = if (is.null(najava$staff_local)) tibble() else najava$staff_local,
+                staff_visitante = if (is.null(najava$staff_visitante)) tibble() else najava$staff_visitante,
+                estadio = estadio_naj,
+                oficiales_delegacion = if (is.null(najava$oficiales_delegacion)) tibble() else najava$oficiales_delegacion
+              )
+              cache_ids <- unique(c(cache_ids, id_chr))
+              partidos_procesados <- partidos_procesados + 1
+              ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
+              consecutivos_no_programados <- 0
+
+              tracking <- actualizar_tracking(
+                tracking, id_chr, "Archived",
+                fecha_partido = if (!is.null(fecha_hora_partido) && !is.na(fecha_hora_partido)) fecha_hora_partido else as.POSIXct(NA, tz = "Europe/Skopje"),
+                ahora = ahora, intentos = 0L, tiene_datos = FALSE,
+                comp_nombre = comp_nombre_tracking, comp_temporada = comp_temporada_tracking,
+                fecha_str = fecha_str_naj, hora_str = hora_str_naj,
+                estadio = estadio_naj, jornada = jornada_naj
+              )
+
+              saveRDS(cache, ruta_cache)
+              guardar_tracking(tracking, "tracking.rds")
+              next
             }
-            
-            partido_info_excl <- tibble(
-              id_partido = id_chr,
-              competicion_nombre = comp_nombre_tracking,
-              competicion_temporada = comp_temporada_tracking,
-              jornada = najava$jornada[1],
-              fecha = fecha_excl,
-              hora = hora_excl,
-              local = najava$equipo_local_cyr %||% NA_character_,
-              visitante = najava$equipo_visitante_cyr %||% NA_character_,
-              goles_local = NA_integer_,
-              goles_visitante = NA_integer_,
-              penales_local = NA_integer_,
-              penales_visitante = NA_integer_,
-              es_resultado_oficial = FALSE,
-              es_cancelado = TRUE,
-              estadio = NA_character_,
-              arbitro_principal_nombre = najava$arbitro_principal_nombre %||% NA_character_,
-              arbitro_asist_1_nombre = najava$arbitro_asist_1_nombre %||% NA_character_,
-              arbitro_asist_2_nombre = najava$arbitro_asist_2_nombre %||% NA_character_,
-              arbitro_asist_4_nombre = najava$arbitro_asist_4_nombre %||% NA_character_,
-              delegado_nombre = najava$delegado_nombre %||% NA_character_,
-              kontrolor = najava$kontrolor %||% NA_character_,
-              var_1_nombre = najava$var_1_nombre %||% NA_character_,
-              var_2_nombre = najava$var_2_nombre %||% NA_character_,
-              var_3_nombre = najava$var_3_nombre %||% NA_character_
-            )
-            
-            cache[[id_chr]] <- list(
-              partido_info = partido_info_excl,
-              goles = tibble(id_partido = character(), jugadora = character(), equipo_jugadora = character(), equipo_acreditado = character(), minuto = integer(), dorsal = integer(), tipo = character()),
-              tarjetas = tibble(id_partido = character(), jugadora = character(), id_jugadora = character(), equipo = character(), dorsal = integer(), minuto = integer(), tipo = character(), motivo = character()),
-              sustituciones = tibble(id_partido = character(), sale_dorsal = integer(), sale_jugadora = character(), entra_dorsal = integer(), entra_jugadora = character(), minuto = integer(), equipo = character()),
-              alineacion_local = if(is.null(najava$jugadoras_local)) tibble() else najava$jugadoras_local,
-              alineacion_visitante = if(is.null(najava$jugadoras_visitante)) tibble() else najava$jugadoras_visitante,
-              staff_local = if(is.null(najava$staff_local)) tibble() else najava$staff_local,
-              staff_visitante = if(is.null(najava$staff_visitante)) tibble() else najava$staff_visitante,
-              oficiales_delegacion = if(is.null(najava$oficiales_delegacion)) tibble() else najava$oficiales_delegacion
-            )
-            cache_ids <- c(cache_ids, id_chr)
-            partidos_procesados <- partidos_procesados + 1
+          }
+        }
 
-            # Marcar como Archived para no volver a preguntar
+        es_programado_activo <- tiene_programacion_activa(najava, ahora)
+        fecha_ref_izvestaj <- if (!is.null(fecha_hora_partido) && !is.na(fecha_hora_partido)) fecha_hora_partido else fecha_p_prev
+        listo_para_izvestaj <- (accion == "scrape_ambos") &&
+          !is.null(fecha_ref_izvestaj) &&
+          !is.na(fecha_ref_izvestaj) &&
+          (ahora >= fecha_ref_izvestaj + minutes(120))
+
+        # Si el partido aún no está listo para consultar izvestaj, gestionar programación anticipada
+        if (!listo_para_izvestaj) {
+          estaba_programado_en_cache <- (id_chr %in% names(cache)) && isTRUE(cache[[id_chr]]$partido_info$es_programado)
+
+          if (es_programado_activo || estaba_programado_en_cache) {
+            nuevo_reg <- construir_registro_programado(id_chr, najava)
+            firma_previa <- if (id_chr %in% names(cache)) firma_programacion_partido(cache[[id_chr]]) else NA_character_
+            firma_nueva <- firma_programacion_partido(nuevo_reg)
+
+            if (is.na(firma_previa) || !identical(firma_previa, firma_nueva)) {
+              cache[[id_chr]] <- nuevo_reg
+              cache_ids <- unique(c(cache_ids, id_chr))
+              partidos_procesados <- partidos_procesados + 1
+              ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
+              saveRDS(cache, ruta_cache)
+              message(sprintf(
+                "   OK ID %s: programación %s (%s %s | %s)",
+                id_chr,
+                if (is.na(firma_previa)) "guardada" else "actualizada",
+                ifelse(is.na(fecha_str_naj), "-", fecha_str_naj),
+                ifelse(is.na(hora_str_naj), "-", hora_str_naj),
+                ifelse(is.na(estadio_naj), "-", estadio_naj)
+              ))
+            } else {
+              message(sprintf(
+                "   = ID %s: programación sin cambios (%s %s)",
+                id_chr,
+                ifelse(is.na(fecha_str_naj), "-", fecha_str_naj),
+                ifelse(is.na(hora_str_naj), "-", hora_str_naj)
+              ))
+            }
+
             tracking <- actualizar_tracking(
-              tracking, id_chr, "Archived",
+              tracking, id_chr, "Scheduled",
               fecha_partido = if (!is.null(fecha_hora_partido) && !is.na(fecha_hora_partido)) fecha_hora_partido else as.POSIXct(NA, tz = "Europe/Skopje"),
               ahora = ahora, intentos = 0L, tiene_datos = FALSE,
-              comp_nombre = comp_nombre_tracking, comp_temporada = comp_temporada_tracking
+              comp_nombre = comp_nombre_tracking, comp_temporada = comp_temporada_tracking,
+              fecha_str = fecha_str_naj, hora_str = hora_str_naj,
+              estadio = estadio_naj, jornada = jornada_naj
             )
-            
-            # Guardado intermedio
-            saveRDS(cache, ruta_cache)
+
+            if (es_programado_activo) {
+              clave_ronda <- construir_clave_jornada_comp(comp_nombre_tracking, comp_temporada_tracking, jornada_naj)
+              if (!is.na(clave_ronda)) {
+                rondas_programadas_comp <- union(rondas_programadas_comp, clave_ronda)
+              }
+            }
+
             guardar_tracking(tracking, "tracking.rds")
-            
+
+            if (es_fecha_fuera_de_horizonte(najava, ahora)) {
+              consecutivos_no_programados <- consecutivos_no_programados + 1
+              if (consecutivos_no_programados >= MAX_CONSECUTIVOS_NO_PROGRAMADOS) {
+                message(sprintf(
+                  "   >>> Salida anticipada (horizonte > %d días): %d partidos consecutivos en %s.",
+                  HORIZONTE_PROGRAMACION_DIAS, consecutivos_no_programados, comp$label
+                ))
+                break
+              }
+            } else {
+              consecutivos_no_programados <- 0
+            }
             next
           }
-        }
 
-        # ¿Hay que esperar? Si el partido es futuro + 120 min, skip izvestaj
-        if (isTRUE(!is.na(fecha_hora_partido) && ahora < fecha_hora_partido + minutes(120))) {
+          # Partido futuro aún sin fecha ni oficiales delegados
+          pendientes_ronda[[id_chr]] <- najava
+          tracking <- actualizar_tracking(
+            tracking, id_chr, "Unscheduled",
+            fecha_partido = as.POSIXct(NA, tz = "Europe/Skopje"),
+            ahora = ahora, intentos = 0L, tiene_datos = FALSE,
+            comp_nombre = comp_nombre_tracking, comp_temporada = comp_temporada_tracking,
+            fecha_str = NA_character_, hora_str = NA_character_,
+            estadio = estadio_naj, jornada = jornada_naj
+          )
+          guardar_tracking(tracking, "tracking.rds")
+
+          consecutivos_no_programados <- consecutivos_no_programados + 1
           message(sprintf(
-            "   ID %s: partido programado para %s. Esperando 120 min post-inicio.",
-            id_chr, format(fecha_hora_partido, "%d.%m.%Y %H:%M")
+            "   ~ ID %s: sin programación activa todavía (%d/%d consecutivos)",
+            id_chr, consecutivos_no_programados, MAX_CONSECUTIVOS_NO_PROGRAMADOS
           ))
-          consecutivos_sin_acta <- consecutivos_sin_acta + 1
-          if (consecutivos_sin_acta >= 8) {
-            message(sprintf("   >>> EARLY EXIT (Resultados): 8 partidos seguidos sin acta en %s.", comp$label))
+          if (consecutivos_no_programados >= MAX_CONSECUTIVOS_NO_PROGRAMADOS) {
+            message(sprintf(
+              "   >>> Salida anticipada (sin programar): %d partidos consecutivos sin fecha en %s.",
+              consecutivos_no_programados, comp$label
+            ))
             break
           }
-          next # No intentar izvestaj todavía
+          next
         }
-        # Si fecha pasada + 120 min, caer al paso 2 (izvestaj)
+        # Si ya pasaron >= 120 min desde la hora prevista, continuar al paso 2 (izvestaj)
       }
 
-      # --- PASO 2: Scrape Izvestaj ---
+      # --- PASO 2: Consulta de izvestaj (acta oficial) ---
       if (accion %in% c("scrape_ambos", "scrape_izvestaj")) {
-        # Recuperar info de competición del tracking (para reintentos sin najava)
-        fila_actual_idx <- which(tracking$id_partido == id_chr)
-        intentos_prev <- if (length(fila_actual_idx) > 0) tracking$intentos_izvestaj[fila_actual_idx[1]] else 0L
-        fecha_p_prev <- if (length(fila_actual_idx) > 0) tracking$fecha_partido[fila_actual_idx[1]] else as.POSIXct(NA, tz = "Europe/Skopje")
-
-        # Construir competicion_info para el izvestaj
         if (is.null(najava)) {
-          # Reintento: usar datos del tracking
           comp_nombre_tracking <- if (length(fila_actual_idx) > 0) tracking$competicion_nombre[fila_actual_idx[1]] else NA_character_
           comp_temporada_tracking <- if (length(fila_actual_idx) > 0) tracking$competicion_temporada[fila_actual_idx[1]] else NA_character_
         }
@@ -1646,12 +2067,24 @@ main <- function() {
 
         if (is.null(najava)) {
           najava <- tryCatch(
-            parsear_najava(url_najava, id_chr, ss_token_sesion),
+            parsear_najava(url_najava, id_chr, ss_token_sesion, ahora = ahora),
             error = function(e) {
               message(sprintf("   Najava fallback %s fallo: %s", id_chr, e$message))
               NULL
             }
           )
+          if (!is.null(najava)) {
+            comp_nombre_tracking <- najava$competicion_najava %||% comp_nombre_tracking
+            comp_temporada_tracking <- najava$competicion_season %||% comp_temporada_tracking
+            competicion_info$competition_name <- comp_nombre_tracking
+            competicion_info$season <- comp_temporada_tracking
+          }
+        }
+
+        fecha_ref_tracking <- if (!is.null(najava) && !is.null(najava$fecha_hora_partido) && !is.na(najava$fecha_hora_partido)) {
+          najava$fecha_hora_partido
+        } else {
+          fecha_p_prev
         }
 
         Sys.sleep(runif(1, 1.5, 3))
@@ -1664,70 +2097,155 @@ main <- function() {
         )
 
         if (!is.null(resultado)) {
-          # Enriquecer con najava si disponible
           if (!is.null(najava)) resultado <- enriquecer_con_najava(resultado, najava)
 
-          # ¿Datos completos? = tiene alineaciones
           tiene_datos <- (nrow(resultado$alineacion_local) > 0 || nrow(resultado$alineacion_visitante) > 0)
 
           if (tiene_datos) {
+            resultado$partido_info$es_programado <- FALSE
+            resultado$partido_info$es_cancelado <- FALSE
             cache[[id_chr]] <- resultado
-            cache_ids <- c(cache_ids, id_chr)
+            cache_ids <- unique(c(cache_ids, id_chr))
             partidos_procesados <- partidos_procesados + 1
+            ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
             consecutivos_sin_acta <- 0
-            message(sprintf("   OK ID %s: ARCHIVED (datos completos)", id_chr))
+            consecutivos_no_programados <- 0
+            message(sprintf("   OK ID %s: Archived (datos completos)", id_chr))
 
             tracking <- actualizar_tracking(
               tracking, id_chr, "Archived",
-              fecha_partido = fecha_p_prev, ahora = ahora,
+              fecha_partido = fecha_ref_tracking, ahora = ahora,
               intentos = intentos_prev + 1L, tiene_datos = TRUE,
               comp_nombre = competicion_info$competition_name,
-              comp_temporada = competicion_info$season
+              comp_temporada = competicion_info$season,
+              fecha_str = resultado$partido_info$fecha[1],
+              hora_str = resultado$partido_info$hora[1],
+              estadio = resultado$partido_info$estadio[1],
+              jornada = resultado$partido_info$jornada[1]
             )
           } else {
-            # Izvestaj existe pero sin alineaciones todavía
+            # Izvestaj existe pero sin alineaciones todavía: conservar programación sin falsos positivos
+            if (!is.null(najava) && (tiene_programacion_activa(najava, ahora) ||
+                ((id_chr %in% names(cache)) && isTRUE(cache[[id_chr]]$partido_info$es_programado)))) {
+              nuevo_reg <- construir_registro_programado(id_chr, najava)
+              firma_previa <- if (id_chr %in% names(cache)) firma_programacion_partido(cache[[id_chr]]) else NA_character_
+              firma_nueva <- firma_programacion_partido(nuevo_reg)
+              if (is.na(firma_previa) || !identical(firma_previa, firma_nueva)) {
+                cache[[id_chr]] <- nuevo_reg
+                cache_ids <- unique(c(cache_ids, id_chr))
+                partidos_procesados <- partidos_procesados + 1
+                ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
+              }
+            }
+
             message(sprintf(
-              "   ~ ID %s: Live/Post (izvestaj sin alineaciones, intento %d)",
+              "   ~ ID %s: Live_Post (izvestaj sin alineaciones, intento %d)",
               id_chr, intentos_prev + 1L
             ))
-            consecutivos_sin_acta <- consecutivos_sin_acta + 1
-            if (consecutivos_sin_acta >= 8) {
-              message(sprintf("   >>> EARLY EXIT (Resultados): 8 partidos seguidos sin acta en %s.", comp$label))
-              break
-            }
             tracking <- actualizar_tracking(
               tracking, id_chr, "Live_Post",
-              fecha_partido = fecha_p_prev, ahora = ahora,
+              fecha_partido = fecha_ref_tracking, ahora = ahora,
               intentos = intentos_prev + 1L, tiene_datos = FALSE,
               comp_nombre = competicion_info$competition_name,
-              comp_temporada = competicion_info$season
+              comp_temporada = competicion_info$season,
+              fecha_str = if (!is.null(najava)) najava$fecha_str else NA_character_,
+              hora_str = if (!is.null(najava)) najava$hora_str else NA_character_,
+              estadio = if (!is.null(najava)) najava$estadio else NA_character_,
+              jornada = if (!is.null(najava) && length(najava$jornada) > 0) najava$jornada[1] else NA_character_
             )
+            saveRDS(cache, ruta_cache)
+            guardar_tracking(tracking, "tracking.rds")
+
+            consecutivos_sin_acta <- consecutivos_sin_acta + 1
+            if (consecutivos_sin_acta >= 8) {
+              message(sprintf("   >>> Salida anticipada (resultados): 8 partidos seguidos sin acta en %s.", comp$label))
+              break
+            }
+            next
           }
         } else {
-          # Izvestaj falló (sin datos / "no jugado" / error)
+          # Izvestaj no disponible (partido aplazado o acta pendiente): actualizar programación si aplica
+          if (!is.null(najava) && (tiene_programacion_activa(najava, ahora) ||
+              ((id_chr %in% names(cache)) && isTRUE(cache[[id_chr]]$partido_info$es_programado)))) {
+            nuevo_reg <- construir_registro_programado(id_chr, najava)
+            firma_previa <- if (id_chr %in% names(cache)) firma_programacion_partido(cache[[id_chr]]) else NA_character_
+            firma_nueva <- firma_programacion_partido(nuevo_reg)
+            if (is.na(firma_previa) || !identical(firma_previa, firma_nueva)) {
+              cache[[id_chr]] <- nuevo_reg
+              cache_ids <- unique(c(cache_ids, id_chr))
+              partidos_procesados <- partidos_procesados + 1
+              ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
+            }
+          }
+
           message(sprintf(
-            "   ~ ID %s: Live/Post (izvestaj no disponible, intento %d)",
+            "   ~ ID %s: Live_Post (izvestaj no disponible, intento %d)",
             id_chr, intentos_prev + 1L
           ))
-          consecutivos_sin_acta <- consecutivos_sin_acta + 1
-          if (consecutivos_sin_acta >= 8) {
-            message(sprintf("   >>> EARLY EXIT (Resultados): 8 partidos seguidos sin acta en %s.", comp$label))
-            break
-          }
           tracking <- actualizar_tracking(
             tracking, id_chr, "Live_Post",
-            fecha_partido = fecha_p_prev, ahora = ahora,
+            fecha_partido = fecha_ref_tracking, ahora = ahora,
             intentos = intentos_prev + 1L, tiene_datos = FALSE,
             comp_nombre = if (!is.na(comp_nombre_tracking)) comp_nombre_tracking else NA_character_,
-            comp_temporada = if (!is.na(comp_temporada_tracking)) comp_temporada_tracking else NA_character_
+            comp_temporada = if (!is.na(comp_temporada_tracking)) comp_temporada_tracking else NA_character_,
+            fecha_str = if (!is.null(najava)) najava$fecha_str else NA_character_,
+            hora_str = if (!is.null(najava)) najava$hora_str else NA_character_,
+            estadio = if (!is.null(najava)) najava$estadio else NA_character_,
+            jornada = if (!is.null(najava) && length(najava$jornada) > 0) najava$jornada[1] else NA_character_
           )
+          saveRDS(cache, ruta_cache)
+          guardar_tracking(tracking, "tracking.rds")
+
+          consecutivos_sin_acta <- consecutivos_sin_acta + 1
+          if (consecutivos_sin_acta >= 8) {
+            message(sprintf("   >>> Salida anticipada (resultados): 8 partidos seguidos sin acta en %s.", comp$label))
+            break
+          }
+          next
         }
       }
-      # AUTO-GUARDADO después de cada ID procesado para evitar pérdida de datos si hay fallos
+      # Guardado automático después de cada ID procesado para evitar pérdida de datos
       saveRDS(cache, ruta_cache)
       guardar_tracking(tracking, "tracking.rds")
-    } # fin del loop de IDs
-  } # fin del loop de competiciones
+    } # fin del bucle de IDs
+
+    # Promover partidos hermanos de jornadas que ya tienen al menos un partido programado
+    if (length(pendientes_ronda) > 0 && length(rondas_programadas_comp) > 0) {
+      hubo_promocion <- FALSE
+      for (id_p in names(pendientes_ronda)) {
+        naj_p <- pendientes_ronda[[id_p]]
+        jornada_p <- if (length(naj_p$jornada) > 0 && !is.na(naj_p$jornada[1])) naj_p$jornada[1] else NA_character_
+        clave_p <- construir_clave_jornada_comp(naj_p$competicion_najava, naj_p$competicion_season, jornada_p)
+        if (!is.na(clave_p) && clave_p %in% rondas_programadas_comp) {
+          nuevo_reg <- construir_registro_programado(id_p, naj_p)
+          firma_previa <- if (id_p %in% names(cache)) firma_programacion_partido(cache[[id_p]]) else NA_character_
+          firma_nueva <- firma_programacion_partido(nuevo_reg)
+          if (is.na(firma_previa) || !identical(firma_previa, firma_nueva)) {
+            cache[[id_p]] <- nuevo_reg
+            cache_ids <- unique(c(cache_ids, id_p))
+            partidos_procesados <- partidos_procesados + 1
+            ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_p))
+            hubo_promocion <- TRUE
+          }
+          tracking <- actualizar_tracking(
+            tracking, id_p, "Scheduled",
+            fecha_partido = as.POSIXct(NA, tz = "Europe/Skopje"),
+            ahora = ahora, intentos = 0L, tiene_datos = FALSE,
+            comp_nombre = naj_p$competicion_najava %||% NA_character_,
+            comp_temporada = naj_p$competicion_season %||% NA_character_,
+            fecha_str = NA_character_, hora_str = NA_character_,
+            estadio = normalizar_texto_cmp(naj_p$estadio),
+            jornada = jornada_p
+          )
+          message(sprintf("   + ID %s: promovido como partido hermano de jornada programada (%s)", id_p, jornada_p))
+        }
+      }
+      if (hubo_promocion) {
+        saveRDS(cache, ruta_cache)
+      }
+      guardar_tracking(tracking, "tracking.rds")
+    }
+  } # fin del bucle de competiciones
 
   # ---- GUARDAR TODO ----
   guardar_tracking(tracking, "tracking.rds")
@@ -1735,27 +2253,23 @@ main <- function() {
   saveRDS(cache, ruta_cache)
   message(sprintf("\nCaché guardada en %s (total %d partidos)", ruta_cache, length(cache)))
 
-  # Include retroactive IDs in modified match list for incremental builds
-  partidos_modificados_para_info <- if (length(ids_retroactivos_all) > 0) {
-    unique(c(names(cache), ids_retroactivos_all))
-  } else {
-    names(cache)
-  }
+  todos_modificados <- unique(c(ids_retroactivos_all, ids_modificados_sesion))
   info_cambios <- list(
-    hubo_cambios = (partidos_procesados > 0),
-    partidos_procesados = partidos_modificados_para_info,
-    partidos_modificados_ids = if (length(ids_retroactivos_all) > 0) ids_retroactivos_all else character(0)
+    hubo_cambios = (partidos_procesados > 0 || length(todos_modificados) > 0),
+    partidos_procesados = unique(c(names(cache), todos_modificados)),
+    partidos_modificados_ids = todos_modificados
   )
   saveRDS(info_cambios, "cache_info.rds")
 
   # ---- RESUMEN FINAL ----
-  message(sprintf("\n=== RESUMEN ==="))
-  message(sprintf("Partidos procesados (nuevos/actualizados): %d", partidos_procesados))
-  message(sprintf("Partidos omitidos (ya archivados/programados/excluidos): %d", partidos_skipped))
+  message("\n=== Resumen ===")
+  message(sprintf("Partidos procesados (nuevos o actualizados): %d", partidos_procesados))
+  message(sprintf("Partidos omitidos (archivados, vigentes o excluidos): %d", partidos_skipped))
   message(sprintf(
-    "Total en tracking: %d (Scheduled: %d, Live_Post: %d, Archived: %d)",
+    "Total en tracking: %d (Scheduled: %d, Unscheduled: %d, Live_Post: %d, Archived: %d)",
     nrow(tracking),
     sum(tracking$estado == "Scheduled"),
+    sum(tracking$estado == "Unscheduled"),
     sum(tracking$estado == "Live_Post"),
     sum(tracking$estado == "Archived")
   ))

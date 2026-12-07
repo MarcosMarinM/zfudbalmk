@@ -393,6 +393,11 @@ if (nrow(partidos_df_placeholders) > 0 && nrow(partidos_df_reales) > 0) {
 if (!"es_resultado_oficial" %in% names(partidos_df)) {
   partidos_df <- partidos_df %>% mutate(es_resultado_oficial = FALSE)
 }
+if (!"es_programado" %in% names(partidos_df)) {
+  partidos_df <- partidos_df %>% mutate(es_programado = FALSE)
+} else {
+  partidos_df <- partidos_df %>% mutate(es_programado = coalesce(as.logical(es_programado), FALSE))
+}
 if (exists("official_results_df") && nrow(official_results_df) > 0 && nrow(partidos_df) > 0) {
   partidos_df <- partidos_df %>%
     left_join(official_results_df, by = "id_partido") %>%
@@ -403,6 +408,8 @@ if (exists("official_results_df") && nrow(official_results_df) > 0 && nrow(parti
     ) %>%
     select(-goles_local.x, -goles_local.y, -goles_visitante.x, -goles_visitante.y)
 }
+partidos_df <- partidos_df %>%
+  mutate(es_programado = if_else(es_resultado_oficial %in% TRUE, FALSE, es_programado))
 
 message("   > Master `partidos_df` created.")
 
@@ -480,7 +487,12 @@ partidos_df <- partidos_df %>%
       # 3. Default to FALSE
       FALSE
     ),
-    es_retirado = .es_equipo_retirado
+    es_retirado = .es_equipo_retirado,
+    es_programado = if_else(
+      es_cancelado %in% TRUE | es_resultado_oficial %in% TRUE,
+      FALSE,
+      coalesce(as.logical(es_programado), FALSE)
+    )
   ) %>%
   select(-.es_retirado_por_regla, -.es_equipo_retirado)
 
@@ -814,7 +826,7 @@ penales_df_unificado <- map_dfr(resultados_exitosos, "penales")
 
 
 arbitros_df <- map_dfr(resultados_exitosos, function(res) {
-  if (is.null(res) || is.null(res$partido_info)) {
+  if (is.null(res) || is.null(res$partido_info) || isTRUE(res$partido_info$es_programado)) {
     return(NULL)
   }
 
@@ -953,12 +965,12 @@ estadios_df <- map_dfr(resultados_exitosos, function(res) {
   nombre_estadio <- res$estadio %||% res$partido_info$estadio %||% NA_character_
   tibble(id_partido = res$partido_info$id_partido, estadio = nombre_estadio)
 }) %>%
-  # CORRECCI\u00d3N: A\u00f1adir las columnas de competici\u00f3n y categor\u00eda al join.
-  left_join(select(partidos_df, id_partido, local, visitante, fecha, competicion_nombre, competicion_temporada, categoria), by = "id_partido")
+  # Añadir columnas de competición, categoría y estado de programación al join
+  left_join(select(partidos_df, id_partido, local, visitante, fecha, competicion_nombre, competicion_temporada, categoria, es_programado), by = "id_partido")
 
 # 10.1.3. Create master staff dataframe (coaches, medical)
 staff_df <- map_dfr(resultados_exitosos, function(res) {
-  if (is.null(res) || is.null(res$partido_info)) {
+  if (is.null(res) || is.null(res$partido_info) || isTRUE(res$partido_info$es_programado)) {
     return(NULL)
   }
   id_p <- res$partido_info$id_partido
@@ -2299,11 +2311,93 @@ rules_changed <- !identical(cancelled_matches_rules, cancelled_previas_rules)
 # >>> FIN DEL CÓDIGO AÑADIDO (Paso 1) <<<
 
 ruta_build_log <- "build_log.rds"
-partidos_previamente_construidos_ids <- if (file.exists(ruta_build_log)) readRDS(ruta_build_log) else character(0)
-partidos_actuales_ids <- partidos_df %>%
+raw_build_log <- if (file.exists(ruta_build_log)) readRDS(ruta_build_log) else character(0)
+
+# Construir firma determinista por partido para detectar cambios de programación o transición a jugado
+conteos_ap_firma <- if (exists("apariciones_df") && nrow(apariciones_df) > 0) {
+  apariciones_df %>% filter(!is.na(id_partido)) %>% count(id_partido, name = "n_ap")
+} else {
+  tibble(id_partido = character(), n_ap = integer())
+}
+conteos_gol_firma <- if (exists("goles_df_unificado") && nrow(goles_df_unificado) > 0) {
+  goles_df_unificado %>% filter(!is.na(id_partido)) %>% count(id_partido, name = "n_gol")
+} else {
+  tibble(id_partido = character(), n_gol = integer())
+}
+conteos_tar_firma <- if (exists("tarjetas_df_unificado") && nrow(tarjetas_df_unificado) > 0) {
+  tarjetas_df_unificado %>% filter(!is.na(id_partido)) %>% count(id_partido, name = "n_tar")
+} else {
+  tibble(id_partido = character(), n_tar = integer())
+}
+conteos_arb_firma <- if (exists("arbitros_df") && nrow(arbitros_df) > 0) {
+  arbitros_df %>% filter(!is.na(id_partido)) %>% count(id_partido, name = "n_arb")
+} else {
+  tibble(id_partido = character(), n_arb = integer())
+}
+estadios_firma <- if (exists("estadios_df") && nrow(estadios_df) > 0) {
+  estadios_df %>%
+    filter(!is.na(id_partido)) %>%
+    distinct(id_partido, .keep_all = TRUE) %>%
+    select(id_partido, estadio_join = estadio)
+} else {
+  tibble(id_partido = character(), estadio_join = character())
+}
+
+partidos_firma_df <- partidos_df %>%
   filter(!is.na(id_partido)) %>%
-  pull(id_partido) %>%
-  unique()
+  distinct(id_partido, .keep_all = TRUE) %>%
+  left_join(estadios_firma, by = "id_partido") %>%
+  left_join(conteos_ap_firma, by = "id_partido") %>%
+  left_join(conteos_gol_firma, by = "id_partido") %>%
+  left_join(conteos_tar_firma, by = "id_partido") %>%
+  left_join(conteos_arb_firma, by = "id_partido") %>%
+  mutate(
+    estadio_eff = if ("estadio" %in% names(.)) coalesce(as.character(estadio), as.character(estadio_join)) else as.character(estadio_join),
+    pen_l_eff = if ("penales_local" %in% names(.)) as.character(penales_local) else NA_character_,
+    pen_v_eff = if ("penales_visitante" %in% names(.)) as.character(penales_visitante) else NA_character_,
+    n_ap = replace_na(n_ap, 0L),
+    n_gol = replace_na(n_gol, 0L),
+    n_tar = replace_na(n_tar, 0L),
+    n_arb = replace_na(n_arb, 0L),
+    firma = paste(
+      coalesce(as.character(es_programado), "FALSE"),
+      coalesce(as.character(es_cancelado), "FALSE"),
+      coalesce(as.character(es_resultado_oficial), "FALSE"),
+      coalesce(as.character(competicion_nombre), ""),
+      coalesce(as.character(competicion_temporada), ""),
+      coalesce(as.character(jornada), ""),
+      coalesce(as.character(fecha), ""),
+      coalesce(as.character(hora), ""),
+      coalesce(as.character(local), ""),
+      coalesce(as.character(visitante), ""),
+      coalesce(as.character(goles_local), ""),
+      coalesce(as.character(goles_visitante), ""),
+      coalesce(pen_l_eff, ""),
+      coalesce(pen_v_eff, ""),
+      coalesce(estadio_eff, ""),
+      n_ap, n_gol, n_tar, n_arb,
+      sep = "|"
+    )
+  )
+
+partidos_actuales_ids <- partidos_firma_df$id_partido
+partidos_firmas_actuales <- setNames(partidos_firma_df$firma, partidos_actuales_ids)
+
+# Lectura retrocompatible de build_log.rds (vector de IDs legacy o vector nombrado de firmas)
+if (length(raw_build_log) > 0 && !is.null(names(raw_build_log))) {
+  partidos_previamente_construidos_ids <- names(raw_build_log)
+  ids_comunes_log <- intersect(partidos_actuales_ids, partidos_previamente_construidos_ids)
+  partidos_cambiados_log <- ids_comunes_log[
+    unname(as.character(raw_build_log[ids_comunes_log])) != unname(as.character(partidos_firmas_actuales[ids_comunes_log]))
+  ]
+  if (length(partidos_cambiados_log) > 0) {
+    partidos_modificados_ids <- unique(c(partidos_modificados_ids, partidos_cambiados_log))
+    message(paste("   >", length(partidos_cambiados_log), "partido(s) con cambio de firma respecto a build_log.rds."))
+  }
+} else {
+  partidos_previamente_construidos_ids <- as.character(raw_build_log)
+}
+
 partidos_nuevos_ids <- setdiff(partidos_actuales_ids, partidos_previamente_construidos_ids)
 partidos_eliminados_ids <- setdiff(partidos_previamente_construidos_ids, partidos_actuales_ids)
 full_rebuild_needed <- FALSE
