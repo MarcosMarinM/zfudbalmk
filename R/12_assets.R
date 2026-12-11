@@ -2888,7 +2888,8 @@ function initializeCompetitionHub() {
       const hrefAttr = hasLink ? `href="${matchLink}"` : '';
       const isClickable = hasLink ? 'clickable' : '';
       const scoreText = (isCancelled && !isOfficial) ? t.match_cancelled : (partido.resultado ? partido.resultado : '-');
-      const stadiumInfo = partido.lugar_lang ? `<div class="comp-hub-match-stadium">${t.stadium}: ${partido.lugar_lang}</div>` : '';
+      const stadiumLabel = String(t.stadium || '').replace(/>\s+</g, '><').trim();
+      const stadiumInfo = partido.lugar_lang ? `<div class="comp-hub-match-stadium">${stadiumLabel}: ${partido.lugar_lang}</div>` : '';
       const dateInfo = partido.fecha ? `<div class="comp-hub-match-date">${partido.fecha}</div>` : '';
       matchesContainerEl.innerHTML += `<${wrapperTag} class="comp-hub-match-row ${isClickable}" ${hrefAttr}><div class="comp-hub-match-time">${dateInfo} ${stadiumInfo}</div><div class="comp-hub-match-teams"><span class="comp-hub-team-home">${partido.local_lang} <img src="${partido.local_logo_path}" class="comp-hub-team-logo" loading="lazy"></span><span class="comp-hub-match-score">${scoreText}</span><span class="comp-hub-team-away"><img src="${partido.visitante_logo_path}" class="comp-hub-team-logo" loading="lazy"> ${partido.visitante_lang}</span></div></${wrapperTag}>`;
     });

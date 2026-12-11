@@ -981,7 +981,15 @@ if (hubo_cambios) {
                   }
 
                   date_html <- if (!is.na(partido$fecha)) tags$div(class = "comp-hub-match-date", partido$fecha) else NULL
-                  stadium_html <- if (!is.na(lugar_partido_lang)) tags$div(class = "comp-hub-match-stadium", t_html("match_stadium"), ": ", entity_name_spans(lugar_partido_mk[1])) else NULL
+                  stadium_label_html <- HTML(paste0(
+                    vapply(IDIOMAS_SOPORTADOS, function(lang) {
+                      txt <- textos[[lang]][["match_stadium"]]
+                      if (is.null(txt)) txt <- "match_stadium"
+                      sprintf('<span class="lang-%s">%s:</span>', lang, txt)
+                    }, character(1)),
+                    collapse = ""
+                  ))
+                  stadium_html <- if (!is.na(lugar_partido_lang)) tags$div(class = "comp-hub-match-stadium", stadium_label_html, " ", entity_name_spans(lugar_partido_mk[1])) else NULL
 
                   is_clickable <- !is_placeholder_match && !is_scheduled_match && !is_cancelled
                   wrapper_class <- paste0("comp-hub-match-row", if (is_clickable) " clickable" else "")
@@ -1513,7 +1521,7 @@ if (hubo_cambios) {
               cards = as.character(t_html("disciplinary_title")),
               goalkeepers = as.character(t_html("goalkeepers_title")),
               see_all = as.character(t_html("see_full_list")),
-              stadium = as.character(t_html("match_stadium")),
+              stadium = gsub(">\\s+<", "><", as.character(t_html("match_stadium"))),
               match_cancelled = as.character(t_html("match_cancelled")),
               no_matches_in_round = as.character(t_html("match_timeline_no_events")),
               share_round = as.character(t_html("share_round")),
