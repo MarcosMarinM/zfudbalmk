@@ -22,6 +22,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: zfudbalmk-build-and-deploy
+  cancel-in-progress: false
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-24.04
@@ -55,9 +59,13 @@ jobs:
           key: ${{ runner.os }}-ubuntu-24.04-r-${{ steps.get-r-version.outputs.version }}-pacman-v2-${{ hashFiles('scrape.R', 'buildhtml.R', 'R/**') }}
           restore-keys: ${{ runner.os }}-ubuntu-24.04-r-${{ steps.get-r-version.outputs.version }}-pacman-v2-
 
-      - name: Get last RDS-modifying commit hash
+      - name: Get last RDS-modifying commit metadata
         id: rds-commit
-        run: echo "hash=$(git log -1 --format='%H' -- '*.rds')" >> $GITHUB_OUTPUT
+        run: |
+          RDS_HASH=$(git log -1 --format='%H' -- '*.rds')
+          RDS_EPOCH=$(git log -1 --format='%ct' -- '*.rds')
+          echo "hash=${RDS_HASH:-none}" >> "$GITHUB_OUTPUT"
+          echo "epoch=${RDS_EPOCH:-0}" >> "$GITHUB_OUTPUT"
 
       - name: Restore RDS from cache
         id: cache-rds
@@ -65,55 +73,81 @@ jobs:
         with:
           path: |
             *.rds
-          key: rds-cache-v3-${{ runner.os }}-${{ steps.rds-commit.outputs.hash }}
+          key: rds-cache-v4-${{ runner.os }}-${{ steps.rds-commit.outputs.hash }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            rds-cache-v3-${{ runner.os }}-${{ steps.rds-commit.outputs.hash }}
+            rds-cache-v4-${{ runner.os }}-${{ steps.rds-commit.outputs.hash }}-
 
-      - name: "Fallback: use workspace files, download from release, or restore from git history"
-        if: steps.cache-rds.outputs.cache-hit != 'true'
+      - name: "Fallback: restore RDS from release, workspace seed, or git history"
+        if: steps.cache-rds.outputs.cache-matched-key == ''
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          GIT_RDS_EPOCH: ${{ steps.rds-commit.outputs.epoch }}
         run: |
-          # 0th tier: .rds files already present from git checkout
-          if ls *.rds >/dev/null 2>&1; then
-            echo ".rds files already present in workspace — using them directly."
-          # 1st tier: download from GitHub Release (fast, always has latest)
-          elif gh release download actas-cache -p "rds-cache.tar.gz" --clobber 2>/dev/null; then
+          RDS_CHANGED_IN_PUSH=false
+          if [ "$EVENT_NAME" = "push" ]; then
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              if git diff --name-only "$BEFORE_SHA" HEAD -- '*.rds' 2>/dev/null | grep -q '.'; then
+                RDS_CHANGED_IN_PUSH=true
+              fi
+            elif git diff --name-only HEAD~1 HEAD -- '*.rds' 2>/dev/null | grep -q '.'; then
+              RDS_CHANGED_IN_PUSH=true
+            fi
+          fi
+
+          GIT_RDS_EPOCH="${GIT_RDS_EPOCH:-0}"
+          HAS_WORKSPACE_RDS=false
+          if compgen -G "*.rds" >/dev/null 2>&1; then
+            HAS_WORKSPACE_RDS=true
+          fi
+
+          RELEASE_RDS_EPOCH=0
+          RELEASE_UPDATED_AT=$(gh release view actas-cache --json assets --jq '.assets[] | select(.name == "rds-cache.tar.gz") | (.updatedAt // .createdAt)' 2>/dev/null | head -n 1 || true)
+          if [ -n "$RELEASE_UPDATED_AT" ]; then
+            RELEASE_RDS_EPOCH=$(date -d "$RELEASE_UPDATED_AT" +%s 2>/dev/null || echo 0)
+          fi
+
+          echo "RDS fallback: changed_in_push=$RDS_CHANGED_IN_PUSH, has_workspace=$HAS_WORKSPACE_RDS, git_epoch=$GIT_RDS_EPOCH, release_epoch=$RELEASE_RDS_EPOCH"
+
+          # 1st tier: respect git-tracked .rds files explicitly updated in this push
+          if [ "$RDS_CHANGED_IN_PUSH" = "true" ] && [ "$HAS_WORKSPACE_RDS" = "true" ]; then
+            echo "Using git-tracked .rds files modified in this push."
+          # 2nd tier: download from GitHub Release if newer than git seed (or no workspace .rds)
+          elif [ "$RELEASE_RDS_EPOCH" -gt 0 ] && { [ "$HAS_WORKSPACE_RDS" = "false" ] || [ "$RELEASE_RDS_EPOCH" -gt "$GIT_RDS_EPOCH" ]; } && \
+               gh release download actas-cache -p "rds-cache.tar.gz" --clobber 2>/dev/null; then
             tar xzf rds-cache.tar.gz
-            rm rds-cache.tar.gz
-            echo "Restored from release asset."
-          # 2nd tier: restore .rds files from git history
+            rm -f rds-cache.tar.gz
+            echo "Restored .rds files from actas-cache release asset."
+          # 3rd tier: use git-tracked seed .rds files present in workspace
+          elif [ "$HAS_WORKSPACE_RDS" = "true" ]; then
+            echo "Using .rds seed files already present in workspace."
+          # 4th tier: restore .rds files from git history
           elif RDS_SOURCE=$(git log --diff-filter=D -- '*.rds' --format='%H~1' -1 2>/dev/null) && \
+               [ -n "$RDS_SOURCE" ] && \
                git restore --source="$RDS_SOURCE" -- '*.rds' 2>/dev/null; then
             echo "Restored .rds files from git history ($RDS_SOURCE)."
-          # 3rd tier: nothing available — scrape from scratch
+          # 5th tier: nothing available — scrape from scratch
           else
             echo "No release and no .rds in git history — will scrape from scratch."
           fi
 
-      # Restore docs/ from cache (primary) or release (fallback)
-      - name: Restore docs from cache
-        id: cache-docs
-        uses: actions/cache/restore@v4
-        with:
-          path: docs/
-          key: docs-cache-v2-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: |
-            docs-cache-v2-${{ runner.os }}-
-
-      - name: "Fallback: download docs from release"
-        if: steps.cache-docs.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Record RDS checksum before scrape
+        id: rds-before
         run: |
-          rm -rf docs/
-          if gh release download actas-cache -p "docs-cache.tar.gz" --clobber 2>/dev/null; then
-            tar xzf docs-cache.tar.gz
-            rm docs-cache.tar.gz
-            echo "Docs restored from release."
+          LC_ALL=C
+          shopt -s nullglob
+          files=()
+          for f in *.rds; do
+            [ "$f" = "cache_info.rds" ] && continue
+            files+=("$f")
+          done
+          if [ ${#files[@]} -eq 0 ]; then
+            checksum="empty"
           else
-            echo "No docs cache found — will generate all pages."
+            checksum=$(sha256sum "${files[@]}" | sha256sum | awk '{print $1}')
           fi
+          echo "checksum=$checksum" >> "$GITHUB_OUTPUT"
 
       - name: Scrape
         run: Rscript scrape.R
@@ -121,19 +155,52 @@ jobs:
       # Early exit: si no se scrapeó ningún acta nueva, paramos aquí
       - name: Check if changes detected
         id: check-changes
+        env:
+          CACHE_MATCHED_KEY: ${{ steps.cache-rds.outputs.cache-matched-key }}
         run: |
           hubo=$(Rscript -e 'info <- readRDS("cache_info.rds"); cat(ifelse(info$hubo_cambios, "true", "false"))' 2>/dev/null || echo "true")
-          # Si el scraper no detecto cambios, verificar si los RDS cambiaron en el commit actual
-          if [ "$hubo" != "true" ] && git diff --name-only HEAD~1 HEAD -- '*.rds' 2>/dev/null | grep -q '.'; then
-            echo "RDS files changed in commit. Forcing page regeneration."
+          # Si falta build_log.rds (p.ej. build previo fallido o semilla limpia), forzar generación HTML
+          if [ "$hubo" != "true" ] && [ ! -f build_log.rds ]; then
+            echo "build_log.rds missing (pending build from previous run or fresh seed). Forcing page generation."
+            hubo="true"
+          fi
+          # Si el scraper no detectó cambios pero aún no había caché para un commit que modificó *.rds, forzar regeneración
+          if [ "$hubo" != "true" ] && [ -z "$CACHE_MATCHED_KEY" ] && git diff --name-only HEAD~1 HEAD -- '*.rds' 2>/dev/null | grep -q '.'; then
+            echo "RDS files changed in commit (no cache yet). Forcing page regeneration."
             rm -f build_log.rds
             hubo="true"
           fi
-          echo "hubo_cambios=$hubo" >> $GITHUB_OUTPUT
+          echo "hubo_cambios=$hubo" >> "$GITHUB_OUTPUT"
           if [ "$hubo" = "true" ]; then
             echo "Cambios detectados. Continuando con build y deploy."
           else
             echo "Sin cambios. Saltando build, subida de docs, CDN y deploy."
+          fi
+
+      # Restore docs/ from cache (primary) or release (fallback) solo cuando hay cambios
+      - name: Restore docs from cache
+        id: cache-docs
+        if: steps.check-changes.outputs.hubo_cambios == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: docs/
+          key: docs-cache-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            docs-cache-v2-${{ runner.os }}-
+
+      - name: "Fallback: download docs from release"
+        if: steps.check-changes.outputs.hubo_cambios == 'true' && steps.cache-docs.outputs.cache-matched-key == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf docs/
+          if gh release download actas-cache -p "docs-cache.tar.gz" --clobber 2>/dev/null; then
+            tar xzf docs-cache.tar.gz
+            rm -f docs-cache.tar.gz
+            echo "Docs restored from release."
+          else
+            rm -f build_log.rds competition_log.rds
+            echo "No docs cache found — removed build logs to generate all pages."
           fi
 
       - name: Build HTML (incremental)
@@ -141,17 +208,49 @@ jobs:
         if: steps.check-changes.outputs.hubo_cambios == 'true'
         run: Rscript buildhtml.R
 
+      - name: Check if RDS files need saving
+        id: rds-after
+        if: (success() || failure()) && steps.rds-before.outcome == 'success'
+        env:
+          BEFORE_CHECKSUM: ${{ steps.rds-before.outputs.checksum }}
+          CACHE_MATCHED_KEY: ${{ steps.cache-rds.outputs.cache-matched-key }}
+          BUILD_OUTCOME: ${{ steps.build-html.outcome }}
+        run: |
+          if [ "$BUILD_OUTCOME" = "failure" ]; then
+            echo "HTML build failed — removing build_log.rds so the next run retries HTML generation."
+            rm -f build_log.rds
+          fi
+          LC_ALL=C
+          shopt -s nullglob
+          files=()
+          for f in *.rds; do
+            [ "$f" = "cache_info.rds" ] && continue
+            files+=("$f")
+          done
+          if [ ${#files[@]} -eq 0 ]; then
+            after_checksum="empty"
+          else
+            after_checksum=$(sha256sum "${files[@]}" | sha256sum | awk '{print $1}')
+          fi
+          if [ "$after_checksum" != "$BEFORE_CHECKSUM" ] || [ -z "$CACHE_MATCHED_KEY" ]; then
+            echo "should_save=true" >> "$GITHUB_OUTPUT"
+            echo "RDS state changed or cache missed (before=$BEFORE_CHECKSUM, after=$after_checksum) — will save."
+          else
+            echo "should_save=false" >> "$GITHUB_OUTPUT"
+            echo "RDS files unchanged and already cached — skipping duplicate save/upload."
+          fi
+
       # Guardar RDS después del build para incluir build_log.rds y competition_log.rds actualizados
       - name: Save RDS to cache
-        if: always()
+        if: (success() || failure()) && steps.rds-after.outputs.should_save == 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             *.rds
-          key: rds-cache-v3-${{ runner.os }}-${{ steps.rds-commit.outputs.hash }}
+          key: rds-cache-v4-${{ runner.os }}-${{ steps.rds-commit.outputs.hash }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload RDS to release (single rotating asset)
-        if: always()
+        if: (success() || failure()) && steps.rds-after.outputs.should_save == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -174,7 +273,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: docs/
-          key: docs-cache-v2-${{ runner.os }}-${{ github.run_id }}
+          key: docs-cache-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Force-push search_data.json to CDN orphan branch
         if: steps.check-changes.outputs.hubo_cambios == 'true'
