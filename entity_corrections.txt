@@ -142,6 +142,7 @@ original_mk,latin_sq,latin_es,latin_en
 "Стадион „Абдулмеџид Шахини“ во Слупчане (Липково)","Stadiumi Abdulmexhid Shahini në Sllupçani (Lipkovë)","Estadio Abdulmexhid Shahini en Slupčane (Lipkovo)","Abdulmexhid Shahini Stadium in Slupčane (Lipkovo)"
 "Стадион Алумина (Карпош, Скопје)","Stadiumi Alumina (Karposh, Shkup)","Estadio Alumina (Karpoš, Skopie)","Alumina Stadium (Karpoš, Skopje)"
 "Стадион „АС Јунајтед“ (Струга)","Stadiumi AS United (Strugë)","Estadio AS United (Struga)","AS United Stadium (Struga)"
+"Стадион АС Јунајтед (Струга)","Stadiumi AS United (Strugë)","Estadio AS United (Struga)","AS United Stadium (Struga)"
 "Стадион Башкими (Куманово)","Stadiumi Bashkimi (Kumanovë)","Estadio Bashkimi (Kumanovo)","Bashkimi Stadium (Kumanovo)"
 "Стадион Бутел (Бутел, Скопје)","Stadiumi Butel (Butel, Shkup)","Estadio Butel (Butel, Skopie)","Butel Stadium (Butel, Skopje)"
 "Стадион во Бардовци (Карпош, Скопје)","Stadiumi në Bardovci (Karposh, Shkup)","Estadio en Bardovci (Karpoš, Skopie)","Stadium in Bardovci (Karpoš, Skopje)"
