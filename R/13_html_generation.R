@@ -3084,7 +3084,9 @@ normalize_team_name <- function(x) {
                 category_mladi_pioneri = textos[[lang]][["category_mladi_pioneri"]],
                 category_pomali_petlinja = textos[[lang]][["category_pomali_petlinja"]],
                 category_petlinja = textos[[lang]][["category_petlinja"]],
-                match_cancelled = textos[[lang]][["match_cancelled"]]
+                match_cancelled = textos[[lang]][["match_cancelled"]],
+                future_undated_toggle = textos[[lang]][["team_future_undated_toggle"]],
+                round_prefix_short = textos[[lang]][["round_prefix_short"]]
               )
             }
 

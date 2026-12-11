@@ -711,6 +711,108 @@ a.match-list-row:hover { text-decoration: none; }
   .match-list-row .cell-cards:empty { display: none; }
 }
 
+/* Cabecera discreta plegable de partidos futuros sin fecha en ficha de club */
+.team-future-undated {
+  margin-bottom: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-raised);
+  overflow: hidden;
+}
+.team-future-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.team-future-summary::-webkit-details-marker { display: none; }
+.team-future-summary:hover { background-color: var(--bg-surface-hover); color: var(--text-primary); }
+.team-future-summary-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.team-future-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.team-future-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+.team-future-undated[open] .team-future-chevron { transform: rotate(180deg); }
+.team-future-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+.team-future-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface-raised);
+  font-size: 0.8rem;
+  min-width: 0;
+}
+.team-future-round {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background-color: var(--bg-surface-muted);
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.team-future-matchup {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+.team-future-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  font-weight: 500;
+  line-height: 1.2;
+}
+.team-future-home { justify-content: flex-end; text-align: right; }
+.team-future-away { justify-content: flex-start; text-align: left; }
+.team-future-logo { width: 16px; height: 16px; object-fit: contain; flex-shrink: 0; }
+.team-future-vs { color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; }
+@media (max-width: 680px) {
+  .team-future-grid { grid-template-columns: 1fr; }
+}
+
 /* --- PERFIL DE EQUIPO --- */
 .team-header-container-v5 { display: flex; align-items: center; gap: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--border-default); margin-bottom: 20px; }
 .team-logo-main { background-color: var(--crest-plate-bg); padding: 6px; border-radius: var(--radius-md); flex-shrink: 0; }
@@ -1936,28 +2038,105 @@ function initializeTeamProfilePage() {
       const ms = Date.UTC(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
       return Number.isFinite(ms) ? ms : -Infinity;
     };
-    filteredMatches.sort((a, b) => parseDateMs(b.fecha) - parseDateMs(a.fecha));
-    let html = `<div class="match-list-container match-list--team"><div class="match-list-header"><div>${t.col_date}</div><div>${t.col_match}</div><div>${t.col_competition || 'Competition'}</div></div>`;
+    const normalizeField = (val) => {
+      if (val === null || val === undefined) return '';
+      const s = String(val).trim();
+      return (s === '' || s.toUpperCase() === 'NA') ? '' : s;
+    };
+    const normalizeHora = (val) => {
+      const s = normalizeField(val);
+      return (s === '00:00' || s === '00:00:00') ? '' : s;
+    };
+    const parseRoundOrder = (jVal) => {
+      const s = normalizeField(jVal);
+      const n = Number(s);
+      return Number.isFinite(n) && /^\d+$/.test(s) ? n : Number.POSITIVE_INFINITY;
+    };
+
+    const undatedFutureMatches = [];
+    const mainMatches = [];
     filteredMatches.forEach(match => {
-        const isCancelled = !!match.es_cancelado;
-        const isOfficial = !!match.es_resultado_oficial;
-        const isScheduled = !!match.es_programado;
-        const hasLink = match.id_partido && !isScheduled && (!isCancelled || isOfficial);
-        const matchURL = hasLink ? `${getBasePath()}natprevari/${match.id_partido}.html` : '';
-        const rowTag = hasLink ? 'a' : 'div';
-        const hrefAttr = hasLink ? ` href="${matchURL}"` : '';
-        const rowClass = (isCancelled && !isOfficial) ? 'match-list-row cancelled' : (hasLink ? 'match-list-row clickable-row' : 'match-list-row');
-        const scoreSuffix = isOfficial ? '*' : '';
-        const cleanHora = (match.hora && String(match.hora).trim() !== '' && String(match.hora).trim() !== '00:00') ? String(match.hora).trim() : '';
-        const scoreText = (isCancelled && !isOfficial)
-          ? t.match_cancelled
-          : (isScheduled ? (cleanHora || '-') : `${match.goles_local}${scoreSuffix} : ${match.goles_visitante}${scoreSuffix}`);
-        html += `<${rowTag} class="${rowClass}"${hrefAttr}>
-          <div class="cell-date">${match.fecha || '-'}</div>
-          <div class="cell-match"><span class="team-home">${match.local_lang} <img src="${match.home_logo_url}" class="team-logo-small" loading="lazy"></span><span class="match-score">${scoreText}</span><span class="team-away"><img src="${match.away_logo_url}" class="team-logo-small" loading="lazy"> ${match.visitante_lang}</span></div>
-          <div class="cell-competition">${match.CompeticionLang}</div></${rowTag}>`;
+      const isCancelledOnly = !!match.es_cancelado && !match.es_resultado_oficial;
+      const isScheduled = !!match.es_programado;
+      const cleanFecha = normalizeField(match.fecha);
+      const cleanHora = normalizeHora(match.hora);
+      if (isScheduled && !isCancelledOnly && !cleanFecha && !cleanHora) {
+        undatedFutureMatches.push(match);
+      } else {
+        mainMatches.push(match);
+      }
     });
-    html += '</div>';
+
+    let html = '';
+
+    if (undatedFutureMatches.length > 0) {
+      undatedFutureMatches.sort((a, b) => {
+        const ra = parseRoundOrder(a.jornada);
+        const rb = parseRoundOrder(b.jornada);
+        if (ra !== rb) return ra < rb ? -1 : 1;
+        return (Number(a.id_partido) || 0) - (Number(b.id_partido) || 0);
+      });
+      const openAttr = mainMatches.length === 0 ? ' open' : '';
+      const toggleLabel = t.future_undated_toggle || 'Upcoming fixtures (date TBD)';
+      const roundPrefix = t.round_prefix_short || 'R';
+      html += `<details class="team-future-undated"${openAttr}>
+        <summary class="team-future-summary">
+          <span class="team-future-summary-left">
+            <span class="team-future-title">${toggleLabel}</span>
+            <span class="team-future-count">${undatedFutureMatches.length}</span>
+          </span>
+          <svg class="team-future-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </summary>
+        <div class="team-future-grid">`;
+      undatedFutureMatches.forEach(match => {
+        const jStr = normalizeField(match.jornada);
+        const roundLabel = jStr ? (/^\d+$/.test(jStr) ? `${roundPrefix} ${jStr}` : jStr) : '-';
+        html += `<div class="team-future-item">
+          <span class="team-future-round">${roundLabel}</span>
+          <div class="team-future-matchup">
+            <span class="team-future-side team-future-home">${match.local_lang}<img src="${match.home_logo_url}" class="team-future-logo" loading="lazy"></span>
+            <span class="team-future-vs">-</span>
+            <span class="team-future-side team-future-away"><img src="${match.away_logo_url}" class="team-future-logo" loading="lazy">${match.visitante_lang}</span>
+          </div>
+        </div>`;
+      });
+      html += '</div></details>';
+    }
+
+    if (mainMatches.length > 0) {
+      mainMatches.sort((a, b) => {
+        const da = parseDateMs(a.fecha);
+        const db = parseDateMs(b.fecha);
+        if (da !== db) return db > da ? 1 : -1;
+        const ra = parseRoundOrder(a.jornada);
+        const rb = parseRoundOrder(b.jornada);
+        const fa = Number.isFinite(ra) ? ra : -1;
+        const fb = Number.isFinite(rb) ? rb : -1;
+        if (fa !== fb) return fb > fa ? 1 : -1;
+        return (Number(b.id_partido) || 0) - (Number(a.id_partido) || 0);
+      });
+      html += `<div class="match-list-container match-list--team"><div class="match-list-header"><div>${t.col_date}</div><div>${t.col_match}</div><div>${t.col_competition || 'Competition'}</div></div>`;
+      mainMatches.forEach(match => {
+          const isCancelled = !!match.es_cancelado;
+          const isOfficial = !!match.es_resultado_oficial;
+          const isScheduled = !!match.es_programado;
+          const hasLink = match.id_partido && !isScheduled && (!isCancelled || isOfficial);
+          const matchURL = hasLink ? `${getBasePath()}natprevari/${match.id_partido}.html` : '';
+          const rowTag = hasLink ? 'a' : 'div';
+          const hrefAttr = hasLink ? ` href="${matchURL}"` : '';
+          const rowClass = (isCancelled && !isOfficial) ? 'match-list-row cancelled' : (hasLink ? 'match-list-row clickable-row' : 'match-list-row');
+          const scoreSuffix = isOfficial ? '*' : '';
+          const cleanHora = normalizeHora(match.hora);
+          const scoreText = (isCancelled && !isOfficial)
+            ? t.match_cancelled
+            : (isScheduled ? (cleanHora || '-') : `${match.goles_local}${scoreSuffix} : ${match.goles_visitante}${scoreSuffix}`);
+          html += `<${rowTag} class="${rowClass}"${hrefAttr}>
+            <div class="cell-date">${normalizeField(match.fecha) || '-'}</div>
+            <div class="cell-match"><span class="team-home">${match.local_lang} <img src="${match.home_logo_url}" class="team-logo-small" loading="lazy"></span><span class="match-score">${scoreText}</span><span class="team-away"><img src="${match.away_logo_url}" class="team-logo-small" loading="lazy"> ${match.visitante_lang}</span></div>
+            <div class="cell-competition">${match.CompeticionLang}</div></${rowTag}>`;
+      });
+      html += '</div>';
+    }
     scheduleTableContainer.innerHTML = html;
   }
 

@@ -260,3 +260,4 @@ theme_toggle_light,Светол режим,Modaliteti i ndritshëm,Modo claro,Li
 footer_last_updated,Последно ажурирање:,Përditësimi i fundit:,Última actualización:,Last updated:
 footer_data_source,"Јавни податоци: ФФМ · Независен проект","Të dhëna publike: FFM · Projekt i pavarur","Datos públicos: FFM · Proyecto independiente","Public data: FFM · Independent project"
 gk_stats_short,Голманки,Portieret,Porteras,Goalkeepers
+team_future_undated_toggle,Претстојни натпревари (без термин),Ndeshje të ardhshme (pa termin),Próximos partidos (sin fecha),Upcoming fixtures (date TBD)
