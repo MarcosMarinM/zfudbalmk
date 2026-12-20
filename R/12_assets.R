@@ -1433,6 +1433,568 @@ html[lang="en"] .lang-en { display: inline; }
   .site-footer-updated, .site-footer-links { justify-content: center; }
 }
 
+/* ==========================================================================
+   FORMA RECIENTE EN CLASIFICACION, RACHAS Y CARA A CARA (PERFIL DE EQUIPO)
+   ========================================================================== */
+.form-cell { white-space: nowrap; text-align: center; }
+.form-chips {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+.form-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 3px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  color: #ffffff;
+  transition: opacity 0.12s ease;
+  flex-shrink: 0;
+}
+a.form-chip:hover { opacity: 0.85; text-decoration: none; color: #ffffff; }
+.form-chip--w { background-color: #16a34a; }
+.form-chip--d { background-color: #ca8a04; }
+.form-chip--l { background-color: #dc2626; }
+.form-chip--empty {
+  background-color: var(--bg-surface-muted);
+  color: var(--text-disabled);
+  border: 1px solid var(--border-subtle);
+}
+html[data-theme='dark'] .form-chip--w { background-color: #15803d; }
+html[data-theme='dark'] .form-chip--d { background-color: #a16207; }
+html[data-theme='dark'] .form-chip--l { background-color: #b91c1c; }
+
+.comp-hub-h2h-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--accent-strong);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-decoration: none;
+  margin-left: auto;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.comp-hub-h2h-link:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--accent-strong);
+  text-decoration: none;
+}
+
+/* Interruptor segmentado sobrio (usado en forma y cara a cara) */
+.segmented-control {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.seg-btn {
+  border: none;
+  border-right: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 8px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.seg-btn:last-child { border-right: none; }
+.seg-btn:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
+.seg-btn.active {
+  background: var(--accent-brand);
+  color: var(--text-on-accent);
+}
+.team-form-header .seg-btn {
+  padding: 4px 10px;
+  font-size: 0.78rem;
+}
+
+/* Bloque de forma y rachas en el perfil de equipo */
+.team-form-card {
+  background: var(--bg-surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  padding: 14px 16px;
+  margin: 16px 0;
+}
+.team-form-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.team-form-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.team-form-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.team-form-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 7px;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  text-decoration: none;
+  color: var(--text-primary);
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.team-form-tile:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-hover);
+  text-decoration: none;
+}
+.team-form-tile-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.team-form-venue-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+.team-form-tile-opp {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+.team-form-tile-logo {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.team-form-tile-score {
+  font-size: 0.86rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.team-form-tile-name {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  text-align: center;
+}
+.team-streaks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.team-streak-kpi {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.team-streak-kpi-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.team-streak-kpi-val {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.team-streak-kpi-sub {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+/* Radiografía de goles por tramos de minuto */
+.goal-timing-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+.goal-timing-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.goal-timing-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.goal-timing-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+.goal-timing-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+.goal-timing-dot--for { background: #16a34a; }
+.goal-timing-dot--against { background: #dc2626; }
+.goal-timing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+}
+.goal-timing-bucket {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.goal-timing-bucket-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.goal-timing-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+.goal-timing-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--bg-surface-muted);
+  overflow: hidden;
+}
+.goal-timing-fill--for { height: 100%; background: #16a34a; }
+.goal-timing-fill--against { height: 100%; background: #dc2626; }
+.goal-timing-num { min-width: 18px; text-align: right; font-weight: 700; color: var(--text-primary); }
+
+/* Pestaña Cara a cara en el perfil de equipo */
+.h2h-controls { margin-bottom: 16px; }
+.h2h-toolbar { align-items: flex-end; gap: 14px 18px; margin-bottom: 0; }
+.h2h-toolbar > .filter-group:first-child { flex: 0 1 220px; }
+.h2h-seg-group { flex: 0 0 auto; min-width: 0; }
+.h2h-seg-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.h2h-summary-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.h2h-summary-table th {
+  text-align: center;
+  padding: 9px 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  border-bottom: 2px solid var(--border-default);
+  white-space: nowrap;
+}
+.h2h-summary-table th.h2h-col-rival { text-align: left; }
+.h2h-summary-table th.sortable { cursor: pointer; user-select: none; }
+.h2h-summary-table th.sortable:hover { color: var(--accent-strong); }
+.h2h-summary-table td {
+  text-align: center;
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.h2h-summary-row { cursor: pointer; transition: background-color 0.12s ease; }
+.h2h-summary-row:hover { background-color: var(--bg-surface-hover); }
+.h2h-rival-cell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.h2h-rival-logo { width: 24px; height: 24px; object-fit: contain; flex-shrink: 0; }
+
+.h2h-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  margin-bottom: 14px;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+.h2h-back-btn:hover { border-color: var(--accent-strong); color: var(--accent-strong); }
+
+.h2h-duel-card {
+  background: var(--bg-surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+.h2h-duel-cat-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+.h2h-duel-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.h2h-duel-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.h2h-duel-logo { width: 50px; height: 50px; object-fit: contain; }
+.h2h-duel-team-name {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+a.h2h-duel-team-name:hover { color: var(--accent-strong); text-decoration: underline; }
+.h2h-duel-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+}
+.h2h-big-stat { display: flex; flex-direction: column; align-items: center; }
+.h2h-big-num {
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.h2h-big-num--w { color: #16a34a; }
+.h2h-big-num--d { color: #ca8a04; }
+.h2h-big-num--l { color: #dc2626; }
+.h2h-big-lbl { font-size: 0.72rem; font-weight: 600; color: var(--text-muted); margin-top: 2px; }
+.h2h-tug-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--bg-surface-muted);
+  gap: 2px;
+}
+.h2h-tug-seg--w { background: #16a34a; }
+.h2h-tug-seg--d { background: #ca8a04; }
+.h2h-tug-seg--l { background: #dc2626; }
+.h2h-recent-form-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.h2h-recent-form-caption {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.h2h-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.h2h-kpi-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.h2h-kpi-label { font-size: 0.73rem; color: var(--text-muted); font-weight: 600; }
+.h2h-kpi-value { font-size: 0.96rem; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.h2h-kpi-link { color: var(--accent-strong); text-decoration: none; font-weight: 700; }
+.h2h-kpi-link:hover { text-decoration: underline; }
+.h2h-kpi-sub { font-size: 0.74rem; color: var(--text-secondary); }
+
+.h2h-upcoming-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 4px;
+  background: var(--bg-surface-raised);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--accent-strong);
+  margin-bottom: 14px;
+}
+.h2h-upcoming-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent-strong);
+}
+.h2h-upcoming-meta { font-size: 0.85rem; font-weight: 600; color: var(--text-primary); }
+
+.h2h-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.h2h-list-card {
+  background: var(--bg-surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  padding: 12px 14px;
+  overflow-x: auto;
+}
+.h2h-list-title {
+  margin: 0 0 8px 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.h2h-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+.h2h-mini-table th {
+  padding: 5px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-default);
+  text-align: center;
+  white-space: nowrap;
+}
+.h2h-mini-table th:not(.h2h-mt-name),
+.h2h-mini-table td:not(.h2h-mt-name) { width: 1%; white-space: nowrap; }
+.h2h-mini-table th.h2h-mt-name { text-align: left; }
+.h2h-mini-table th.h2h-mt-club { border-bottom: none; padding-bottom: 2px; }
+.h2h-mini-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: center;
+  color: var(--text-primary);
+}
+.h2h-mini-table tbody tr:last-child td { border-bottom: none; }
+.h2h-mini-table td.h2h-mt-name { text-align: left; }
+.h2h-mini-table .h2h-mt-sep { border-left: 1px solid var(--border-subtle); }
+.h2h-mini-table .h2h-mt-num-strong { font-weight: 700; }
+.h2h-mini-table .h2h-mt-num-muted { color: var(--text-secondary); }
+.h2h-person-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.h2h-person-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.h2h-person-name:hover { color: var(--accent-strong); text-decoration: underline; }
+.h2h-mini-crest { width: 16px; height: 16px; object-fit: contain; vertical-align: middle; }
+.h2h-expand-link {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-strong);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.h2h-expand-link:hover { text-decoration: underline; }
+.h2h-history-title {
+  margin: 4px 0 10px 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+@media (max-width: 680px) {
+  .form-chip { width: 19px; height: 19px; font-size: 0.66rem; }
+  .h2h-duel-header { grid-template-columns: 1fr; gap: 12px; }
+  .h2h-duel-logo { width: 42px; height: 42px; }
+  .team-form-strip { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+}
+
 )"
 
 
@@ -1580,8 +2142,12 @@ function switchLanguage(langCode, save = true) {
   // 7. Re-render dynamic content (Team Profiles and Competition Hubs)
   // We use custom events or global functions to trigger re-renders
   if (document.getElementById('team-page-data')) {
-    if (typeof updateRosterView === 'function') updateRosterView();
-    if (typeof updateScheduleView === 'function') updateScheduleView();
+    if (typeof updateTeamLangViews === 'function') {
+      updateTeamLangViews();
+    } else {
+      if (typeof updateRosterView === 'function') updateRosterView();
+      if (typeof updateScheduleView === 'function') updateScheduleView();
+    }
   }
   if (document.getElementById('competition-hub-data')) {
     if (typeof renderScheduleRound === 'function') renderScheduleRound(window.currentRoundIndex || 0);
@@ -1882,7 +2448,179 @@ function initializeTeamProfilePage() {
   const scheduleSeason = document.getElementById('schedule-season-filter');
   const scheduleCategory = document.getElementById('schedule-category-filter');
   const schedulePillsContainer = document.getElementById('schedule-competition-pills');
+  const teamFormContainer = document.getElementById('team-form-container');
   const scheduleTableContainer = document.getElementById('schedule-table-container');
+  const h2hCategory = document.getElementById('h2h-category-filter');
+  const h2hCompGroup = document.getElementById('h2h-comp-group');
+  const h2hCompPills = document.getElementById('h2h-comp-pills');
+  const h2hVenuePills = document.getElementById('h2h-venue-pills');
+  const h2hContentContainer = document.getElementById('h2h-content-container');
+
+  let formWindowSize = 5;
+  let h2hSelectedRival = '__ALL__';
+  let h2hCompScope = 'all';
+  let h2hVenueScope = 'all';
+  let h2hSummarySortKey = 'played';
+  let h2hSummarySortDir = 'desc';
+  let h2hShowAllShared = false;
+
+  const CATEGORY_ORDER = {
+    category_senior: 1,
+    category_youth: 2,
+    category_cadet: 3,
+    category_pioneri: 4,
+    category_mladi_pioneri: 5,
+    category_petlinja: 6,
+    category_pomali_petlinja: 7
+  };
+
+  const extractLangText = (htmlStr) => {
+    if (!htmlStr) return '';
+    const tmp = document.createElement('div');
+    tmp.innerHTML = htmlStr;
+    const sp = tmp.querySelector(`.lang-${currentLang}`) || tmp.querySelector('.lang-mk') || tmp.querySelector('.lang-en');
+    return (sp ? sp.textContent : tmp.textContent || '').trim();
+  };
+
+  const getPlayerNameById = (pid) => {
+    const map = pageData.player_names || {};
+    const entry = map[String(pid)];
+    if (!entry) return String(pid || '');
+    return entry[currentLang] || entry.mk || entry.en || String(pid);
+  };
+
+  const normalizeField = (val) => {
+    if (val === null || val === undefined) return '';
+    const s = String(val).trim();
+    return (s === '' || s.toUpperCase() === 'NA') ? '' : s;
+  };
+  const normalizeHora = (val) => {
+    const s = normalizeField(val);
+    return (s === '00:00' || s === '00:00:00') ? '' : s;
+  };
+  const parseDateMs = (dStr) => {
+    const clean = normalizeField(dStr);
+    if (!clean) return -Infinity;
+    const parts = clean.split('.');
+    if (parts.length !== 3) return -Infinity;
+    const ms = Date.UTC(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
+    return Number.isFinite(ms) ? ms : -Infinity;
+  };
+  const parseHoraSec = (hStr) => {
+    const clean = normalizeHora(hStr);
+    if (!clean) return Number.POSITIVE_INFINITY;
+    const m = /^(\d{1,2}):(\d{2})/.exec(clean);
+    if (!m) return Number.POSITIVE_INFINITY;
+    return Number(m[1]) * 3600 + Number(m[2]) * 60;
+  };
+  const parseRoundOrder = (jVal) => {
+    const s = normalizeField(jVal);
+    const n = Number(s);
+    return Number.isFinite(n) && /^\d+$/.test(s) ? n : Number.POSITIVE_INFINITY;
+  };
+  const compareMatchesAsc = (a, b) => {
+    const da = parseDateMs(a.fecha);
+    const db = parseDateMs(b.fecha);
+    const fa = Number.isFinite(da) ? da : Number.POSITIVE_INFINITY;
+    const fb = Number.isFinite(db) ? db : Number.POSITIVE_INFINITY;
+    if (fa !== fb) return fa < fb ? -1 : 1;
+    const ha = parseHoraSec(a.hora);
+    const hb = parseHoraSec(b.hora);
+    if (ha !== hb) return ha < hb ? -1 : 1;
+    const ra = parseRoundOrder(a.jornada);
+    const rb = parseRoundOrder(b.jornada);
+    if (ra !== rb) return ra < rb ? -1 : 1;
+    return (Number(a.id_partido) || 0) - (Number(b.id_partido) || 0);
+  };
+  const isPlayedMatch = (m) => {
+    if (!m || !m.id_partido) return false;
+    if (m.es_programado) return false;
+    if (m.es_cancelado && !m.es_resultado_oficial) return false;
+    const gl = Number(m.goles_local);
+    const gv = Number(m.goles_visitante);
+    return Number.isFinite(gl) && Number.isFinite(gv);
+  };
+  const getMatchOutcomeForClub = (m) => {
+    const isHome = (m.local === pageData.team_mk) || (m.local_slug && m.local_slug === pageData.team_slug);
+    const gl = Number(m.goles_local);
+    const gv = Number(m.goles_visitante);
+    const gf = isHome ? gl : gv;
+    const ga = isHome ? gv : gl;
+    const res = gf > ga ? 'W' : (gf < ga ? 'L' : 'D');
+    return { isHome, gf, ga, res };
+  };
+  const decodeBaseMinute = (minVal) => {
+    const m = Number(minVal);
+    if (!Number.isFinite(m) || m <= 0) return null;
+    if (m <= 120) return m;
+    if (m >= 900 && m < 1000) return 90;
+    if (m >= 800 && m < 900) return 80;
+    if (m >= 600 && m < 700) return 60;
+    if (m >= 450 && m < 500) return 45;
+    if (m >= 400 && m < 450) return 40;
+    if (m >= 300 && m < 350) return 30;
+    return Math.floor(m / 10);
+  };
+  const getMinuteBucketsForDuration = (dur) => {
+    const d = Number(dur);
+    if (d === 60) {
+      return [
+        { label: "1-15'", min: 1, max: 15 },
+        { label: "16-30+'", min: 16, max: 30 },
+        { label: "31-45'", min: 31, max: 45 },
+        { label: "46-60+'", min: 46, max: 999 }
+      ];
+    }
+    if (d === 80) {
+      return [
+        { label: "1-20'", min: 1, max: 20 },
+        { label: "21-40+'", min: 21, max: 40 },
+        { label: "41-60'", min: 41, max: 60 },
+        { label: "61-80+'", min: 61, max: 999 }
+      ];
+    }
+    return [
+      { label: "1-15'", min: 1, max: 15 },
+      { label: "16-30'", min: 16, max: 30 },
+      { label: "31-45+'", min: 31, max: 45 },
+      { label: "46-60'", min: 46, max: 60 },
+      { label: "61-75'", min: 61, max: 75 },
+      { label: "76-90+'", min: 76, max: 999 }
+    ];
+  };
+  const renderMiniFormChipsHtml = (items, t, basePath) => {
+    const arr = Array.isArray(items) ? items.slice(-5) : [];
+    const letterMap = { W: t.form_w || 'W', D: t.form_d || 'D', L: t.form_l || 'L' };
+    let out = '<div class="form-chips">';
+    arr.forEach((it) => {
+      const code = it.result || it.res || 'D';
+      const cls = `form-chip form-chip--${code.toLowerCase()}`;
+      const oppName = it.opp_lang ? extractLangText(it.opp_lang) : (it.oppName || '');
+      const suf = it.es_resultado_oficial ? '*' : '';
+      const scoreTxt = `${it.gf}-${it.ga}${suf}`;
+      const fTxt = normalizeField(it.fecha);
+      const tip = `${fTxt ? fTxt + ' · ' : ''}${scoreTxt}${oppName ? ' vs ' + oppName : ''}`.replace(/"/g, '&quot;');
+      if (it.id_partido) {
+        out += `<a class="${cls}" href="${basePath}natprevari/${it.id_partido}.html" title="${tip}">${letterMap[code] || code}</a>`;
+      } else {
+        out += `<span class="${cls}" title="${tip}">${letterMap[code] || code}</span>`;
+      }
+    });
+    for (let k = arr.length; k < 5; k++) {
+      out += '<span class="form-chip form-chip--empty" aria-hidden="true">&#183;</span>';
+    }
+    out += '</div>';
+    return out;
+  };
+  const activateTabById = (targetPanelId) => {
+    const targetPanel = document.getElementById(targetPanelId);
+    if (!targetPanel) return;
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    targetPanel.classList.add('active');
+    document.querySelectorAll('.tab-button-v4').forEach(b => {
+      b.classList.toggle('active', b.dataset.tabTarget === targetPanelId);
+    });
+  };
 
   document.querySelectorAll('.tab-button-v4').forEach(button => {
     button.addEventListener('click', (event) => {
@@ -2011,6 +2749,7 @@ function initializeTeamProfilePage() {
   }
 
   function updateScheduleCompetitionFilter() {
+      const t = getTeamTranslations();
       schedulePillsContainer.innerHTML = '';
       if(!scheduleSeason.value || !scheduleCategory.value) { updateScheduleView(); return; }
       const season = scheduleSeason.value; const category = scheduleCategory.value;
@@ -2018,40 +2757,201 @@ function initializeTeamProfilePage() {
         .filter(m => m.competicion_temporada === season && m.category_key === category)
         .map(m => JSON.stringify({id: getCompetitionId(m), name: m.CompeticionLang})))
       ].map(s => JSON.parse(s)).filter(c => !!c.id);
+      if (competitions.length > 1) {
+        schedulePillsContainer.innerHTML += `<button class="competition-pill" data-competition-id="__ALL__">${t.form_all_competitions_cat || 'All in category'}</button>`;
+      }
       competitions.forEach(c => { schedulePillsContainer.innerHTML += `<button class="competition-pill" data-competition-id="${c.id}">${c.name}</button>`; });
-      const firstPill = schedulePillsContainer.querySelector('.competition-pill');
-      if (firstPill) firstPill.classList.add('active');
+      const firstRealPill = schedulePillsContainer.querySelector('.competition-pill:not([data-competition-id="__ALL__"])') || schedulePillsContainer.querySelector('.competition-pill');
+      if (firstRealPill) firstRealPill.classList.add('active');
       updateScheduleView();
+  }
+
+  function renderTeamFormAndStreaks(filteredMatches, category) {
+    if (!teamFormContainer) return;
+    const t = getTeamTranslations();
+    const played = filteredMatches.filter(isPlayedMatch).sort(compareMatchesAsc);
+    if (played.length === 0) {
+      teamFormContainer.innerHTML = '';
+      return;
+    }
+
+    const basePath = getBasePath();
+    const letterMap = { W: t.form_w || 'W', D: t.form_d || 'D', L: t.form_l || 'L' };
+    const sliceMatches = played.slice(-formWindowSize);
+
+    // Calcular rachas actuales y mejores rachas
+    let curType = getMatchOutcomeForClub(played[played.length - 1]).res;
+    let curCount = 0;
+    for (let i = played.length - 1; i >= 0; i--) {
+      if (getMatchOutcomeForClub(played[i]).res === curType) curCount++;
+      else break;
+    }
+    let curUnbeaten = 0;
+    for (let i = played.length - 1; i >= 0; i--) {
+      if (getMatchOutcomeForClub(played[i]).res !== 'L') curUnbeaten++;
+      else break;
+    }
+    let curScoring = 0;
+    for (let i = played.length - 1; i >= 0; i--) {
+      if (getMatchOutcomeForClub(played[i]).gf > 0) curScoring++;
+      else break;
+    }
+    let curCleanSheet = 0;
+    for (let i = played.length - 1; i >= 0; i--) {
+      if (getMatchOutcomeForClub(played[i]).ga === 0) curCleanSheet++;
+      else break;
+    }
+
+    let bestWin = 0, runWin = 0;
+    let bestUnbeaten = 0, runUnbeaten = 0;
+    const split = { hw: 0, hd: 0, hl: 0, aw: 0, ad: 0, al: 0 };
+    played.forEach(m => {
+      const o = getMatchOutcomeForClub(m);
+      if (o.res === 'W') { runWin++; if (runWin > bestWin) bestWin = runWin; } else { runWin = 0; }
+      if (o.res !== 'L') { runUnbeaten++; if (runUnbeaten > bestUnbeaten) bestUnbeaten = runUnbeaten; } else { runUnbeaten = 0; }
+      if (o.isHome) {
+        if (o.res === 'W') split.hw++; else if (o.res === 'D') split.hd++; else split.hl++;
+      } else {
+        if (o.res === 'W') split.aw++; else if (o.res === 'D') split.ad++; else split.al++;
+      }
+    });
+
+    let curStreakText = '';
+    if (curType === 'W') curStreakText = `${curCount} ${t.form_wins_in_row || 'wins in a row'}`;
+    else if (curType === 'D') curStreakText = `${curCount} ${t.form_draws_in_row || 'draws in a row'}`;
+    else curStreakText = `${curCount} ${t.form_losses_in_row || 'losses in a row'}`;
+    const curStreakSub = (curType !== 'L' && curUnbeaten > curCount) ? `${curUnbeaten} ${t.form_unbeaten_in_row || 'unbeaten'}` : '';
+
+    let html = `<div class="team-form-card">
+      <div class="team-form-header">
+        <h4 class="team-form-title">${t.standings_form || 'Form'}</h4>
+        ${played.length > 5 ? `<div class="segmented-control" role="group">
+          <button type="button" class="seg-btn team-form-win-btn${formWindowSize === 5 ? ' active' : ''}" data-win="5">${t.form_last_5 || 'Last 5'}</button>
+          <button type="button" class="seg-btn team-form-win-btn${formWindowSize === 10 ? ' active' : ''}" data-win="10">${t.form_last_10 || 'Last 10'}</button>
+        </div>` : ''}
+      </div>
+      <div class="team-form-strip">`;
+
+    sliceMatches.forEach((m) => {
+      const o = getMatchOutcomeForClub(m);
+      const oppLogo = o.isHome ? m.away_logo_url : m.home_logo_url;
+      const oppLangHtml = o.isHome ? m.visitante_lang : m.local_lang;
+      const oppPlain = extractLangText(oppLangHtml);
+      const venueTag = o.isHome ? (t.form_home_short || 'H') : (t.form_away_short || 'A');
+      const suf = m.es_resultado_oficial ? '*' : '';
+      const scoreTxt = `${o.gf}-${o.ga}${suf}`;
+      const matchURL = `${basePath}natprevari/${m.id_partido}.html`;
+      const fTxt = normalizeField(m.fecha);
+      const tileTip = `${fTxt ? fTxt + ' · ' : ''}${oppPlain} · ${scoreTxt}`.replace(/"/g, '&quot;');
+      html += `<a class="team-form-tile" href="${matchURL}" title="${tileTip}">
+        <div class="team-form-tile-top">
+          <span class="team-form-venue-badge">${venueTag}</span>
+          <span class="form-chip form-chip--${o.res.toLowerCase()}">${letterMap[o.res]}</span>
+        </div>
+        <div class="team-form-tile-opp">
+          <img src="${oppLogo}" class="team-form-tile-logo" loading="lazy" alt="">
+          <span class="team-form-tile-score">${scoreTxt}</span>
+        </div>
+        <div class="team-form-tile-name">${oppPlain}</div>
+      </a>`;
+    });
+
+    html += `</div><div class="team-streaks-grid">
+      <div class="team-streak-kpi">
+        <span class="team-streak-kpi-label">${t.form_current_streak || 'Current streak'}</span>
+        <span class="team-streak-kpi-val">${curStreakText}</span>
+        ${curStreakSub ? `<span class="team-streak-kpi-sub">${curStreakSub}</span>` : ''}
+      </div>
+      <div class="team-streak-kpi">
+        <span class="team-streak-kpi-label">${t.form_best_win_streak || 'Best win streak'}</span>
+        <span class="team-streak-kpi-val">${bestWin}</span>
+        <span class="team-streak-kpi-sub">${t.form_best_unbeaten || 'Best unbeaten'}: ${bestUnbeaten}</span>
+      </div>
+      <div class="team-streak-kpi">
+        <span class="team-streak-kpi-label">${curCleanSheet >= 2 ? (t.form_clean_sheet_streak || 'Clean sheets') : (t.form_scoring_streak || 'Scoring streak')}</span>
+        <span class="team-streak-kpi-val">${curCleanSheet >= 2 ? curCleanSheet : curScoring}</span>
+        <span class="team-streak-kpi-sub">${curCleanSheet >= 2 ? `${t.form_scoring_streak || 'Scoring'}: ${curScoring}` : `${t.form_clean_sheet_streak || 'Clean sheets'}: ${curCleanSheet}`}</span>
+      </div>
+      <div class="team-streak-kpi">
+        <span class="team-streak-kpi-label">${t.form_home_away_split || 'Home / Away'}</span>
+        <span class="team-streak-kpi-val">${t.form_home_short || 'H'} ${split.hw}-${split.hd}-${split.hl}</span>
+        <span class="team-streak-kpi-sub">${t.form_away_short || 'A'} ${split.aw}-${split.ad}-${split.al}</span>
+      </div>
+    </div>`;
+
+    // Radiografía de goles por tramos de minuto (adaptada a 60', 80' o 90')
+    const goalsList = Array.isArray(pageData.goals_data) ? pageData.goals_data : [];
+    const matchIdSet = new Set(played.map(m => String(m.id_partido)));
+    const matchingGoals = goalsList.filter(g => matchIdSet.has(String(g.m)) && g.t !== null && g.t !== undefined);
+    if (matchingGoals.length > 0) {
+      let dur = 90;
+      const sampleDur = played.find(m => Number(m.duracion_partido) > 0);
+      if (sampleDur) dur = Number(sampleDur.duracion_partido);
+      else if (category === 'category_cadet') dur = 60;
+      else if (category === 'category_youth') dur = 80;
+
+      const buckets = getMinuteBucketsForDuration(dur).map(b => ({ label: b.label, min: b.min, max: b.max, gf: 0, ga: 0 }));
+      matchingGoals.forEach(g => {
+        const bm = decodeBaseMinute(g.t);
+        if (bm === null) return;
+        const b = buckets.find(bk => bm >= bk.min && bm <= bk.max) || buckets[buckets.length - 1];
+        if (Number(g.f) === 1) b.gf++; else b.ga++;
+      });
+      const maxBucket = Math.max(1, ...buckets.map(b => Math.max(b.gf, b.ga)));
+      html += `<div class="goal-timing-block">
+        <div class="goal-timing-header">
+          <span class="goal-timing-title">${t.form_goal_timing || 'Goals by minute'}</span>
+          <span class="goal-timing-legend">
+            <span><span class="goal-timing-dot goal-timing-dot--for"></span>${t.form_goals_scored_label || 'Scored'}</span>
+            <span><span class="goal-timing-dot goal-timing-dot--against"></span>${t.form_goals_conceded_label || 'Conceded'}</span>
+          </span>
+        </div>
+        <div class="goal-timing-grid">`;
+      buckets.forEach(b => {
+        const pctFor = Math.round((b.gf / maxBucket) * 100);
+        const pctAg = Math.round((b.ga / maxBucket) * 100);
+        html += `<div class="goal-timing-bucket">
+          <div class="goal-timing-bucket-label">${b.label}</div>
+          <div class="goal-timing-bar-row"><div class="goal-timing-track"><div class="goal-timing-fill--for" style="width:${pctFor}%"></div></div><span class="goal-timing-num">${b.gf}</span></div>
+          <div class="goal-timing-bar-row"><div class="goal-timing-track"><div class="goal-timing-fill--against" style="width:${pctAg}%"></div></div><span class="goal-timing-num">${b.ga}</span></div>
+        </div>`;
+      });
+      html += '</div></div>';
+    }
+
+    html += '</div>';
+    teamFormContainer.innerHTML = html;
+  }
+
+  if (teamFormContainer) {
+    teamFormContainer.addEventListener('click', (e) => {
+      const btn = e.target.closest('.team-form-win-btn');
+      if (!btn) return;
+      formWindowSize = Number(btn.dataset.win) === 10 ? 10 : 5;
+      updateScheduleView();
+    });
   }
 
   function updateScheduleView() {
     const t = getTeamTranslations();
     const activePill = schedulePillsContainer.querySelector('.competition-pill.active');
-    if(!activePill) { scheduleTableContainer.innerHTML = `<p style="text-align:center; padding: 20px;">${t.no_matches_found}</p>`; return; }
+    if(!activePill) {
+      if (teamFormContainer) teamFormContainer.innerHTML = '';
+      scheduleTableContainer.innerHTML = `<p style="text-align:center; padding: 20px;">${t.no_matches_found}</p>`;
+      return;
+    }
     const season = scheduleSeason.value; const category = scheduleCategory.value; const competition = activePill.dataset.competitionId;
-    let filteredMatches = pageData.matches_data.filter(m => m.competicion_temporada === season && m.category_key === category && getCompetitionId(m) === competition);
-    if (filteredMatches.length === 0) { scheduleTableContainer.innerHTML = `<p style="text-align:center; padding: 20px;">${t.no_matches_found}</p>`; return; }
-    const parseDateMs = (dStr) => {
-      if (!dStr || typeof dStr !== 'string') return -Infinity;
-      const parts = dStr.trim().split('.');
-      if (parts.length !== 3) return -Infinity;
-      const ms = Date.UTC(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
-      return Number.isFinite(ms) ? ms : -Infinity;
-    };
-    const normalizeField = (val) => {
-      if (val === null || val === undefined) return '';
-      const s = String(val).trim();
-      return (s === '' || s.toUpperCase() === 'NA') ? '' : s;
-    };
-    const normalizeHora = (val) => {
-      const s = normalizeField(val);
-      return (s === '00:00' || s === '00:00:00') ? '' : s;
-    };
-    const parseRoundOrder = (jVal) => {
-      const s = normalizeField(jVal);
-      const n = Number(s);
-      return Number.isFinite(n) && /^\d+$/.test(s) ? n : Number.POSITIVE_INFINITY;
-    };
+    let filteredMatches = pageData.matches_data.filter(m =>
+      m.competicion_temporada === season &&
+      m.category_key === category &&
+      (competition === '__ALL__' || getCompetitionId(m) === competition)
+    );
+    if (filteredMatches.length === 0) {
+      if (teamFormContainer) teamFormContainer.innerHTML = '';
+      scheduleTableContainer.innerHTML = `<p style="text-align:center; padding: 20px;">${t.no_matches_found}</p>`;
+      return;
+    }
+    renderTeamFormAndStreaks(filteredMatches, category);
 
     const undatedFutureMatches = [];
     const mainMatches = [];
@@ -2126,10 +3026,12 @@ function initializeTeamProfilePage() {
           const hrefAttr = hasLink ? ` href="${matchURL}"` : '';
           const rowClass = (isCancelled && !isOfficial) ? 'match-list-row cancelled' : (hasLink ? 'match-list-row clickable-row' : 'match-list-row');
           const scoreSuffix = isOfficial ? '*' : '';
+          const penTxt = (match.penales_local !== null && match.penales_local !== undefined && match.penales_visitante !== null && match.penales_visitante !== undefined)
+            ? ` (${match.penales_local}-${match.penales_visitante})` : '';
           const cleanHora = normalizeHora(match.hora);
           const scoreText = (isCancelled && !isOfficial)
             ? t.match_cancelled
-            : (isScheduled ? (cleanHora || '-') : `${match.goles_local}${scoreSuffix} : ${match.goles_visitante}${scoreSuffix}`);
+            : (isScheduled ? (cleanHora || '-') : `${match.goles_local}-${match.goles_visitante}${scoreSuffix}${penTxt}`);
           html += `<${rowTag} class="${rowClass}"${hrefAttr}>
             <div class="cell-date">${normalizeField(match.fecha) || '-'}</div>
             <div class="cell-match"><span class="team-home">${match.local_lang} <img src="${match.home_logo_url}" class="team-logo-small" loading="lazy"></span><span class="match-score">${scoreText}</span><span class="team-away"><img src="${match.away_logo_url}" class="team-logo-small" loading="lazy"> ${match.visitante_lang}</span></div>
@@ -2140,12 +3042,543 @@ function initializeTeamProfilePage() {
     scheduleTableContainer.innerHTML = html;
   }
 
-  if(rosterSeason && rosterSeason.options.length > 0) updateRosterCategoryFilter();
-  if(scheduleSeason && scheduleSeason.options.length > 0) updateScheduleCategoryFilter();
+  // ========================================================================
+  // PESTAÑA CARA A CARA POR CATEGORIA (DENTRO DEL PERFIL DE EQUIPO)
+  // ========================================================================
+  function categoryHasCupMatches(catKey) {
+    return (pageData.matches_data || []).some(m =>
+      m.category_key === catKey &&
+      !!m.es_copa &&
+      !(m.es_cancelado && !m.es_resultado_oficial)
+    );
+  }
+
+  function renderH2HSubfilterPills(catKey) {
+    const t = getTeamTranslations();
+    const hasCup = catKey ? categoryHasCupMatches(catKey) : false;
+    if (!hasCup && h2hCompScope !== 'all') {
+      h2hCompScope = 'all';
+    }
+    if (h2hCompGroup) {
+      h2hCompGroup.style.display = hasCup ? '' : 'none';
+    }
+    if (h2hCompPills) {
+      if (hasCup) {
+        const compOpts = [
+          { id: 'all', label: t.h2h_comp_all || 'All' },
+          { id: 'league', label: t.h2h_comp_league || 'League' },
+          { id: 'cup', label: t.h2h_comp_cup || 'Cup' }
+        ];
+        h2hCompPills.innerHTML = compOpts.map(o =>
+          `<button type="button" class="seg-btn${h2hCompScope === o.id ? ' active' : ''}" data-h2h-comp="${o.id}">${o.label}</button>`
+        ).join('');
+      } else {
+        h2hCompPills.innerHTML = '';
+      }
+    }
+    if (h2hVenuePills) {
+      const venueOpts = [
+        { id: 'all', label: t.h2h_venue_all || 'All' },
+        { id: 'home', label: t.h2h_venue_home || 'Home' },
+        { id: 'away', label: t.h2h_venue_away || 'Away' }
+      ];
+      h2hVenuePills.innerHTML = venueOpts.map(o =>
+        `<button type="button" class="seg-btn${h2hVenueScope === o.id ? ' active' : ''}" data-h2h-venue="${o.id}">${o.label}</button>`
+      ).join('');
+    }
+  }
+
+  function populateH2HCategoryFilter(preserveSelected = true) {
+    if (!h2hCategory) return;
+    const t = getTeamTranslations();
+    const prevVal = preserveSelected ? h2hCategory.value : '';
+    const catKeys = [...new Set((pageData.matches_data || []).map(m => m.category_key).filter(Boolean))];
+    catKeys.sort((a, b) => (CATEGORY_ORDER[a] || 99) - (CATEGORY_ORDER[b] || 99));
+    h2hCategory.innerHTML = catKeys.map(k => `<option value="${k}">${t[k] || k}</option>`).join('');
+    if (prevVal && catKeys.includes(prevVal)) {
+      h2hCategory.value = prevVal;
+    } else if (!preserveSelected) {
+      h2hSelectedRival = '__ALL__';
+    }
+    updateH2HView();
+  }
+
+  function getOpponentInfoForMatch(m) {
+    const isHome = (m.local === pageData.team_mk) || (m.local_slug && m.local_slug === pageData.team_slug);
+    return {
+      isHome: isHome,
+      rivalMk: isHome ? m.visitante : m.local,
+      rivalSlug: isHome ? m.visitante_slug : m.local_slug,
+      rivalLang: isHome ? m.visitante_lang : m.local_lang,
+      rivalLogo: isHome ? m.away_logo_url : m.home_logo_url
+    };
+  }
+
+  function filterH2HMatchesByCategory(catKey, includeScheduled = false) {
+    return (pageData.matches_data || []).filter(m => {
+      if (m.category_key !== catKey) return false;
+      if (m.es_cancelado && !m.es_resultado_oficial) return false;
+      if (h2hCompScope === 'cup' && !m.es_copa) return false;
+      if (h2hCompScope === 'league' && m.es_copa) return false;
+      const opp = getOpponentInfoForMatch(m);
+      if (h2hVenueScope === 'home' && !opp.isHome) return false;
+      if (h2hVenueScope === 'away' && opp.isHome) return false;
+      if (!includeScheduled && !isPlayedMatch(m)) return false;
+      return true;
+    });
+  }
+
+  function updateH2HView() {
+    if (!h2hContentContainer || !h2hCategory) return;
+    const t = getTeamTranslations();
+    const catKey = h2hCategory.value;
+    renderH2HSubfilterPills(catKey);
+    if (!catKey) {
+      h2hContentContainer.innerHTML = `<p style="text-align:center; padding: 20px;">${t.h2h_no_matches || t.no_matches_found}</p>`;
+      return;
+    }
+
+    const basePath = getBasePath();
+    const selectedRival = h2hSelectedRival || '__ALL__';
+    const playedCatMatches = filterH2HMatchesByCategory(catKey, false).sort(compareMatchesAsc);
+
+    if (selectedRival === '__ALL__') {
+      if (playedCatMatches.length === 0) {
+        h2hContentContainer.innerHTML = `<p style="text-align:center; padding: 20px;">${t.h2h_no_matches || t.no_matches_found}</p>`;
+        return;
+      }
+      const statsMap = new Map();
+      playedCatMatches.forEach(m => {
+        const opp = getOpponentInfoForMatch(m);
+        if (!opp.rivalSlug) return;
+        const o = getMatchOutcomeForClub(m);
+        if (!statsMap.has(opp.rivalSlug)) {
+          statsMap.set(opp.rivalSlug, {
+            slug: opp.rivalSlug, lang: opp.rivalLang, logo: opp.rivalLogo,
+            played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, matches: []
+          });
+        }
+        const s = statsMap.get(opp.rivalSlug);
+        s.played++;
+        if (o.res === 'W') s.w++; else if (o.res === 'D') s.d++; else s.l++;
+        s.gf += o.gf;
+        s.ga += o.ga;
+        s.matches.push({ id_partido: m.id_partido, fecha: m.fecha, res: o.res, gf: o.gf, ga: o.ga, es_resultado_oficial: !!m.es_resultado_oficial, opp_lang: opp.rivalLang });
+      });
+
+      const rows = [...statsMap.values()].map(r => Object.assign(r, {
+        winPct: r.played > 0 ? Math.round((r.w / r.played) * 100) : 0,
+        gd: r.gf - r.ga
+      }));
+
+      const dir = h2hSummarySortDir === 'asc' ? 1 : -1;
+      rows.sort((a, b) => {
+        if (h2hSummarySortKey === 'name') return extractLangText(a.lang).localeCompare(extractLangText(b.lang), currentLang) * dir;
+        if (a[h2hSummarySortKey] !== b[h2hSummarySortKey]) return (a[h2hSummarySortKey] - b[h2hSummarySortKey]) * dir;
+        return b.played - a.played;
+      });
+
+      let html = `<div class="table-scroll-wrapper"><table class="h2h-summary-table"><thead><tr>
+        <th class="h2h-col-rival sortable" data-h2h-sort="name">${t.h2h_opponent || 'Opponent'}</th>
+        <th class="sortable" data-h2h-sort="played">${t.standings_p || 'P'}</th>
+        <th class="sortable" data-h2h-sort="w">${t.standings_w || 'W'}</th>
+        <th class="sortable" data-h2h-sort="d">${t.standings_d || 'D'}</th>
+        <th class="sortable" data-h2h-sort="l">${t.standings_l || 'L'}</th>
+        <th class="sortable" data-h2h-sort="gd">${t.h2h_goals_balance || 'Goals'}</th>
+        <th class="sortable" data-h2h-sort="winPct">${t.h2h_win_pct || 'Win %'}</th>
+        <th>${t.standings_form || 'Form'}</th>
+      </tr></thead><tbody>`;
+
+      rows.forEach(r => {
+        html += `<tr class="h2h-summary-row" data-rival-slug="${r.slug}">
+          <td><div class="h2h-rival-cell"><img src="${r.logo}" class="h2h-rival-logo" loading="lazy" alt=""><span>${r.lang}</span></div></td>
+          <td>${r.played}</td>
+          <td>${r.w}</td>
+          <td>${r.d}</td>
+          <td>${r.l}</td>
+          <td>${r.gf}:${r.ga}</td>
+          <td>${r.winPct}%</td>
+          <td class="form-cell">${renderMiniFormChipsHtml(r.matches, t, basePath)}</td>
+        </tr>`;
+      });
+      html += '</tbody></table></div>';
+      h2hContentContainer.innerHTML = html;
+      return;
+    }
+
+    // --- VISTA DETALLADA DE DUELO CONTRA UN RIVAL EN LA CATEGORIA ---
+    const allVsRival = filterH2HMatchesByCategory(catKey, true).filter(m => getOpponentInfoForMatch(m).rivalSlug === selectedRival);
+    const playedVsRival = allVsRival.filter(isPlayedMatch).sort(compareMatchesAsc);
+    const upcomingVsRival = allVsRival.filter(m => !!m.es_programado).sort(compareMatchesAsc);
+
+    const sampleMatch = allVsRival[0] || (pageData.matches_data || []).find(m => m.category_key === catKey && getOpponentInfoForMatch(m).rivalSlug === selectedRival);
+    if (!sampleMatch) {
+      h2hContentContainer.innerHTML = `<button type="button" class="h2h-back-btn" id="h2h-back-all-btn">${t.h2h_back_to_all || '← All opponents'}</button><p style="text-align:center; padding: 20px;">${t.h2h_no_matches || t.no_matches_found}</p>`;
+      return;
+    }
+    const rivalMeta = getOpponentInfoForMatch(sampleMatch);
+
+    let w = 0, d = 0, l = 0, gf = 0, ga = 0, csTeam = 0, csRival = 0;
+    let hw = 0, hd = 0, hl = 0, aw = 0, ad = 0, al = 0;
+    let bestWin = null, worstLoss = null;
+
+    playedVsRival.forEach(m => {
+      const o = getMatchOutcomeForClub(m);
+      gf += o.gf; ga += o.ga;
+      if (o.ga === 0) csTeam++;
+      if (o.gf === 0) csRival++;
+      if (o.res === 'W') {
+        w++;
+        if (o.isHome) hw++; else aw++;
+        const diff = o.gf - o.ga;
+        if (!bestWin || diff > bestWin.diff || (diff === bestWin.diff && o.gf > bestWin.gf)) {
+          bestWin = { diff, gf: o.gf, ga: o.ga, m };
+        }
+      } else if (o.res === 'D') {
+        d++;
+        if (o.isHome) hd++; else ad++;
+      } else {
+        l++;
+        if (o.isHome) hl++; else al++;
+        const diff = o.ga - o.gf;
+        if (!worstLoss || diff > worstLoss.diff || (diff === worstLoss.diff && o.ga > worstLoss.ga)) {
+          worstLoss = { diff, gf: o.gf, ga: o.ga, m };
+        }
+      }
+    });
+
+    const totalPlayed = playedVsRival.length;
+    const pctW = totalPlayed > 0 ? (w / totalPlayed) * 100 : 0;
+    const pctD = totalPlayed > 0 ? (d / totalPlayed) * 100 : 0;
+    const pctL = totalPlayed > 0 ? (l / totalPlayed) * 100 : 0;
+
+    // Racha actual en el duelo
+    let duelStreakText = '-';
+    if (totalPlayed > 0) {
+      const lastRes = getMatchOutcomeForClub(playedVsRival[totalPlayed - 1]).res;
+      let cnt = 0;
+      for (let i = totalPlayed - 1; i >= 0; i--) {
+        if (getMatchOutcomeForClub(playedVsRival[i]).res === lastRes) cnt++; else break;
+      }
+      let unb = 0;
+      for (let i = totalPlayed - 1; i >= 0; i--) {
+        if (getMatchOutcomeForClub(playedVsRival[i]).res !== 'L') unb++; else break;
+      }
+      if (lastRes === 'W') duelStreakText = `${cnt} ${t.form_wins_in_row || 'wins in a row'}` + (unb > cnt ? ` (${unb} ${t.form_unbeaten_in_row || 'unbeaten'})` : '');
+      else if (lastRes === 'D') duelStreakText = `${cnt} ${t.form_draws_in_row || 'draws in a row'}` + (unb > cnt ? ` (${unb} ${t.form_unbeaten_in_row || 'unbeaten'})` : '');
+      else duelStreakText = `${cnt} ${t.form_losses_in_row || 'losses in a row'}`;
+    }
+
+    // Forma reciente en la categoría de ambos equipos
+    const recentAll = Array.isArray(pageData.rivals_recent_form) ? pageData.rivals_recent_form : [];
+    const teamRecent = recentAll.filter(r => r.cat === catKey && r.team_slug === pageData.team_slug);
+    const rivalRecent = recentAll.filter(r => r.cat === catKey && r.team_slug === rivalMeta.rivalSlug);
+
+    let html = `<button type="button" class="h2h-back-btn" id="h2h-back-all-btn">${t.h2h_back_to_all || '← All opponents'}</button>`;
+
+    // Próximo enfrentamiento programado (si existe)
+    if (upcomingVsRival.length > 0) {
+      const nxt = upcomingVsRival[0];
+      const fStr = normalizeField(nxt.fecha) || '-';
+      const hStr = normalizeHora(nxt.hora);
+      const estStr = nxt.estadio_lang ? extractLangText(nxt.estadio_lang) : '';
+      html += `<div class="h2h-upcoming-banner">
+        <div>
+          <div class="h2h-upcoming-label">${t.h2h_upcoming_match || 'Next meeting'}</div>
+          <div class="h2h-upcoming-meta">${nxt.local_lang} vs ${nxt.visitante_lang}</div>
+        </div>
+        <div class="h2h-upcoming-meta">${fStr}${hStr ? ' · ' + hStr : ''}${estStr ? ' · ' + estStr : ''}</div>
+      </div>`;
+    }
+
+    // Cabecera de duelo + barra tricolor
+    html += `<div class="h2h-duel-card">
+      <div class="h2h-duel-cat-badge">${t[catKey] || catKey}</div>
+      <div class="h2h-duel-header">
+        <div class="h2h-duel-side">
+          <img src="${pageData.team_logo_url}" class="h2h-duel-logo" alt="">
+          <span class="h2h-duel-team-name">${pageData.team_lang}</span>
+          ${teamRecent.length > 0 ? `<div class="h2h-recent-form-block"><span class="h2h-recent-form-caption">${t.h2h_recent_form_cat || 'Recent form'}</span>${renderMiniFormChipsHtml(teamRecent, t, basePath)}</div>` : ''}
+        </div>
+        <div class="h2h-duel-center">
+          <div class="h2h-big-stat"><span class="h2h-big-num h2h-big-num--w">${w}</span><span class="h2h-big-lbl">${t.h2h_wins || 'Wins'}</span></div>
+          <div class="h2h-big-stat"><span class="h2h-big-num h2h-big-num--d">${d}</span><span class="h2h-big-lbl">${t.h2h_draws || 'Draws'}</span></div>
+          <div class="h2h-big-stat"><span class="h2h-big-num h2h-big-num--l">${l}</span><span class="h2h-big-lbl">${t.h2h_losses || 'Losses'}</span></div>
+        </div>
+        <div class="h2h-duel-side">
+          <img src="${rivalMeta.rivalLogo}" class="h2h-duel-logo" alt="">
+          <a class="h2h-duel-team-name" href="${basePath}timovi/${rivalMeta.rivalSlug}.html?tab=h2h&cat=${encodeURIComponent(catKey)}&rival=${encodeURIComponent(pageData.team_slug)}">${rivalMeta.rivalLang}</a>
+          ${rivalRecent.length > 0 ? `<div class="h2h-recent-form-block"><span class="h2h-recent-form-caption">${t.h2h_recent_form_cat || 'Recent form'}</span>${renderMiniFormChipsHtml(rivalRecent, t, basePath)}</div>` : ''}
+        </div>
+      </div>
+      ${totalPlayed > 0 ? `<div class="h2h-tug-bar">
+        ${pctW > 0 ? `<div class="h2h-tug-seg--w" style="width:${pctW}%"></div>` : ''}
+        ${pctD > 0 ? `<div class="h2h-tug-seg--d" style="width:${pctD}%"></div>` : ''}
+        ${pctL > 0 ? `<div class="h2h-tug-seg--l" style="width:${pctL}%"></div>` : ''}
+      </div>` : ''}
+    </div>`;
+
+    if (totalPlayed === 0) {
+      html += `<p style="text-align:center; padding: 16px;">${t.h2h_no_matches || t.no_matches_found}</p>`;
+      h2hContentContainer.innerHTML = html;
+      return;
+    }
+
+    const avgGf = (gf / totalPlayed).toFixed(2);
+    const avgGa = (ga / totalPlayed).toFixed(2);
+    const bestWinHtml = bestWin
+      ? `<a class="h2h-kpi-link" href="${basePath}natprevari/${bestWin.m.id_partido}.html">${bestWin.gf}-${bestWin.ga}${bestWin.m.es_resultado_oficial ? '*' : ''}</a><span class="h2h-kpi-sub">${normalizeField(bestWin.m.fecha)}</span>`
+      : '<span class="h2h-kpi-value">-</span>';
+    const worstLossHtml = worstLoss
+      ? `<a class="h2h-kpi-link" href="${basePath}natprevari/${worstLoss.m.id_partido}.html">${worstLoss.gf}-${worstLoss.ga}${worstLoss.m.es_resultado_oficial ? '*' : ''}</a><span class="h2h-kpi-sub">${normalizeField(worstLoss.m.fecha)}</span>`
+      : '<span class="h2h-kpi-value">-</span>';
+
+    html += `<div class="h2h-kpi-grid">
+      <div class="h2h-kpi-box">
+        <span class="h2h-kpi-label">${t.h2h_goals_balance || 'Goals'}</span>
+        <span class="h2h-kpi-value">${gf} : ${ga}</span>
+        <span class="h2h-kpi-sub">${t.h2h_goals_per_match || 'Goals / match'}: ${avgGf} : ${avgGa}</span>
+      </div>
+      <div class="h2h-kpi-box">
+        <span class="h2h-kpi-label">${t.form_home_away_split || 'Home / Away'}</span>
+        <span class="h2h-kpi-value">${t.form_home_short || 'H'} ${hw}-${hd}-${hl}</span>
+        <span class="h2h-kpi-sub">${t.form_away_short || 'A'} ${aw}-${ad}-${al}</span>
+      </div>
+      <div class="h2h-kpi-box">
+        <span class="h2h-kpi-label">${t.h2h_clean_sheets || 'Clean sheets'}</span>
+        <span class="h2h-kpi-value">${csTeam} : ${csRival}</span>
+        <span class="h2h-kpi-sub">${t.h2h_current_h2h_streak || 'Duel streak'}: ${duelStreakText}</span>
+      </div>
+      <div class="h2h-kpi-box">
+        <span class="h2h-kpi-label">${t.h2h_biggest_win || 'Biggest win'}</span>
+        ${bestWinHtml}
+      </div>
+      <div class="h2h-kpi-box">
+        <span class="h2h-kpi-label">${t.h2h_biggest_loss || 'Heaviest defeat'}</span>
+        ${worstLossHtml}
+      </div>
+    </div>`;
+
+    // Máximas goleadoras del duelo + Jugaron en ambos clubes
+    const playedIds = new Set(playedVsRival.map(m => String(m.id_partido)));
+    const scorerCounts = new Map();
+    (pageData.goals_data || []).forEach(g => {
+      if (!playedIds.has(String(g.m)) || Number(g.og) === 1 || !g.p) return;
+      const pid = String(g.p);
+      if (!scorerCounts.has(pid)) scorerCounts.set(pid, { id: pid, total: 0, forTeam: 0, forRival: 0 });
+      const sc = scorerCounts.get(pid);
+      sc.total++;
+      if (Number(g.f) === 1) sc.forTeam++; else sc.forRival++;
+    });
+    const topScorers = [...scorerCounts.values()].sort((a, b) => b.total - a.total || b.forTeam - a.forTeam).slice(0, 5);
+    const sharedAll = (pageData.shared_players || []).filter(sp => sp.cat === catKey && sp.rival_slug === rivalMeta.rivalSlug);
+    const sharedList = h2hShowAllShared ? sharedAll : sharedAll.slice(0, 8);
+
+    if (topScorers.length > 0 || sharedAll.length > 0) {
+      html += '<div class="h2h-two-col">';
+      if (topScorers.length > 0) {
+        html += `<div class="h2h-list-card">
+          <h4 class="h2h-list-title">${t.h2h_top_scorers || 'Top scorers'}</h4>
+          <table class="h2h-mini-table">
+            <thead><tr><th class="h2h-mt-name">${t.col_player || 'Player'}</th><th>${t.col_goals || 'Goals'}</th></tr></thead>
+            <tbody>`;
+        topScorers.forEach(sc => {
+          const pName = getPlayerNameById(sc.id);
+          const crestHtml = sc.forTeam > 0 && sc.forRival > 0
+            ? `<img src="${pageData.team_logo_url}" class="h2h-mini-crest" alt=""><img src="${rivalMeta.rivalLogo}" class="h2h-mini-crest" alt="">`
+            : `<img src="${sc.forTeam > 0 ? pageData.team_logo_url : rivalMeta.rivalLogo}" class="h2h-mini-crest" alt="">`;
+          html += `<tr>
+            <td class="h2h-mt-name"><span class="h2h-person-left">${crestHtml}<a class="h2h-person-name" href="${basePath}igracki/${sc.id}.html">${pName}</a></span></td>
+            <td class="h2h-mt-num-strong">${sc.total}</td>
+          </tr>`;
+        });
+        html += '</tbody></table></div>';
+      }
+      if (sharedAll.length > 0) {
+        const appsHdr = t.col_apps || 'Apps';
+        const goalsHdr = t.col_goals || 'Goals';
+        const teamPlain = extractLangText(pageData.team_lang).replace(/"/g, '&quot;');
+        const rivalPlain = extractLangText(rivalMeta.rivalLang).replace(/"/g, '&quot;');
+        html += `<div class="h2h-list-card">
+          <h4 class="h2h-list-title">${t.h2h_shared_players || 'Played for both clubs'}</h4>
+          <table class="h2h-mini-table">
+            <thead>
+              <tr>
+                <th rowspan="2" class="h2h-mt-name">${t.col_player || 'Player'}</th>
+                <th colspan="2" class="h2h-mt-club h2h-mt-sep" title="${teamPlain}"><img src="${pageData.team_logo_url}" class="h2h-mini-crest" alt="${teamPlain}"></th>
+                <th colspan="2" class="h2h-mt-club h2h-mt-sep" title="${rivalPlain}"><img src="${rivalMeta.rivalLogo}" class="h2h-mini-crest" alt="${rivalPlain}"></th>
+              </tr>
+              <tr>
+                <th class="h2h-mt-sep">${appsHdr}</th>
+                <th>${goalsHdr}</th>
+                <th class="h2h-mt-sep">${appsHdr}</th>
+                <th>${goalsHdr}</th>
+              </tr>
+            </thead>
+            <tbody>`;
+        sharedList.forEach(sp => {
+          const pName = getPlayerNameById(sp.id);
+          html += `<tr>
+            <td class="h2h-mt-name"><a class="h2h-person-name" href="${basePath}igracki/${sp.id}.html">${pName}</a></td>
+            <td class="h2h-mt-sep h2h-mt-num-strong">${sp.apps_team}</td>
+            <td class="h2h-mt-num-muted">${sp.goals_team}</td>
+            <td class="h2h-mt-sep h2h-mt-num-strong">${sp.apps_rival}</td>
+            <td class="h2h-mt-num-muted">${sp.goals_rival}</td>
+          </tr>`;
+        });
+        html += '</tbody></table>';
+        if (sharedAll.length > 8 && !h2hShowAllShared) {
+          html += `<button type="button" class="h2h-expand-link" id="h2h-show-all-shared-btn">${t.h2h_show_all_players || 'Show all'} (${sharedAll.length})</button>`;
+        }
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+
+    // Historial cronológico completo (más reciente primero)
+    const historyDesc = [...playedVsRival].reverse();
+    html += `<h4 class="h2h-history-title">${t.h2h_match_history || 'Match history'} (${totalPlayed})</h4>`;
+    html += `<div class="match-list-container match-list--team"><div class="match-list-header"><div>${t.col_date}</div><div>${t.col_match}</div><div>${t.col_competition || 'Competition'}</div></div>`;
+    historyDesc.forEach(match => {
+      const o = getMatchOutcomeForClub(match);
+      const isOfficial = !!match.es_resultado_oficial;
+      const suf = isOfficial ? '*' : '';
+      const penTxt = (match.penales_local !== null && match.penales_local !== undefined && match.penales_visitante !== null && match.penales_visitante !== undefined)
+        ? ` (${match.penales_local}-${match.penales_visitante})` : '';
+      const scoreText = `${match.goles_local}-${match.goles_visitante}${suf}${penTxt}`;
+      const matchURL = `${basePath}natprevari/${match.id_partido}.html`;
+      const letterMap = { W: t.form_w || 'W', D: t.form_d || 'D', L: t.form_l || 'L' };
+      html += `<a class="match-list-row clickable-row" href="${matchURL}">
+        <div class="cell-date">${normalizeField(match.fecha) || '-'}</div>
+        <div class="cell-match"><span class="team-home">${match.local_lang} <img src="${match.home_logo_url}" class="team-logo-small" loading="lazy"></span><span class="match-score">${scoreText}</span><span class="team-away"><img src="${match.away_logo_url}" class="team-logo-small" loading="lazy"> ${match.visitante_lang}</span></div>
+        <div class="cell-competition" style="display:flex;align-items:center;justify-content:flex-end;gap:8px;"><span>${match.CompeticionLang}</span><span class="form-chip form-chip--${o.res.toLowerCase()}">${letterMap[o.res]}</span></div></a>`;
+    });
+    html += '</div>';
+    h2hContentContainer.innerHTML = html;
+  }
+
+  if (h2hCategory) {
+    h2hCategory.addEventListener('change', () => {
+      h2hSelectedRival = '__ALL__';
+      h2hShowAllShared = false;
+      updateH2HView();
+    });
+  }
+  if (h2hCompPills) {
+    h2hCompPills.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-h2h-comp]');
+      if (!btn) return;
+      h2hCompScope = btn.dataset.h2hComp;
+      updateH2HView();
+    });
+  }
+  if (h2hVenuePills) {
+    h2hVenuePills.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-h2h-venue]');
+      if (!btn) return;
+      h2hVenueScope = btn.dataset.h2hVenue;
+      updateH2HView();
+    });
+  }
+  if (h2hContentContainer) {
+    h2hContentContainer.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      const showAllBtn = e.target.closest('#h2h-show-all-shared-btn');
+      if (showAllBtn) {
+        h2hShowAllShared = true;
+        updateH2HView();
+        return;
+      }
+      const backBtn = e.target.closest('#h2h-back-all-btn');
+      if (backBtn) {
+        h2hSelectedRival = '__ALL__';
+        h2hShowAllShared = false;
+        updateH2HView();
+        return;
+      }
+      const sortTh = e.target.closest('th[data-h2h-sort]');
+      if (sortTh) {
+        const key = sortTh.dataset.h2hSort;
+        if (h2hSummarySortKey === key) h2hSummarySortDir = h2hSummarySortDir === 'asc' ? 'desc' : 'asc';
+        else { h2hSummarySortKey = key; h2hSummarySortDir = key === 'name' ? 'asc' : 'desc'; }
+        updateH2HView();
+        return;
+      }
+      const rivalRow = e.target.closest('.h2h-summary-row[data-rival-slug]');
+      if (rivalRow) {
+        h2hSelectedRival = rivalRow.dataset.rivalSlug;
+        h2hShowAllShared = false;
+        updateH2HView();
+      }
+    });
+  }
+
+  function updateTeamLangViews() {
+    if (rosterSeason && rosterSeason.options.length > 0) {
+      const prevCat = rosterCategory ? rosterCategory.value : '';
+      const prevComp = rosterPillsContainer && rosterPillsContainer.querySelector('.competition-pill.active')
+        ? rosterPillsContainer.querySelector('.competition-pill.active').dataset.competitionId : '';
+      updateRosterCategoryFilter();
+      if (prevCat && rosterCategory && [...rosterCategory.options].some(o => o.value === prevCat)) {
+        rosterCategory.value = prevCat;
+        updateRosterCompetitionFilter();
+        if (prevComp) {
+          const targetPill = rosterPillsContainer.querySelector(`.competition-pill[data-competition-id="${prevComp}"]`);
+          if (targetPill) {
+            rosterPillsContainer.querySelectorAll('.competition-pill').forEach(p => p.classList.remove('active'));
+            targetPill.classList.add('active');
+            updateRosterView();
+          }
+        }
+      }
+    }
+    if (scheduleSeason && scheduleSeason.options.length > 0) {
+      const prevCat = scheduleCategory ? scheduleCategory.value : '';
+      const prevComp = schedulePillsContainer && schedulePillsContainer.querySelector('.competition-pill.active')
+        ? schedulePillsContainer.querySelector('.competition-pill.active').dataset.competitionId : '';
+      updateScheduleCategoryFilter();
+      if (prevCat && scheduleCategory && [...scheduleCategory.options].some(o => o.value === prevCat)) {
+        scheduleCategory.value = prevCat;
+        updateScheduleCompetitionFilter();
+        if (prevComp) {
+          const targetPill = schedulePillsContainer.querySelector(`.competition-pill[data-competition-id="${prevComp}"]`);
+          if (targetPill) {
+            schedulePillsContainer.querySelectorAll('.competition-pill').forEach(p => p.classList.remove('active'));
+            targetPill.classList.add('active');
+            updateScheduleView();
+          }
+        }
+      }
+    }
+    populateH2HCategoryFilter(true);
+  }
+
+  if (rosterSeason && rosterSeason.options.length > 0) updateRosterCategoryFilter();
+  if (scheduleSeason && scheduleSeason.options.length > 0) updateScheduleCategoryFilter();
+  populateH2HCategoryFilter(false);
+
+  // Abrir directamente la pestaña Cara a cara si llega por enlace (?tab=h2h&cat=...&rival=...)
+  try {
+    const teamParams = new URLSearchParams(window.location.search);
+    if (teamParams.get('tab') === 'h2h') {
+      activateTabById('h2h-panel');
+      const reqCat = teamParams.get('cat');
+      const reqRival = teamParams.get('rival');
+      if (reqCat && h2hCategory && [...h2hCategory.options].some(o => o.value === reqCat)) {
+        h2hCategory.value = reqCat;
+      }
+      if (reqRival) {
+        h2hSelectedRival = reqRival;
+      }
+      updateH2HView();
+    }
+  } catch (e) {}
 
   // Expose global functions for switchLanguage
   window.updateRosterView = updateRosterView;
   window.updateScheduleView = updateScheduleView;
+  window.updateH2HView = updateH2HView;
+  window.updateTeamLangViews = updateTeamLangViews;
 }
 
 
@@ -2891,7 +4324,10 @@ function initializeCompetitionHub() {
       const stadiumLabel = String(t.stadium || '').replace(/>\s+</g, '><').trim();
       const stadiumInfo = partido.lugar_lang ? `<div class="comp-hub-match-stadium">${stadiumLabel}: ${partido.lugar_lang}</div>` : '';
       const dateInfo = partido.fecha ? `<div class="comp-hub-match-date">${partido.fecha}</div>` : '';
-      matchesContainerEl.innerHTML += `<${wrapperTag} class="comp-hub-match-row ${isClickable}" ${hrefAttr}><div class="comp-hub-match-time">${dateInfo} ${stadiumInfo}</div><div class="comp-hub-match-teams"><span class="comp-hub-team-home">${partido.local_lang} <img src="${partido.local_logo_path}" class="comp-hub-team-logo" loading="lazy"></span><span class="comp-hub-match-score">${scoreText}</span><span class="comp-hub-team-away"><img src="${partido.visitante_logo_path}" class="comp-hub-team-logo" loading="lazy"> ${partido.visitante_lang}</span></div></${wrapperTag}>`;
+      const h2hShortcut = (isScheduled && partido.local_slug && partido.visitante_slug)
+        ? `<a class="comp-hub-h2h-link" href="${getBasePath()}timovi/${partido.local_slug}.html?tab=h2h&cat=${encodeURIComponent(hubData.category_key || 'category_senior')}&rival=${encodeURIComponent(partido.visitante_slug)}">${t.h2h_label || 'H2H'}</a>`
+        : '';
+      matchesContainerEl.innerHTML += `<${wrapperTag} class="comp-hub-match-row ${isClickable}" ${hrefAttr}><div class="comp-hub-match-time">${dateInfo} ${stadiumInfo} ${h2hShortcut}</div><div class="comp-hub-match-teams"><span class="comp-hub-team-home">${partido.local_lang} <img src="${partido.local_logo_path}" class="comp-hub-team-logo" loading="lazy"></span><span class="comp-hub-match-score">${scoreText}</span><span class="comp-hub-team-away"><img src="${partido.visitante_logo_path}" class="comp-hub-team-logo" loading="lazy"> ${partido.visitante_lang}</span></div></${wrapperTag}>`;
     });
   }
 

@@ -261,3 +261,54 @@ footer_last_updated,Последно ажурирање:,Përditësimi i fundit:
 footer_data_source,"Јавни податоци: ФФМ · Независен проект","Të dhëna publike: FFM · Projekt i pavarur","Datos públicos: FFM · Proyecto independiente","Public data: FFM · Independent project"
 gk_stats_short,Голманки,Portieret,Porteras,Goalkeepers
 team_future_undated_toggle,Претстојни натпревари (без термин),Ndeshje të ardhshme (pa termin),Próximos partidos (sin fecha),Upcoming fixtures (date TBD)
+standings_form,Форма,Forma,Forma,Form
+form_w,П,F,V,W
+form_d,Н,B,E,D
+form_l,И,H,D,L
+form_last_5,Последни 5,5 të fundit,Últimos 5,Last 5
+form_last_10,Последни 10,10 të fundit,Últimos 10,Last 10
+form_home_short,Д,V,C,H
+form_away_short,Г,M,F,A
+form_current_streak,Тековна серија,Seria aktuale,Racha actual,Current streak
+form_best_win_streak,Најдолга серија победи,Seria më e gjatë fitoresh,Mejor racha de victorias,Best win streak
+form_best_unbeaten,Најдолго без пораз,Më gjatë pa humbje,Mejor racha invicto,Best unbeaten run
+form_scoring_streak,Натпревари со гол,Ndeshje me gol,Partidos marcando,Scoring streak
+form_clean_sheet_streak,Чисти мрежи по ред,Porta të paprekura radhazi,Porterías a cero seguidas,Clean sheet streak
+form_wins_in_row,победи по ред,fitore radhazi,victorias seguidas,wins in a row
+form_unbeaten_in_row,без пораз,pa humbje,sin perder,unbeaten
+form_draws_in_row,нерешени по ред,barazime radhazi,empates seguidos,draws in a row
+form_losses_in_row,порази по ред,humbje radhazi,derrotas seguidas,losses in a row
+form_home_away_split,Дома / Гости,Vendas / Mysafir,Casa / Fuera,Home / Away
+form_goal_timing,Голови по минути,Gola sipas minutave,Goles por tramos de minuto,Goals by minute
+form_goals_scored_label,Постигнати,Të shënuar,A favor,Scored
+form_goals_conceded_label,Примени,Të pranuar,En contra,Conceded
+form_all_competitions_cat,Сите во категоријата,Të gjitha në kategori,Todas en la categoría,All in category
+team_tab_h2h,Меѓусебни,Përballje,Cara a cara,Head-to-head
+h2h_opponent,Противник,Kundërshtari,Rival,Opponent
+h2h_all_opponents,Сите противници,Të gjithë kundërshtarët,Todos los rivales,All opponents
+h2h_back_to_all,← Сите противници,← Të gjithë kundërshtarët,← Todos los rivales,← All opponents
+h2h_venue,Терен,Fusha,Sede,Venue
+h2h_venue_all,Сите,Të gjitha,Todas,All
+h2h_venue_home,Дома,Vendas,En casa,Home
+h2h_venue_away,Гости,Mysafir,Fuera,Away
+h2h_comp_all,Сите,Të gjitha,Todas,All
+h2h_comp_league,Лига,Ligë,Liga,League
+h2h_comp_cup,Куп,Kupë,Copa,Cup
+h2h_wins,Победи,Fitore,Victorias,Wins
+h2h_draws,Нерешени,Barazime,Empates,Draws
+h2h_losses,Порази,Humbje,Derrotas,Losses
+h2h_goals_balance,Голови,Gola,Goles,Goals
+h2h_goals_per_match,Голови / натпревар,Gola / ndeshje,Goles / partido,Goals / match
+h2h_clean_sheets,Чисти мрежи,Porta të paprekura,Porterías a cero,Clean sheets
+h2h_biggest_win,Најголема победа,Fitorja më e madhe,Mayor victoria,Biggest win
+h2h_biggest_loss,Најтежок пораз,Humbja më e rëndë,Mayor derrota,Heaviest defeat
+h2h_current_h2h_streak,Серија во дуелот,Seria në duel,Racha en el duelo,Duel streak
+h2h_top_scorers,Најдобри стрелци во дуелот,Golashënueset më të mira në duel,Máximas goleadoras del duelo,Top scorers in this matchup
+h2h_shared_players,Играле за двата клуба,Kanë luajtur për të dy klubet,Jugaron en ambos clubes,Played for both clubs
+h2h_show_all_players,Прикажи ги сите,Shfaq të gjitha,Ver todas,Show all
+h2h_upcoming_match,Следен меѓусебен натпревар,Ndeshja e radhës,Próximo enfrentamiento,Next meeting
+h2h_match_history,Историја на меѓусебни натпревари,Historia e përballjeve,Historial de enfrentamientos,Match history
+h2h_no_matches,Нема одиграни меѓусебни натпревари за избраните филтри.,Nuk ka ndeshje të luajtura për filtrat e zgjedhur.,No hay enfrentamientos disputados para los filtros seleccionados.,No matches played for the selected filters.
+h2h_win_pct,% поб.,% fit.,% vic.,Win %
+h2h_recent_form_cat,Тековна форма,Forma aktuale,Forma reciente,Recent form
+h2h_view_matchup,H2H,H2H,H2H,H2H

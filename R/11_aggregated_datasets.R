@@ -159,6 +159,174 @@ stats_clasificacion_por_comp_df <- competiciones_unicas_df %>%
     }
   })
 
+### 11.2b. Calculate Last-5 Form per Competition (Standings) and Recent Category Form (H2H)
+calcular_orden_cronologico_forma <- function(df) {
+  if (is.null(df) || nrow(df) == 0) return(df)
+  hora_raw <- if ("hora" %in% names(df)) trimws(as.character(df$hora)) else rep(NA_character_, nrow(df))
+  m_hora <- str_match(hora_raw, "^(\\d{1,2}):(\\d{2})")
+  h_int <- suppressWarnings(as.integer(m_hora[, 2]))
+  min_int <- suppressWarnings(as.integer(m_hora[, 3]))
+  hora_sec <- ifelse(!is.na(h_int) & !is.na(min_int) & (h_int > 0L | min_int > 0L), h_int * 3600 + min_int * 60, Inf)
+  df %>%
+    mutate(
+      .fecha_dt = suppressWarnings(as.Date(trimws(as.character(fecha)), format = "%d.%m.%Y")),
+      .fecha_num = ifelse(is.na(.fecha_dt), Inf, as.numeric(.fecha_dt)),
+      .hora_sec = hora_sec,
+      .jornada_num = suppressWarnings(as.numeric(jornada)),
+      .jornada_ord = ifelse(is.na(.jornada_num), Inf, .jornada_num),
+      .id_num = suppressWarnings(as.numeric(id_partido)),
+      .id_ord = ifelse(is.na(.id_num), Inf, .id_num)
+    ) %>%
+    arrange(.fecha_num, .hora_sec, .jornada_ord, .id_ord) %>%
+    select(-.fecha_dt, -.fecha_num, -.hora_sec, -.jornada_num, -.jornada_ord, -.id_num, -.id_ord)
+}
+
+stats_forma_por_comp_df <- competiciones_unicas_df %>%
+  filter(competicion_id != "reprezentacija", !str_detect(competicion_nombre, regex("(\u043a\u0443\u043f|kup)", ignore_case = TRUE))) %>%
+  group_by(competicion_id, competicion_nombre, competicion_temporada) %>%
+  reframe({
+    grupo_actual <- cur_group()
+    partidos_comp_raw <- partidos_df %>%
+      filter(
+        competicion_nombre == grupo_actual$competicion_nombre,
+        competicion_temporada == grupo_actual$competicion_temporada,
+        !is.na(id_partido),
+        !(es_cancelado %in% TRUE),
+        !(es_retirado %in% TRUE),
+        !(es_programado %in% TRUE)
+      )
+
+    if (nrow(partidos_comp_raw) == 0) {
+      tibble()
+    } else {
+      partidos_calc <- partidos_comp_raw %>%
+        mutate(
+          gl_calc = case_when(
+            (es_resultado_oficial %in% TRUE) & goles_local > goles_visitante ~ 3,
+            (es_resultado_oficial %in% TRUE) & goles_visitante > goles_local ~ 0,
+            (es_resultado_oficial %in% TRUE) & goles_local == goles_visitante ~ 3,
+            TRUE ~ as.numeric(goles_local)
+          ),
+          gv_calc = case_when(
+            (es_resultado_oficial %in% TRUE) & goles_local > goles_visitante ~ 0,
+            (es_resultado_oficial %in% TRUE) & goles_visitante > goles_local ~ 3,
+            (es_resultado_oficial %in% TRUE) & goles_local == goles_visitante ~ 0,
+            TRUE ~ as.numeric(goles_visitante)
+          )
+        ) %>%
+        calcular_orden_cronologico_forma() %>%
+        mutate(.match_ord = row_number())
+
+      locales_f <- partidos_calc %>%
+        transmute(
+          .match_ord = .match_ord,
+          team = local,
+          id_partido = as.character(id_partido),
+          fecha = as.character(fecha),
+          jornada = as.character(jornada),
+          local_team = as.character(local),
+          away_team = as.character(visitante),
+          opponent = as.character(visitante),
+          is_home = TRUE,
+          gl_calc = gl_calc,
+          gv_calc = gv_calc,
+          gf = gl_calc,
+          ga = gv_calc,
+          es_resultado_oficial = es_resultado_oficial %in% TRUE,
+          result = case_when(gl_calc > gv_calc ~ "W", gl_calc < gv_calc ~ "L", TRUE ~ "D")
+        )
+
+      visitantes_f <- partidos_calc %>%
+        transmute(
+          .match_ord = .match_ord,
+          team = visitante,
+          id_partido = as.character(id_partido),
+          fecha = as.character(fecha),
+          jornada = as.character(jornada),
+          local_team = as.character(local),
+          away_team = as.character(visitante),
+          opponent = as.character(local),
+          is_home = FALSE,
+          gl_calc = gl_calc,
+          gv_calc = gv_calc,
+          gf = gv_calc,
+          ga = gl_calc,
+          es_resultado_oficial = es_resultado_oficial %in% TRUE,
+          result = case_when(gv_calc > gl_calc ~ "W", gv_calc < gl_calc ~ "L", TRUE ~ "D")
+        )
+
+      bind_rows(locales_f, visitantes_f) %>%
+        arrange(.match_ord) %>%
+        group_by(team) %>%
+        slice_tail(n = 5) %>%
+        mutate(pos_in_form = row_number()) %>%
+        ungroup() %>%
+        select(-.match_ord)
+    }
+  })
+
+# Forma reciente por equipo y categoría (últimos 5 partidos oficiales jugados en esa categoría)
+forma_reciente_por_equipo_cat_df <- {
+  p_validos_cat <- partidos_df %>%
+    filter(
+      !is.na(id_partido),
+      !(es_programado %in% TRUE),
+      !((es_cancelado %in% TRUE) & !(es_resultado_oficial %in% TRUE)),
+      !is.na(goles_local) & !is.na(goles_visitante)
+    ) %>%
+    mutate(
+      category_key = obtener_clave_categoria_partido(categoria, competicion_nombre),
+      gl_calc = as.numeric(goles_local),
+      gv_calc = as.numeric(goles_visitante)
+    ) %>%
+    calcular_orden_cronologico_forma() %>%
+    mutate(.match_ord = row_number())
+
+  if (nrow(p_validos_cat) == 0) {
+    tibble()
+  } else {
+    loc_cat <- p_validos_cat %>%
+      transmute(
+        .match_ord = .match_ord,
+        team = as.character(local),
+        category_key = category_key,
+        id_partido = as.character(id_partido),
+        fecha = as.character(fecha),
+        jornada = as.character(jornada),
+        competicion_temporada = as.character(competicion_temporada),
+        opponent = as.character(visitante),
+        is_home = TRUE,
+        gf = gl_calc,
+        ga = gv_calc,
+        es_resultado_oficial = es_resultado_oficial %in% TRUE,
+        result = case_when(gl_calc > gv_calc ~ "W", gl_calc < gv_calc ~ "L", TRUE ~ "D")
+      )
+    vis_cat <- p_validos_cat %>%
+      transmute(
+        .match_ord = .match_ord,
+        team = as.character(visitante),
+        category_key = category_key,
+        id_partido = as.character(id_partido),
+        fecha = as.character(fecha),
+        jornada = as.character(jornada),
+        competicion_temporada = as.character(competicion_temporada),
+        opponent = as.character(local),
+        is_home = FALSE,
+        gf = gv_calc,
+        ga = gl_calc,
+        es_resultado_oficial = es_resultado_oficial %in% TRUE,
+        result = case_when(gv_calc > gl_calc ~ "W", gv_calc < gl_calc ~ "L", TRUE ~ "D")
+      )
+    bind_rows(loc_cat, vis_cat) %>%
+      arrange(.match_ord) %>%
+      group_by(team, category_key) %>%
+      slice_tail(n = 5) %>%
+      mutate(pos_in_form = row_number()) %>%
+      ungroup() %>%
+      select(-.match_ord)
+  }
+}
+
 # Build a competition context for appearances based on match IDs so disambiguated
 # competition names (e.g., group-suffixed leagues) stay aligned across datasets.
 apariciones_comp_context_df <- apariciones_df %>%
@@ -737,7 +905,8 @@ objetos_a_guardar <- c(
   "arbitros_df", "estadios_df", "staff_df",
   
   # Dataframes de estad\u00edsticas agregadas
-  "jugadoras_stats_df", "stats_clasificacion_por_comp_df", 
+  "jugadoras_stats_df", "stats_clasificacion_por_comp_df",
+  "stats_forma_por_comp_df", "forma_reciente_por_equipo_cat_df",
   "stats_goleadoras_por_comp_df", "stats_sanciones_por_comp_df",
   "stats_porteras_por_comp_df", "stats_trios_defensivos_df",
   "career_summary_jugadoras_df", "stats_equipos_por_temporada_df",

@@ -874,9 +874,9 @@ if (hubo_cambios) {
                 } else if (is_placeholder_match) {
                   tags$span(" - ")
                 } else {
-                  res_base <- paste(partido$goles_local, "-", partido$goles_visitante)
-                  if (!is_na(partido$penales_local)) res_base <- sprintf("%s (%s - %s)", res_base, partido$penales_local, partido$penales_visitante)
-                  if (isTRUE(partido$es_resultado_oficial)) res_base <- paste(res_base, "*")
+                  res_base <- paste0(partido$goles_local, "-", partido$goles_visitante)
+                  if (!is_na(partido$penales_local)) res_base <- sprintf("%s (%s-%s)", res_base, partido$penales_local, partido$penales_visitante)
+                  if (isTRUE(partido$es_resultado_oficial)) res_base <- paste0(res_base, "*")
                   tags$span(res_base)
                 }
 
@@ -965,9 +965,9 @@ if (hubo_cambios) {
                   } else if (is_placeholder_match) {
                     " - "
                   } else {
-                    res_base <- paste(partido$goles_local, "-", partido$goles_visitante)
-                    if (!is.na(partido$penales_local)) res_base <- sprintf("%s (%s - %s)", res_base, partido$penales_local, partido$penales_visitante)
-                    if (isTRUE(partido$es_resultado_oficial)) res_base <- paste(res_base, "*")
+                    res_base <- paste0(partido$goles_local, "-", partido$goles_visitante)
+                    if (!is.na(partido$penales_local)) res_base <- sprintf("%s (%s-%s)", res_base, partido$penales_local, partido$penales_visitante)
+                    if (isTRUE(partido$es_resultado_oficial)) res_base <- paste0(res_base, "*")
                     res_base
                   }
 
@@ -1051,16 +1051,26 @@ if (hubo_cambios) {
           }
           if (!is_cup && !is_friendly_comp && !is_placeholder_only_comp) {
             clasificacion_df_comp_raw <- stats_clasificacion_por_comp_df %>% filter(competicion_id == comp_id)
+            forma_df_comp_raw <- if (exists("stats_forma_por_comp_df") && nrow(stats_forma_por_comp_df) > 0) {
+              stats_forma_por_comp_df %>% filter(competicion_id == comp_id)
+            } else {
+              tibble()
+            }
             clave_estilo_comp <- paste(comp_info$competicion_nombre, comp_info$competicion_temporada)
             contenido_tabla <- if (nrow(clasificacion_df_comp_raw) == 0) {
               tags$p(t_html("standings_no_data_message"))
             } else {
-              claves_traduccion_standings <- c("standings_pos", "standings_team", "standings_p", "standings_w", "standings_d", "standings_l", "standings_gf", "standings_ga", "standings_gd", "standings_pts")
+              claves_traduccion_standings <- c("standings_pos", "standings_team", "standings_p", "standings_w", "standings_d", "standings_l", "standings_gf", "standings_ga", "standings_gd", "standings_pts", "standings_form")
               estilos_comp <- estilos_clasificacion_data[[clave_estilo_comp]]
               tagList(tags$div(class = "table-scroll-wrapper", tags$table(tags$thead(tags$tr(map(map(claves_traduccion_standings, t_html), tags$th))), tags$tbody(map(1:nrow(clasificacion_df_comp_raw), function(j) {
                 fila_raw <- clasificacion_df_comp_raw[j, ]
                 nombre_equipo_original <- fila_raw$team
                 ruta_relativa_logo_html <- get_club_logo_path(nombre_equipo_original)
+                forma_equipo_df <- if (nrow(forma_df_comp_raw) > 0) {
+                  forma_df_comp_raw %>% filter(team == nombre_equipo_original) %>% arrange(pos_in_form)
+                } else {
+                  tibble()
+                }
                 regla_actual <- NULL
                 clase_zona <- NULL
                 estilo_zona_fallback <- NULL
@@ -1077,7 +1087,8 @@ if (hubo_cambios) {
                 tags$tr(
                   tags$td(class = clase_zona, style = estilo_zona_fallback, fila_raw$Pos),
                   tags$td(class = "team-cell", tags$img(class = "team-logo", src = ruta_relativa_logo_html, alt = "Logo", loading = "lazy"), tags$a(href = file.path("..", nombres_carpetas_relativos$timovi, paste0(generar_id_seguro(nombre_equipo_original), ".html")), entity_name_spans(nombre_equipo_original)), if (!is.na(fila_raw$puntos_deducidos) && fila_raw$puntos_deducidos > 0) tags$span(class = "points-deducted", paste0(" (\u2013", fila_raw$puntos_deducidos, ")")) else NULL),
-                  tags$td(fila_raw$P), tags$td(fila_raw$W), tags$td(fila_raw$D), tags$td(fila_raw$L), tags$td(fila_raw$GF), tags$td(fila_raw$GA), tags$td(fila_raw$GD), tags$td(fila_raw$Pts)
+                  tags$td(fila_raw$P), tags$td(fila_raw$W), tags$td(fila_raw$D), tags$td(fila_raw$L), tags$td(fila_raw$GF), tags$td(fila_raw$GA), tags$td(fila_raw$GD), tags$td(fila_raw$Pts),
+                  tags$td(class = "form-cell", renderizar_chips_forma_clasificacion(forma_equipo_df, path_to_root = ".."))
                 )
               })))), if (!is.null(estilos_comp) && length(estilos_comp$leyenda) > 0) {
                 tags$div(class = "legend", map(estilos_comp$leyenda, function(item_leyenda) {
@@ -1207,9 +1218,9 @@ if (hubo_cambios) {
               } else if (is_placeholder_match) {
                 if (!is.na(hora_limpia_hub)) hora_limpia_hub else " - "
               } else {
-                res_base <- paste(partido$goles_local, "-", partido$goles_visitante)
-                if (!is.na(partido$penales_local)) res_base <- sprintf("%s (%s - %s)", res_base, partido$penales_local, partido$penales_visitante)
-                if (is_official) res_base <- paste(res_base, "*")
+                res_base <- paste0(partido$goles_local, "-", partido$goles_visitante)
+                if (!is.na(partido$penales_local)) res_base <- sprintf("%s (%s-%s)", res_base, partido$penales_local, partido$penales_visitante)
+                if (is_official) res_base <- paste0(res_base, "*")
                 res_base
               }
 
@@ -1320,6 +1331,8 @@ if (hubo_cambios) {
                 id_partido = partido$id_partido,
                 local_lang = as.character(entity_name_spans(partido$local)),
                 visitante_lang = as.character(entity_name_spans(partido$visitante)),
+                local_slug = generar_id_seguro(partido$local),
+                visitante_slug = generar_id_seguro(partido$visitante),
                 local_logo_path = get_logo_path_relativo(partido$local),
                 visitante_logo_path = get_logo_path_relativo(partido$visitante),
                 resultado = resultado_texto,
@@ -1446,17 +1459,27 @@ if (hubo_cambios) {
           # --- 4. Preparar datos de CLASIFICACI\u00d3N (HTML completo) ---
           bloque_html_clasificacion <- if (!is_cup && !is_friendly_comp && !is_placeholder_only_comp) {
             clasificacion_df_comp_raw <- stats_clasificacion_por_comp_df %>% filter(competicion_id == comp_id)
+            forma_df_comp_hub <- if (exists("stats_forma_por_comp_df") && nrow(stats_forma_por_comp_df) > 0) {
+              stats_forma_por_comp_df %>% filter(competicion_id == comp_id)
+            } else {
+              tibble()
+            }
             clave_estilo_comp <- paste(comp_info$competicion_nombre, comp_info$competicion_temporada)
 
             contenido_tabla <- if (nrow(clasificacion_df_comp_raw) == 0) {
               tags$p(t_html("standings_no_data_message"))
             } else {
-              claves_traduccion_standings <- c("standings_pos", "standings_team", "standings_p", "standings_w", "standings_d", "standings_l", "standings_gf", "standings_ga", "standings_gd", "standings_pts")
+              claves_traduccion_standings <- c("standings_pos", "standings_team", "standings_p", "standings_w", "standings_d", "standings_l", "standings_gf", "standings_ga", "standings_gd", "standings_pts", "standings_form")
               estilos_comp <- estilos_clasificacion_data[[clave_estilo_comp]]
               tagList(tags$div(class = "table-scroll-wrapper", tags$table(tags$thead(tags$tr(map(map(claves_traduccion_standings, t_html), tags$th))), tags$tbody(map(1:nrow(clasificacion_df_comp_raw), function(j) {
                 fila_raw <- clasificacion_df_comp_raw[j, ]
                 nombre_equipo_original <- fila_raw$team
                 ruta_relativa_logo_html <- get_club_logo_path(nombre_equipo_original)
+                forma_equipo_hub <- if (nrow(forma_df_comp_hub) > 0) {
+                  forma_df_comp_hub %>% filter(team == nombre_equipo_original) %>% arrange(pos_in_form)
+                } else {
+                  tibble()
+                }
                 regla_actual <- NULL
                 clase_zona <- NULL
                 estilo_zona_fallback <- NULL
@@ -1473,7 +1496,8 @@ if (hubo_cambios) {
                 tags$tr(
                   tags$td(class = clase_zona, style = estilo_zona_fallback, fila_raw$Pos),
                   tags$td(class = "team-cell", tags$img(class = "team-logo", src = ruta_relativa_logo_html, alt = "Logo", loading = "lazy"), tags$a(href = file.path("..", nombres_carpetas_relativos$timovi, paste0(generar_id_seguro(nombre_equipo_original), ".html")), entity_name_spans(nombre_equipo_original)), if (!is.na(fila_raw$puntos_deducidos) && fila_raw$puntos_deducidos > 0) tags$span(class = "points-deducted", paste0(" (\u2013", fila_raw$puntos_deducidos, ")")) else NULL),
-                  tags$td(fila_raw$P), tags$td(fila_raw$W), tags$td(fila_raw$D), tags$td(fila_raw$L), tags$td(fila_raw$GF), tags$td(fila_raw$GA), tags$td(fila_raw$GD), tags$td(fila_raw$Pts)
+                  tags$td(fila_raw$P), tags$td(fila_raw$W), tags$td(fila_raw$D), tags$td(fila_raw$L), tags$td(fila_raw$GF), tags$td(fila_raw$GA), tags$td(fila_raw$GD), tags$td(fila_raw$Pts),
+                  tags$td(class = "form-cell", renderizar_chips_forma_clasificacion(forma_equipo_hub, path_to_root = ".."))
                 )
               })))), if (!is.null(estilos_comp) && length(estilos_comp$leyenda) > 0) {
                 tags$div(class = "legend", map(estilos_comp$leyenda, function(item_leyenda) {
@@ -1499,6 +1523,10 @@ if (hubo_cambios) {
           }
 
           # --- 5. Incrustar todo en un paquete JSON ---
+          comp_category_key_hub <- obtener_clave_categoria_partido(
+            comp_info$categoria[1],
+            comp_info$competicion_nombre[1]
+          )
           datos_completos_hub_json <- toJSON(list(
             jornadas_data = datos_jornadas_json,
             jornada_por_defecto_raw = jornada_por_defecto_raw,
@@ -1509,6 +1537,7 @@ if (hubo_cambios) {
             comp_name_base = as.character(comp_name_spans(comp_info, season_override = "")),
             comp_temporada = as.character(comp_info$competicion_temporada %||% ""),
             comp_slug = generar_id_seguro(comp_info$competicion_nombre),
+            category_key = comp_category_key_hub,
             theme = tema_tarjeta_partido(comp_info$competicion_nombre),
             links = list(
               goleadoras = nombre_archivo_goleadoras,
@@ -1525,6 +1554,7 @@ if (hubo_cambios) {
               match_cancelled = as.character(t_html("match_cancelled")),
               no_matches_in_round = as.character(t_html("match_timeline_no_events")),
               share_round = as.character(t_html("share_round")),
+              h2h_label = as.character(t_html("team_tab_h2h")),
               results_title = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["match_header_results"]] %||% "Results"), IDIOMAS_SOPORTADOS),
               own_goal = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["own_goal_label"]] %||% "(OG)"), IDIOMAS_SOPORTADOS),
               season = as.character(t_html("player_season"))
@@ -2319,7 +2349,7 @@ normalize_team_name <- function(x) {
                   ),
                   tags$div(
                     class = "mp-score-container",
-                    tags$div(class = "mp-score", paste(partido_info$goles_local, "-", partido_info$goles_visitante)),
+                    tags$div(class = "mp-score", paste0(partido_info$goles_local, "-", partido_info$goles_visitante)),
                     tags$div(class = "mp-status", t_html("final_score")),
                     if (!is.na(partido_info$penales_local)) {
                       tags$div(class = "mp-penalties-note", tagList("(", t_html("penalties_short"), " ", paste0(partido_info$penales_local, "-", partido_info$penales_visitante, ")")))
@@ -2738,7 +2768,8 @@ normalize_team_name <- function(x) {
                               has_link <- !is.na(partido_id_val) && nzchar(as.character(partido_id_val)) && !is_cancelled
                               row_class <- if (is_cancelled) "match-list-row cancelled" else if (has_link) "match-list-row clickable-row" else "match-list-row"
                               match_href <- if (has_link) file.path("..", nombres_carpetas_relativos$partidos, paste0(partido_id_val, ".html")) else NULL
-                              score_text <- if (is_cancelled) t_html("match_cancelled") else tags$span(paste(partido_row$goles_local, ":", partido_row$goles_visitante))
+                              score_suf <- if (isTRUE(partido_row$es_resultado_oficial)) "*" else ""
+                              score_text <- if (is_cancelled) t_html("match_cancelled") else tags$span(paste0(partido_row$goles_local, "-", partido_row$goles_visitante, score_suf))
                               row_children <- tagList(
                                 tags$div(class = "cell-date", partido_row$fecha),
                                 tags$div(class = "cell-match", tags$span(class = "team-home", entity_name_spans(partido_row$local), generar_logo_html(partido_row$local)), tags$span(class = "match-score", score_text), tags$span(class = "team-away", generar_logo_html(partido_row$visitante), entity_name_spans(partido_row$visitante))),
@@ -2836,7 +2867,8 @@ normalize_team_name <- function(x) {
                                 } else {
                                   NULL
                                 }
-                                score_text <- if (is_cancelled) t_html("match_cancelled") else tags$span(paste(partido_row$goles_local, ":", partido_row$goles_visitante))
+                                score_suf <- if (isTRUE(partido_row$es_resultado_oficial)) "*" else ""
+                                score_text <- if (is_cancelled) t_html("match_cancelled") else tags$span(paste0(partido_row$goles_local, "-", partido_row$goles_visitante, score_suf))
                                 row_children <- tagList(
                                   tags$div(class = "cell-date", partido_row$fecha),
                                   tags$div(class = "cell-match", tags$span(class = "team-home", entity_name_spans(partido_row$local), generar_logo_html(partido_row$local)), tags$span(class = "match-score", score_text), tags$span(class = "team-away", generar_logo_html(partido_row$visitante), entity_name_spans(partido_row$visitante))),
@@ -2956,6 +2988,117 @@ normalize_team_name <- function(x) {
         return(NA_character_)
       }
 
+      # --- Precalcular tablas ligeras para forma, goles por minuto y cara a cara por categoría ---
+      partidos_cat_validos_equipos <- valid_partidos_df %>%
+        mutate(
+          category_key = obtener_clave_categoria_partido(categoria, competicion_nombre),
+          es_programado = if ("es_programado" %in% names(.)) coalesce(as.logical(es_programado), FALSE) else FALSE,
+          es_cancelado = if ("es_cancelado" %in% names(.)) coalesce(as.logical(es_cancelado), FALSE) else FALSE,
+          es_resultado_oficial = if ("es_resultado_oficial" %in% names(.)) coalesce(as.logical(es_resultado_oficial), FALSE) else FALSE
+        )
+
+      estadios_equipo_lookup <- estadios_df %>%
+        filter(!is.na(id_partido), !is.na(estadio), nzchar(trimws(as.character(estadio))), toupper(trimws(as.character(estadio))) != "NA") %>%
+        distinct(id_partido, .keep_all = TRUE) %>%
+        select(id_partido, estadio_mk = estadio)
+
+      # Atribución canónica de goles por partido (para tramos de minuto y máximas goleadoras en H2H)
+      norm_club_team_h2h <- function(x) {
+        x_chr <- as.character(x)
+        x_chr[is.na(x_chr)] <- ""
+        str_squish(tolower(str_replace_all(x_chr, "(?i)^\\s*(fk|\u0444\u043a|\u0436\u0444\u043a|zfk|shfk|\u0448\u0444\u043a)\\s+", "")))
+      }
+      entidades_club_h2h_map <- entidades_maestro_df %>%
+        select(original_name, starts_with("translated_name_")) %>%
+        pivot_longer(cols = starts_with("translated_name_"), names_to = "lang_col", values_to = "tname") %>%
+        filter(!is.na(tname), nzchar(trimws(tname))) %>%
+        mutate(tname_norm = tolower(str_squish(as.character(tname)))) %>%
+        distinct(tname_norm, original_name)
+
+      apariciones_equipo_canon_map <- apariciones_df %>%
+        filter(!is.na(id_partido), !is.na(id), !is.na(equipo)) %>%
+        distinct(id_partido, id, equipo_ap = equipo)
+
+      goles_equipos_compact_df <- if (exists("goles_df_unificado") && nrow(goles_df_unificado) > 0) {
+        goles_df_unificado %>%
+          filter(tipo %in% c("Normal", "Autogol"), !(es_cancelado %in% TRUE)) %>%
+          inner_join(
+            partidos_cat_validos_equipos %>%
+              filter(!(es_programado %in% TRUE), !(es_cancelado %in% TRUE & !(es_resultado_oficial %in% TRUE))) %>%
+              select(id_partido, local, visitante, category_key),
+            by = "id_partido"
+          ) %>%
+          left_join(apariciones_equipo_canon_map, by = c("id_partido", "id")) %>%
+          mutate(
+            eq_ac_lower = tolower(str_squish(as.character(if ("equipo_acreditado" %in% names(.)) equipo_acreditado else NA_character_))),
+            eq_jug_chr = as.character(if ("equipo_jugadora" %in% names(.)) equipo_jugadora else NA_character_)
+          ) %>%
+          left_join(entidades_club_h2h_map, by = c("eq_ac_lower" = "tname_norm"), relationship = "many-to-many") %>%
+          distinct(id_partido, id, minuto, tipo, eq_jug_chr, .keep_all = TRUE) %>%
+          mutate(
+            is_autogol = tipo == "Autogol",
+            local_norm = norm_club_team_h2h(local),
+            visit_norm = norm_club_team_h2h(visitante),
+            eq_jug_norm = norm_club_team_h2h(eq_jug_chr),
+            eq_ac_norm = norm_club_team_h2h(coalesce(original_name, if ("equipo_acreditado" %in% names(.)) equipo_acreditado else NA_character_)),
+            is_player_local = case_when(
+              !is.na(equipo_ap) & equipo_ap == local ~ TRUE,
+              !is.na(equipo_ap) & equipo_ap == visitante ~ FALSE,
+              nzchar(eq_jug_norm) & eq_jug_norm == local_norm ~ TRUE,
+              nzchar(eq_jug_norm) & eq_jug_norm == visit_norm ~ FALSE,
+              nzchar(eq_jug_norm) & nzchar(local_norm) & str_detect(eq_jug_norm, fixed(local_norm)) ~ TRUE,
+              nzchar(eq_jug_norm) & nzchar(visit_norm) & str_detect(eq_jug_norm, fixed(visit_norm)) ~ FALSE,
+              TRUE ~ NA
+            ),
+            ac_for_local = case_when(
+              !is.na(original_name) & original_name == local ~ TRUE,
+              !is.na(original_name) & original_name == visitante ~ FALSE,
+              nzchar(eq_ac_norm) & eq_ac_norm == local_norm ~ TRUE,
+              nzchar(eq_ac_norm) & eq_ac_norm == visit_norm ~ FALSE,
+              nzchar(eq_ac_norm) & nzchar(local_norm) & str_detect(eq_ac_norm, fixed(local_norm)) ~ TRUE,
+              nzchar(eq_ac_norm) & nzchar(visit_norm) & str_detect(eq_ac_norm, fixed(visit_norm)) ~ FALSE,
+              TRUE ~ NA
+            ),
+            goal_for_local = if_else(!is.na(is_player_local), if_else(is_autogol, !is_player_local, is_player_local), ac_for_local),
+            scoring_team = case_when(goal_for_local %in% TRUE ~ local, goal_for_local %in% FALSE ~ visitante, TRUE ~ NA_character_),
+            minuto_int = suppressWarnings(as.integer(minuto))
+          ) %>%
+          filter(!is.na(scoring_team)) %>%
+          select(id_partido, local, visitante, category_key, scoring_team, id, minuto_int, is_autogol)
+      } else {
+        tibble(id_partido = character(), local = character(), visitante = character(), category_key = character(), scoring_team = character(), id = character(), minuto_int = integer(), is_autogol = logical())
+      }
+
+      # Jugadoras con partidos/goles por (club, categoría) para detectar "Jugaron en ambos clubes"
+      apariciones_cat_stats_df <- apariciones_df %>%
+        filter(!is.na(id), !is.na(equipo), !(es_cancelado %in% TRUE)) %>%
+        inner_join(
+          partidos_cat_validos_equipos %>%
+            filter(!(es_programado %in% TRUE), !(es_cancelado %in% TRUE & !(es_resultado_oficial %in% TRUE))) %>%
+            select(id_partido, category_key),
+          by = "id_partido"
+        ) %>%
+        group_by(id, equipo, category_key) %>%
+        summarise(
+          apps = sum(minutos_jugados > 0, na.rm = TRUE),
+          .groups = "drop"
+        ) %>%
+        left_join(
+          goles_equipos_compact_df %>%
+            filter(!is_autogol, !is.na(id)) %>%
+            group_by(id, equipo = scoring_team, category_key) %>%
+            summarise(goals = n(), .groups = "drop"),
+          by = c("id", "equipo", "category_key")
+        ) %>%
+        mutate(goals = replace_na(goals, 0L)) %>%
+        filter(apps > 0L | goals > 0L)
+
+      forma_cat_lookup_df <- if (exists("forma_reciente_por_equipo_cat_df") && nrow(forma_reciente_por_equipo_cat_df) > 0) {
+        forma_reciente_por_equipo_cat_df
+      } else {
+        tibble(team = character(), category_key = character(), id_partido = character(), fecha = character(), jornada = character(), opponent = character(), is_home = logical(), gf = numeric(), ga = numeric(), es_resultado_oficial = logical(), result = character(), pos_in_form = integer())
+      }
+
       # --- Inicia el bucle para cada equipo ---
       todos_equipos <- unique(c(partidos_df$local, partidos_df$visitante))
       equipos_a_generar <- todos_equipos[
@@ -3006,22 +3149,7 @@ normalize_team_name <- function(x) {
             stats_jugadoras_con_categoria <- stats_jugadoras_por_equipo_temporada_df %>%
               filter(equipo == team_mk) %>%
               left_join(comp_category_map, by = c("competicion_nombre", "competicion_temporada")) %>%
-              mutate(category_key = case_when(
-                !is.na(categoria) & str_detect(categoria, regex("\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u045a\u0430|\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u043d\u0458\u0430|pomali\\s*petlinj", ignore_case = TRUE)) ~ "category_pomali_petlinja",
-                !is.na(categoria) & str_detect(categoria, regex("\u043f\u0435\u0442\u043b\u0438\u045a\u0430|petlinja|petlinj\u00eb|kids|child|children|(^|\\s)\u0434\u0435\u0442\u0441\u043a\u0430(\\s|$)|(^|\\s)detska(\\s|$)", ignore_case = TRUE)) ~ "category_petlinja",
-                !is.na(categoria) & str_detect(categoria, regex("\u043c\u043b\u0430\u0434\u0438.*\u043f\u0438\u043e\u043d\u0435\u0440|mladi.*pioner", ignore_case = TRUE)) ~ "category_mladi_pioneri",
-                !is.na(categoria) & str_detect(categoria, regex("\u043f\u0438\u043e\u043d\u0435\u0440|pioner|pioneer", ignore_case = TRUE)) ~ "category_pioneri",
-                !is.na(categoria) & str_detect(categoria, regex("\u043c\u043b\u0430\u0434\u0438\u043d|mladin|youth", ignore_case = TRUE)) ~ "category_youth",
-                !is.na(categoria) & str_detect(categoria, regex("\u043a\u0430\u0434\u0435\u0442|kadet|cadet", ignore_case = TRUE)) ~ "category_cadet",
-                !is.na(categoria) & categoria != "" ~ "category_senior",
-                str_detect(competicion_nombre, regex("\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u045a\u0430|\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u043d\u0458\u0430|pomali\\s*petlinj", ignore_case = TRUE)) ~ "category_pomali_petlinja",
-                str_detect(competicion_nombre, regex("\u043f\u0435\u0442\u043b\u0438\u045a\u0430|petlinja|petlinj\u00eb|kids|child|children|(^|\\s)\u0434\u0435\u0442\u0441\u043a\u0430(\\s|$)|(^|\\s)detska(\\s|$)", ignore_case = TRUE)) ~ "category_petlinja",
-                str_detect(competicion_nombre, "(?i)\u041f\u043e\u043c\u043b\u0430\u0434.*\u041f\u0438\u043e\u043d\u0435\u0440|\u041c\u043b\u0430\u0434\u0438 \u041f\u0438\u043e\u043d\u0435\u0440\u0438|Mladi Pioneri|Mladi Pioner") ~ "category_mladi_pioneri",
-                str_detect(competicion_nombre, "(?i)\u041f\u0438\u043e\u043d\u0435\u0440|Pioner|Pioneer") ~ "category_pioneri",
-                str_detect(competicion_nombre, "(?i)\u041c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0430|Mladinska|Mladin") ~ "category_youth",
-                str_detect(competicion_nombre, "(?i)\u041a\u0430\u0434\u0435\u0442\u0441\u043a\u0430|Kadetksa|Kadet") ~ "category_cadet",
-                TRUE ~ "category_senior"
-              )) %>%
+              mutate(category_key = obtener_clave_categoria_partido(categoria, competicion_nombre)) %>%
               left_join(dorsal_principal_df, by = c("id", "competicion_temporada", "competicion_nombre")) %>%
               # Unimos con jugadoras_stats_df para obtener el nombre traducido correcto y la posici\u00f3n
               left_join(jugadoras_stats_df %>% select(id, starts_with("PlayerName_"), posicion_final_unificada), by = "id") %>%
@@ -3030,32 +3158,24 @@ normalize_team_name <- function(x) {
               mutate(CompeticionLang = as.character(comp_name_spans(pick(everything())))) %>%
               ungroup()
 
-            # -- L\u00d3GICA DE CALENDARIO LITERAL DEL SCRIPT DE PRUEBAS --
+            # -- L\u00d3GICA DE CALENDARIO Y H2H DEL EQUIPO --
             partidos_del_equipo_con_categoria <- valid_partidos_df %>%
               filter(local == team_mk | visitante == team_mk, !is.na(id_partido)) %>%
               mutate(
-                category_key = case_when(
-                  !is.na(categoria) & str_detect(categoria, regex("\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u045a\u0430|\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u043d\u0458\u0430|pomali\\s*petlinj", ignore_case = TRUE)) ~ "category_pomali_petlinja",
-                  !is.na(categoria) & str_detect(categoria, regex("\u043f\u0435\u0442\u043b\u0438\u045a\u0430|petlinja|petlinj\u00eb|kids|child|children|(^|\\s)\u0434\u0435\u0442\u0441\u043a\u0430(\\s|$)|(^|\\s)detska(\\s|$)", ignore_case = TRUE)) ~ "category_petlinja",
-                  !is.na(categoria) & str_detect(categoria, regex("\u043c\u043b\u0430\u0434\u0438.*\u043f\u0438\u043e\u043d\u0435\u0440|mladi.*pioner", ignore_case = TRUE)) ~ "category_mladi_pioneri",
-                  !is.na(categoria) & str_detect(categoria, regex("\u043f\u0438\u043e\u043d\u0435\u0440\u0438|pioneri|pioneer", ignore_case = TRUE)) ~ "category_pioneri",
-                  !is.na(categoria) & str_detect(categoria, regex("\u043c\u043b\u0430\u0434\u0438\u043d|mladin|youth", ignore_case = TRUE)) ~ "category_youth",
-                  !is.na(categoria) & str_detect(categoria, regex("\u043a\u0430\u0434\u0435\u0442|kadet|cadet", ignore_case = TRUE)) ~ "category_cadet",
-                  !is.na(categoria) & categoria != "" ~ "category_senior",
-                  str_detect(competicion_nombre, regex("\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u045a\u0430|\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u043d\u0458\u0430|pomali\\s*petlinj", ignore_case = TRUE)) ~ "category_pomali_petlinja",
-                  str_detect(competicion_nombre, regex("\u043f\u0435\u0442\u043b\u0438\u045a\u0430|petlinja|petlinj\u00eb|kids|child|children|(^|\\s)\u0434\u0435\u0442\u0441\u043a\u0430(\\s|$)|(^|\\s)detska(\\s|$)", ignore_case = TRUE)) ~ "category_petlinja",
-                  str_detect(competicion_nombre, "(?i)\u041f\u043e\u043c\u043b\u0430\u0434.*\u041f\u0438\u043e\u043d\u0435\u0440|\u041c\u043b\u0430\u0434\u0438 \u041f\u0438\u043e\u043d\u0435\u0440\u0438|Mladi Pioneri|Mladi Pioner") ~ "category_mladi_pioneri",
-                  str_detect(competicion_nombre, "(?i)\u041f\u0438\u043e\u043d\u0435\u0440|Pioner|Pioneer") ~ "category_pioneri",
-                  str_detect(competicion_nombre, "(?i)\u041c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0430|Mladinska|Mladin") ~ "category_youth",
-                  str_detect(competicion_nombre, "(?i)\u041a\u0430\u0434\u0435\u0442\u0441\u043a\u0430|Kadetksa|Kadet") ~ "category_cadet",
-                  TRUE ~ "category_senior"
-                ),
-                category_name = sapply(category_key, function(k) as.character(t_html(k)))
+                category_key = obtener_clave_categoria_partido(categoria, competicion_nombre),
+                category_name = sapply(category_key, function(k) as.character(t_html(k))),
+                es_copa = vapply(competicion_nombre, es_competicion_copa, logical(1)),
+                local_slug = vapply(local, generar_id_seguro, character(1)),
+                visitante_slug = vapply(visitante, generar_id_seguro, character(1))
               ) %>%
+              left_join(estadios_equipo_lookup, by = "id_partido") %>%
               left_join(entidades_all_lang_df, by = c("local" = "original_name")) %>%
               mutate(local_lang = map_chr(local, ~as.character(entity_name_spans(.x)))) %>%
               left_join(entidades_all_lang_df, by = c("visitante" = "original_name")) %>%
               mutate(visitante_lang = map_chr(visitante, ~as.character(entity_name_spans(.x)))) %>%
+              mutate(
+                estadio_lang = map_chr(estadio_mk, ~if (!is.na(.x) && nzchar(trimws(.x))) as.character(entity_name_spans(.x)) else NA_character_)
+              ) %>%
               left_join(competiciones_unicas_df %>% select(-any_of("categoria")), by = c("competicion_nombre", "competicion_temporada")) %>%
               rowwise() %>%
               mutate(CompeticionLang = as.character(comp_name_spans(pick(everything())))) %>%
@@ -3066,6 +3186,76 @@ normalize_team_name <- function(x) {
                 away_logo_url = get_club_logo_path(visitante)
               ) %>%
               ungroup()
+
+            # Goles compactos de los partidos de este club (tramos de minutos + goleadoras en H2H)
+            ids_partidos_equipo <- unique(partidos_del_equipo_con_categoria$id_partido)
+            goles_club_df <- goles_equipos_compact_df %>%
+              filter(id_partido %in% ids_partidos_equipo) %>%
+              transmute(
+                m = as.character(id_partido),
+                t = minuto_int,
+                f = as.integer(scoring_team == team_mk),
+                p = as.character(id),
+                og = as.integer(is_autogol)
+              )
+
+            # Jugadoras que han jugado tanto en este club como en un rival dentro de la misma categoría
+            shared_players_df <- apariciones_cat_stats_df %>%
+              filter(equipo == team_mk) %>%
+              select(id, category_key, apps_team = apps, goals_team = goals) %>%
+              inner_join(
+                apariciones_cat_stats_df %>%
+                  filter(equipo != team_mk) %>%
+                  select(id, category_key, rival_mk = equipo, apps_rival = apps, goals_rival = goals),
+                by = c("id", "category_key"),
+                relationship = "many-to-many"
+              ) %>%
+              mutate(rival_slug = vapply(rival_mk, generar_id_seguro, character(1))) %>%
+              arrange(desc(apps_team + apps_rival), desc(goals_team + goals_rival)) %>%
+              select(cat = category_key, rival_slug, id, apps_team, goals_team, apps_rival, goals_rival)
+
+            # Diccionario compacto de nombres multilingües solo para las jugadoras presentes en goles/doble camiseta
+            ids_jugadoras_h2h <- unique(na.omit(c(goles_club_df$p, shared_players_df$id)))
+            player_names_map <- if (length(ids_jugadoras_h2h) > 0) {
+              p_sub <- jugadoras_lang_df %>% filter(id %in% ids_jugadoras_h2h)
+              if (nrow(p_sub) > 0) {
+                setNames(
+                  lapply(seq_len(nrow(p_sub)), function(pi_idx) {
+                    pr <- p_sub[pi_idx, ]
+                    list(
+                      mk = pr$PlayerName_mk[1] %||% pr$id[1],
+                      sq = pr$PlayerName_sq[1] %||% pr$PlayerName_mk[1] %||% pr$id[1],
+                      es = pr$PlayerName_es[1] %||% pr$PlayerName_mk[1] %||% pr$id[1],
+                      en = pr$PlayerName_en[1] %||% pr$PlayerName_mk[1] %||% pr$id[1]
+                    )
+                  }),
+                  p_sub$id
+                )
+              } else {
+                setNames(list(), character(0))
+              }
+            } else {
+              setNames(list(), character(0))
+            }
+
+            # Forma reciente (últimos 5 partidos oficiales por categoría) de este club y sus rivales
+            rivales_del_club <- unique(c(
+              partidos_del_equipo_con_categoria$local[partidos_del_equipo_con_categoria$local != team_mk],
+              partidos_del_equipo_con_categoria$visitante[partidos_del_equipo_con_categoria$visitante != team_mk]
+            ))
+            equipos_forma_relevantes <- unique(c(team_mk, rivales_del_club))
+            rivals_recent_form_df <- if (nrow(forma_cat_lookup_df) > 0 && length(equipos_forma_relevantes) > 0) {
+              forma_cat_lookup_df %>%
+                filter(team %in% equipos_forma_relevantes) %>%
+                mutate(
+                  team_slug = vapply(team, generar_id_seguro, character(1)),
+                  opp_lang = map_chr(opponent, ~as.character(entity_name_spans(.x)))
+                ) %>%
+                arrange(category_key, team_slug, pos_in_form) %>%
+                select(cat = category_key, team_slug, id_partido, fecha, jornada, result, gf, ga, is_home, es_resultado_oficial, opp_lang)
+            } else {
+              tibble(cat = character(), team_slug = character(), id_partido = character(), fecha = character(), jornada = character(), result = character(), gf = numeric(), ga = numeric(), is_home = logical(), es_resultado_oficial = logical(), opp_lang = character())
+            }
 
             translations_list <- list()
             for (lang in IDIOMAS_SOPORTADOS) {
@@ -3094,7 +3284,62 @@ normalize_team_name <- function(x) {
                 category_petlinja = textos[[lang]][["category_petlinja"]],
                 match_cancelled = textos[[lang]][["match_cancelled"]],
                 future_undated_toggle = textos[[lang]][["team_future_undated_toggle"]],
-                round_prefix_short = textos[[lang]][["round_prefix_short"]]
+                round_prefix_short = textos[[lang]][["round_prefix_short"]],
+                standings_form = textos[[lang]][["standings_form"]],
+                standings_p = textos[[lang]][["standings_p"]],
+                standings_w = textos[[lang]][["standings_w"]],
+                standings_d = textos[[lang]][["standings_d"]],
+                standings_l = textos[[lang]][["standings_l"]],
+                form_w = textos[[lang]][["form_w"]],
+                form_d = textos[[lang]][["form_d"]],
+                form_l = textos[[lang]][["form_l"]],
+                form_last_5 = textos[[lang]][["form_last_5"]],
+                form_last_10 = textos[[lang]][["form_last_10"]],
+                form_home_short = textos[[lang]][["form_home_short"]],
+                form_away_short = textos[[lang]][["form_away_short"]],
+                form_current_streak = textos[[lang]][["form_current_streak"]],
+                form_best_win_streak = textos[[lang]][["form_best_win_streak"]],
+                form_best_unbeaten = textos[[lang]][["form_best_unbeaten"]],
+                form_scoring_streak = textos[[lang]][["form_scoring_streak"]],
+                form_clean_sheet_streak = textos[[lang]][["form_clean_sheet_streak"]],
+                form_wins_in_row = textos[[lang]][["form_wins_in_row"]],
+                form_unbeaten_in_row = textos[[lang]][["form_unbeaten_in_row"]],
+                form_draws_in_row = textos[[lang]][["form_draws_in_row"]],
+                form_losses_in_row = textos[[lang]][["form_losses_in_row"]],
+                form_home_away_split = textos[[lang]][["form_home_away_split"]],
+                form_goal_timing = textos[[lang]][["form_goal_timing"]],
+                form_goals_scored_label = textos[[lang]][["form_goals_scored_label"]],
+                form_goals_conceded_label = textos[[lang]][["form_goals_conceded_label"]],
+                form_all_competitions_cat = textos[[lang]][["form_all_competitions_cat"]],
+                team_tab_h2h = textos[[lang]][["team_tab_h2h"]],
+                h2h_opponent = textos[[lang]][["h2h_opponent"]],
+                h2h_all_opponents = textos[[lang]][["h2h_all_opponents"]],
+                h2h_back_to_all = textos[[lang]][["h2h_back_to_all"]],
+                h2h_venue = textos[[lang]][["h2h_venue"]],
+                h2h_venue_all = textos[[lang]][["h2h_venue_all"]],
+                h2h_venue_home = textos[[lang]][["h2h_venue_home"]],
+                h2h_venue_away = textos[[lang]][["h2h_venue_away"]],
+                h2h_comp_all = textos[[lang]][["h2h_comp_all"]],
+                h2h_comp_league = textos[[lang]][["h2h_comp_league"]],
+                h2h_comp_cup = textos[[lang]][["h2h_comp_cup"]],
+                h2h_wins = textos[[lang]][["h2h_wins"]],
+                h2h_draws = textos[[lang]][["h2h_draws"]],
+                h2h_losses = textos[[lang]][["h2h_losses"]],
+                h2h_goals_balance = textos[[lang]][["h2h_goals_balance"]],
+                h2h_goals_per_match = textos[[lang]][["h2h_goals_per_match"]],
+                h2h_clean_sheets = textos[[lang]][["h2h_clean_sheets"]],
+                h2h_biggest_win = textos[[lang]][["h2h_biggest_win"]],
+                h2h_biggest_loss = textos[[lang]][["h2h_biggest_loss"]],
+                h2h_current_h2h_streak = textos[[lang]][["h2h_current_h2h_streak"]],
+                h2h_top_scorers = textos[[lang]][["h2h_top_scorers"]],
+                h2h_shared_players = textos[[lang]][["h2h_shared_players"]],
+                h2h_show_all_players = textos[[lang]][["h2h_show_all_players"]],
+                h2h_upcoming_match = textos[[lang]][["h2h_upcoming_match"]],
+                h2h_match_history = textos[[lang]][["h2h_match_history"]],
+                h2h_no_matches = textos[[lang]][["h2h_no_matches"]],
+                h2h_win_pct = textos[[lang]][["h2h_win_pct"]],
+                h2h_recent_form_cat = textos[[lang]][["h2h_recent_form_cat"]],
+                match_stadium = textos[[lang]][["match_stadium"]]
               )
             }
 
@@ -3127,10 +3372,18 @@ normalize_team_name <- function(x) {
             }
 
             datos_para_js <- toJSON(list(
+              team_mk = team_mk,
+              team_slug = id_t,
+              team_lang = as.character(team_name_spans_val),
+              team_logo_url = ruta_logo_principal,
               roster_data = stats_jugadoras_con_categoria,
               matches_data = partidos_del_equipo_con_categoria,
+              goals_data = goles_club_df,
+              player_names = player_names_map,
+              shared_players = shared_players_df,
+              rivals_recent_form = rivals_recent_form_df,
               translations = translations_list
-            ), auto_unbox = TRUE)
+            ), auto_unbox = TRUE, na = "null")
             script_datos_json <- tags$script(id = "team-page-data", type = "application/json", HTML(datos_para_js))
 
             # --- 3.4. Construcci\u00f3n del HTML de la p\u00e1gina (Literal) ---
@@ -3160,11 +3413,11 @@ normalize_team_name <- function(x) {
                 }
               )
             )
-            # \u00a1CORRECCI\u00d3N! Usando las clases de pesta\u00f1a correctas para que coincida con el estilo de la jugadora.
             tab_navigation <- tags$div(
               class = "tab-nav-v4",
               tags$button(class = "tab-button-v4 active", `data-tab-target` = "roster-panel", t_html("team_tab_roster")),
-              tags$button(class = "tab-button-v4", `data-tab-target` = "schedule-panel", t_html("team_tab_schedule"))
+              tags$button(class = "tab-button-v4", `data-tab-target` = "schedule-panel", t_html("team_tab_schedule")),
+              tags$button(class = "tab-button-v4", `data-tab-target` = "h2h-panel", t_html("team_tab_h2h"))
             )
             available_seasons_roster <- if (nrow(stats_jugadoras_con_categoria) > 0) sort(unique(stats_jugadoras_con_categoria$competicion_temporada), decreasing = TRUE) else c()
             available_seasons_schedule <- if (nrow(partidos_del_equipo_con_categoria) > 0) sort(unique(partidos_del_equipo_con_categoria$competicion_temporada), decreasing = TRUE) else c()
@@ -3192,9 +3445,32 @@ normalize_team_name <- function(x) {
                 ),
                 tags$div(id = "schedule-competition-pills", class = "competition-pills-container")
               ),
+              tags$div(id = "team-form-container"),
               tags$div(id = "schedule-table-container")
             )
-            contenido_equipo <- tagList(team_header_final, tab_navigation, roster_panel, schedule_panel)
+            h2h_panel <- tags$div(
+              id = "h2h-panel", class = "tab-panel",
+              tags$div(
+                class = "filters-and-pills-container h2h-controls",
+                tags$div(
+                  class = "filter-bar-v2 h2h-toolbar",
+                  tags$div(class = "filter-group", tags$label(`for` = "h2h-category-filter", t_html("category_header")), tags$select(id = "h2h-category-filter")),
+                  tags$div(
+                    id = "h2h-comp-group",
+                    class = "filter-group h2h-seg-group",
+                    tags$span(class = "h2h-seg-label", t_html("player_competition")),
+                    tags$div(id = "h2h-comp-pills", class = "segmented-control", role = "group")
+                  ),
+                  tags$div(
+                    class = "filter-group h2h-seg-group",
+                    tags$span(class = "h2h-seg-label", t_html("h2h_venue")),
+                    tags$div(id = "h2h-venue-pills", class = "segmented-control", role = "group")
+                  )
+                )
+              ),
+              tags$div(id = "h2h-content-container")
+            )
+            contenido_equipo <- tagList(team_header_final, tab_navigation, roster_panel, schedule_panel, h2h_panel)
 
             # --- 4. Ensamblado final ---
             pagina_equipo_final <- crear_pagina_html(contenido_equipo, t("site_title"), path_to_assets = "..", script_password_lang, current_page_id = "teams")
@@ -3268,8 +3544,8 @@ normalize_team_name <- function(x) {
                       resultado_txt <- if (is_cancelled && !is_official) {
                         t_html("match_cancelled")
                       } else {
-                        res <- paste(partido$goles_local, "-", partido$goles_visitante)
-                        if (is_official) res <- paste(res, "*")
+                        res <- paste0(partido$goles_local, "-", partido$goles_visitante)
+                        if (is_official) res <- paste0(res, "*")
                         res
                       }
                       has_link <- !is_cancelled || is_official
@@ -3454,8 +3730,8 @@ normalize_team_name <- function(x) {
                       resultado_txt <- if (is_cancelled && !is_official) {
                         t_html("match_cancelled")
                       } else {
-                        res_txt <- paste(partido$goles_local, "-", partido$goles_visitante)
-                        if (is_official) res_txt <- paste(res_txt, "*")
+                        res_txt <- paste0(partido$goles_local, "-", partido$goles_visitante)
+                        if (is_official) res_txt <- paste0(res_txt, "*")
                         tags$span(res_txt)
                       }
                       has_link <- !is_cancelled || is_official
@@ -3613,8 +3889,8 @@ normalize_team_name <- function(x) {
                       resultado_txt <- if (is_cancelled && !is_official) {
                         t_html("match_cancelled")
                       } else {
-                        res <- paste(partido$goles_local, "-", partido$goles_visitante)
-                        if (is_official) res <- paste(res, "*")
+                        res <- paste0(partido$goles_local, "-", partido$goles_visitante)
+                        if (is_official) res <- paste0(res, "*")
                         res
                       }
                       has_link <- !is_cancelled || is_official

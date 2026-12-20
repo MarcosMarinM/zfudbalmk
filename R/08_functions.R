@@ -1291,6 +1291,91 @@ seleccionar_jornada_por_defecto_hub <- function(partidos_comp, jornadas_comp = N
   jornadas_ord[idx_prev]
 }
 
+#' @title Resolve canonical category key for matches and competitions.
+#' @description Clasifica cada partido o competición en una clave de categoría estable
+#' (`category_senior`, `category_youth`, `category_cadet`, etc.) usando primero `categoria`
+#' y como respaldo `competicion_nombre`.
+#' @param categoria Vector de nombres de categoría.
+#' @param competicion_nombre Vector de nombres de competición.
+#' @return Vector de caracteres con las claves de categoría.
+obtener_clave_categoria_partido <- function(categoria, competicion_nombre) {
+  cat_chr <- as.character(categoria)
+  comp_chr <- as.character(competicion_nombre)
+  case_when(
+    !is.na(cat_chr) & str_detect(cat_chr, regex("\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u045a\u0430|\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u043d\u0458\u0430|pomali\\s*petlinj", ignore_case = TRUE)) ~ "category_pomali_petlinja",
+    !is.na(cat_chr) & str_detect(cat_chr, regex("\u043f\u0435\u0442\u043b\u0438\u045a\u0430|petlinja|petlinj\u00eb|kids|child|children|(^|\\s)\u0434\u0435\u0442\u0441\u043a\u0430(\\s|$)|(^|\\s)detska(\\s|$)", ignore_case = TRUE)) ~ "category_petlinja",
+    !is.na(cat_chr) & str_detect(cat_chr, regex("\u043c\u043b\u0430\u0434\u0438.*\u043f\u0438\u043e\u043d\u0435\u0440|mladi.*pioner", ignore_case = TRUE)) ~ "category_mladi_pioneri",
+    !is.na(cat_chr) & str_detect(cat_chr, regex("\u043f\u0438\u043e\u043d\u0435\u0440|pioner|pioneer", ignore_case = TRUE)) ~ "category_pioneri",
+    !is.na(cat_chr) & str_detect(cat_chr, regex("\u043c\u043b\u0430\u0434\u0438\u043d|mladin|youth", ignore_case = TRUE)) ~ "category_youth",
+    !is.na(cat_chr) & str_detect(cat_chr, regex("\u043a\u0430\u0434\u0435\u0442|kadet|cadet", ignore_case = TRUE)) ~ "category_cadet",
+    !is.na(cat_chr) & trimws(cat_chr) != "" ~ "category_senior",
+    !is.na(comp_chr) & str_detect(comp_chr, regex("\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u045a\u0430|\u043f\u043e\u043c\u0430\u043b\u0438\\s*\u043f\u0435\u0442\u043b\u0438\u043d\u0458\u0430|pomali\\s*petlinj", ignore_case = TRUE)) ~ "category_pomali_petlinja",
+    !is.na(comp_chr) & str_detect(comp_chr, regex("\u043f\u0435\u0442\u043b\u0438\u045a\u0430|petlinja|petlinj\u00eb|kids|child|children|(^|\\s)\u0434\u0435\u0442\u0441\u043a\u0430(\\s|$)|(^|\\s)detska(\\s|$)", ignore_case = TRUE)) ~ "category_petlinja",
+    !is.na(comp_chr) & str_detect(comp_chr, "(?i)\u041f\u043e\u043c\u043b\u0430\u0434.*\u041f\u0438\u043e\u043d\u0435\u0440|\u041c\u043b\u0430\u0434\u0438 \u041f\u0438\u043e\u043d\u0435\u0440\u0438|Mladi Pioneri|Mladi Pioner") ~ "category_mladi_pioneri",
+    !is.na(comp_chr) & str_detect(comp_chr, "(?i)\u041f\u0438\u043e\u043d\u0435\u0440|Pioner|Pioneer") ~ "category_pioneri",
+    !is.na(comp_chr) & str_detect(comp_chr, "(?i)\u041c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0430|Mladinska|Mladin") ~ "category_youth",
+    !is.na(comp_chr) & str_detect(comp_chr, "(?i)\u041a\u0430\u0434\u0435\u0442\u0441\u043a\u0430|Kadetksa|Kadet") ~ "category_cadet",
+    TRUE ~ "category_senior"
+  )
+}
+
+#' @title Render last-5 form chips for a standings table row.
+#' @description Genera 5 pastillas clicables hacia el acta de cada partido (con huecos
+#' neutros si el equipo ha disputado menos de 5 partidos) ordenadas de más antiguo a más reciente.
+#' @param forma_df Dataframe con los últimos partidos del equipo en la competición (orden cronológico ascendente).
+#' @param path_to_root Ruta relativa a la raíz del sitio.
+#' @return Objeto htmltools `div.form-chips`.
+renderizar_chips_forma_clasificacion <- function(forma_df, path_to_root = "..") {
+  n_rows <- if (!is.null(forma_df) && is.data.frame(forma_df)) nrow(forma_df) else 0L
+  n_show <- min(n_rows, 5L)
+
+  chips <- list()
+  if (n_show > 0L) {
+    for (idx in seq_len(n_show)) {
+      row_m <- forma_df[idx, ]
+      res_code <- as.character(row_m$result[1])
+      res_lower <- tolower(res_code)
+      t_key <- switch(res_code, "W" = "form_w", "D" = "form_d", "L" = "form_l", "form_d")
+      chip_cls <- paste0("form-chip form-chip--", res_lower)
+
+      local_disp <- get_entity_name(row_m$local_team[1], idioma_actual)
+      visit_disp <- get_entity_name(row_m$away_team[1], idioma_actual)
+      score_suf <- if (isTRUE(row_m$es_resultado_oficial[1])) "*" else ""
+      score_str <- paste0(row_m$gl_calc[1], "-", row_m$gv_calc[1], score_suf)
+      fecha_str <- if (!is.na(row_m$fecha[1]) && nzchar(trimws(as.character(row_m$fecha[1])))) as.character(row_m$fecha[1]) else ""
+      j_str <- if (!is.na(row_m$jornada[1]) && nzchar(trimws(as.character(row_m$jornada[1])))) paste0(t("round_prefix_short"), " ", row_m$jornada[1]) else ""
+      meta_part <- paste(c(j_str, fecha_str)[nzchar(c(j_str, fecha_str))], collapse = " · ")
+      tip_text <- paste0(if (nzchar(meta_part)) paste0(meta_part, " · ") else "", local_disp, " ", score_str, " ", visit_disp)
+
+      id_p <- as.character(row_m$id_partido[1])
+      if (!is.na(id_p) && nzchar(trimws(id_p))) {
+        href_p <- file.path(path_to_root, nombres_carpetas_relativos$partidos, paste0(id_p, ".html"))
+        chips[[length(chips) + 1L]] <- tags$a(
+          class = chip_cls,
+          href = href_p,
+          title = tip_text,
+          `aria-label` = tip_text,
+          t_html(t_key)
+        )
+      } else {
+        chips[[length(chips) + 1L]] <- tags$span(
+          class = chip_cls,
+          title = tip_text,
+          t_html(t_key)
+        )
+      }
+    }
+  }
+
+  if (n_show < 5L) {
+    for (k in seq_len(5L - n_show)) {
+      chips[[length(chips) + 1L]] <- tags$span(class = "form-chip form-chip--empty", `aria-hidden` = "true", "\u00b7")
+    }
+  }
+
+  tags$div(class = "form-chips", chips)
+}
+
 #' @title Generate search index entries for a given entity type.
 #' @param df Dataframe with columns: original_name, current_lang_name, latin_name.
 #' @param nombres_filtro Character vector of names to include.
@@ -1768,7 +1853,7 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
     fila_local <- tags$div(
       class = "match-row",
       tags$div(class = "team-info", tags$img(src = logo_local_src, class = "logo", loading = "lazy"), tags$span(class = "name", entity_name_spans(partido$local))),
-      if (show_score) tags$span(class = "score", paste0(partido$goles_local, score_suffix)) else NULL
+      if (show_score) tags$span(class = "score", partido$goles_local) else NULL
     )
     fila_visitante <- tags$div(
       class = "match-row",
