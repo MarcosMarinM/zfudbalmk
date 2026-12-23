@@ -953,37 +953,72 @@ minuto_jugado_descanso <- function(minuto, duracion_partido) {
   ifelse(!is.na(minuto) & minuto == medio + 1, medio, minuto)
 }
 
-#' @title Get the relative file path to a club team's logo.
-#' @description Always returns a local path (no national team flag logic).
-#'   Falls back to "NOLOGO.webp" if not found.
+#' @title Get the CDN URL for a club team's logo.
+#' @description Supports full-size (300x300) and small thumbnail (64x64) variants,
+#'   falling back automatically to full-size or "NOLOGO.webp" if missing.
 #' @param nombre_equipo_mk Team name in Macedonian (original_name).
 #' @param path_to_root Relative path from the calling page to the docs/ root.
-#' @return A string with the relative path to the logo file.
-get_club_logo_path <- function(nombre_equipo_mk, path_to_root = "..") {
-  # Local existence check uses Latin transliteration (matching build copy process)
+#' @param size Either "lg" (300x300, default) or "sm" (64x64 thumbnail when available).
+#' @return A string with the CDN URL for the logo file.
+get_club_logo_path <- function(nombre_equipo_mk, path_to_root = "..", size = "lg") {
   nombre_archivo_latin <- paste0(generar_id_seguro(nombre_equipo_mk), ".webp")
-  if (!file.exists(file.path(RUTA_LOGOS_DESTINO, nombre_archivo_latin))) {
-    return(paste0(CDN_LOGOS_URL, "NOLOGO.webp"))
+  existe_logo <- if (exists("LOGOS_EXISTENTES_SLUGS", inherits = TRUE) && length(LOGOS_EXISTENTES_SLUGS) > 0) {
+    nombre_archivo_latin %in% LOGOS_EXISTENTES_SLUGS
+  } else {
+    file.exists(file.path(RUTA_LOGOS_DESTINO, nombre_archivo_latin))
   }
-  # CDN URL uses original Cyrillic name (matching GitHub Logos/ folder filenames)
-  paste0(CDN_LOGOS_URL, nombre_equipo_mk, ".webp")
+  archivo_mk <- if (existe_logo) paste0(nombre_equipo_mk, ".webp") else "NOLOGO.webp"
+
+  use_thumbs <- !exists("USE_LOGO_THUMBNAILS", inherits = TRUE) || isTRUE(USE_LOGO_THUMBNAILS)
+  if (identical(size, "sm") && use_thumbs) {
+    existe_64 <- if (exists("LOGOS_64_EXISTENTES", inherits = TRUE) && length(LOGOS_64_EXISTENTES) > 0) {
+      archivo_mk %in% LOGOS_64_EXISTENTES
+    } else {
+      file.exists(file.path("Logos", "64", archivo_mk))
+    }
+    if (existe_64) {
+      return(paste0(CDN_LOGOS_URL, "64/", archivo_mk))
+    }
+  }
+  paste0(CDN_LOGOS_URL, archivo_mk)
 }
 
 #' @title Get an HTML img tag for a team logo.
 #' @description For national teams, uses flag SVG from hatscripts.github.io.
-#'   For clubs, uses local logo file. Falls back to "NOLOGO.webp".
+#'   For clubs, uses CDN logo file (64x64 thumbnail by default for compact tables/lists)
+#'   with explicit dimensions and async decoding to avoid layout shifts.
 #' @param nombre_equipo_mk Team name in Macedonian (original_name).
 #' @param path_to_root Relative path from the calling page to the docs/ root.
 #' @param css_class CSS class(es) for the img tag. "national-team-flag" is
 #'   appended automatically for national teams.
+#' @param size Either "sm" (default for small badges) or "lg" (headers/large crests).
+#' @param width Optional explicit width attribute in px.
+#' @param height Optional explicit height attribute in px.
 #' @return An htmltools img tag.
-get_logo_tag <- function(nombre_equipo_mk, path_to_root = "..", css_class = "team-logo") {
+get_logo_tag <- function(nombre_equipo_mk, path_to_root = "..", css_class = "team-logo", size = NULL, width = NULL, height = NULL) {
+  cls_str <- paste(as.character(css_class), collapse = " ")
+  if (is.null(size)) {
+    size <- if (!nzchar(trimws(cls_str))) "lg" else "sm"
+  }
+  if (is.null(width) || is.null(height)) {
+    inferred_px <- if (grepl("mini-logo", cls_str, fixed = TRUE)) {
+      16L
+    } else if (grepl("team-logo-small|sp-table-logo|\\blogo\\b", cls_str)) {
+      20L
+    } else if (grepl("team-logo|comp-hub-team-logo", cls_str)) {
+      24L
+    } else {
+      NULL
+    }
+    if (is.null(width)) width <- inferred_px
+    if (is.null(height)) height <- inferred_px
+  }
   iso_code <- get_national_team_iso(nombre_equipo_mk)
   if (!is.na(iso_code)) {
     flag_url <- paste0("https://hatscripts.github.io/circle-flags/flags/", iso_code, ".svg")
-    tags$img(class = paste(css_class, "national-team-flag"), src = flag_url, alt = nombre_equipo_mk, loading = "lazy")
+    tags$img(class = paste(css_class, "national-team-flag"), src = flag_url, alt = nombre_equipo_mk, width = width, height = height, loading = "lazy", decoding = "async")
   } else {
-    tags$img(class = css_class, src = get_club_logo_path(nombre_equipo_mk, path_to_root), alt = nombre_equipo_mk, loading = "lazy")
+    tags$img(class = css_class, src = get_club_logo_path(nombre_equipo_mk, path_to_root, size = size), alt = nombre_equipo_mk, width = width, height = height, loading = "lazy", decoding = "async")
   }
 }
 
@@ -1833,8 +1868,8 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
     local_name <- entidades_df_lang$current_lang_name[match(partido$local, entidades_df_lang$original_name)]
     visitante_name <- entidades_df_lang$current_lang_name[match(partido$visitante, entidades_df_lang$original_name)]
 
-    logo_local_src <- get_club_logo_path(partido$local, path_to_root = path_to_root)
-    logo_visitante_src <- get_club_logo_path(partido$visitante, path_to_root = path_to_root)
+    logo_local_src <- get_club_logo_path(partido$local, path_to_root = path_to_root, size = "sm")
+    logo_visitante_src <- get_club_logo_path(partido$visitante, path_to_root = path_to_root, size = "sm")
 
     is_cancelled <- isTRUE(partido$es_cancelado)
     is_official <- isTRUE(partido$es_resultado_oficial)
@@ -1852,12 +1887,12 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
 
     fila_local <- tags$div(
       class = "match-row",
-      tags$div(class = "team-info", tags$img(src = logo_local_src, class = "logo", loading = "lazy"), tags$span(class = "name", entity_name_spans(partido$local))),
+      tags$div(class = "team-info", tags$img(src = logo_local_src, class = "logo", width = 20L, height = 20L, loading = "lazy", decoding = "async"), tags$span(class = "name", entity_name_spans(partido$local))),
       if (show_score) tags$span(class = "score", partido$goles_local) else NULL
     )
     fila_visitante <- tags$div(
       class = "match-row",
-      tags$div(class = "team-info", tags$img(src = logo_visitante_src, class = "logo", loading = "lazy"), tags$span(class = "name", entity_name_spans(partido$visitante))),
+      tags$div(class = "team-info", tags$img(src = logo_visitante_src, class = "logo", width = 20L, height = 20L, loading = "lazy", decoding = "async"), tags$span(class = "name", entity_name_spans(partido$visitante))),
       if (show_score) tags$span(class = "score", paste0(partido$goles_visitante, score_suffix)) else NULL
     )
 
@@ -1994,7 +2029,7 @@ crear_tabla_clasificacion_portada <- function(comp_info, stats_clasificacion_por
       tags$tbody(
         map(1:nrow(clasificacion_final_df), function(i) {
           fila <- clasificacion_final_df[i, ]
-          logo_src <- get_club_logo_path(fila$team, path_to_root = path_to_root)
+          logo_src <- get_club_logo_path(fila$team, path_to_root = path_to_root, size = "sm")
 
           clase_zona <- NULL
           estilo_borde <- NULL
@@ -2010,7 +2045,7 @@ crear_tabla_clasificacion_portada <- function(comp_info, stats_clasificacion_por
 
           tags$tr(
             tags$td(style = estilo_borde, class = paste(c("pos-cell", clase_zona), collapse = " "), fila$Pos),
-            tags$td(class = "logo-cell", tags$img(class = "mini-logo", src = logo_src, loading = "lazy")),
+            tags$td(class = "logo-cell", tags$img(class = "mini-logo", src = logo_src, width = 16L, height = 16L, loading = "lazy", decoding = "async")),
             tags$td(class = "abbr-cell", tagList(lapply(IDIOMAS_SOPORTADOS, function(l) {
               abbr <- if (!is.null(abreviaturas_lang_df) && nrow(abreviaturas_lang_df) > 0) {
                 abreviaturas_lang_df %>%
@@ -2132,84 +2167,85 @@ t <- function(key) {
   return(traduccion)
 }
 
-#' @title Generate multi-language HTML spans for a UI translation key.
-#' @description For each supported language, outputs a <span class="lang-XX">text</span>.
-#' CSS rules hide/show the correct language based on html[lang].
-#' @param key The translation key.
-#' @return An htmltools tagList with one span per language.
-t_html <- function(key) {
+#' @title Render compact multi-language spans, collapsing identical Latin variants.
+#' @description Emits a single `.lang-lat` span when sq, es and en share the exact same
+#'   text, cutting redundant DOM nodes and HTML size roughly in half for proper names.
+#' @param vals_by_lang Named list/character vector keyed by language codes.
+#' @param is_html If TRUE, wraps values in `htmltools::HTML()`.
+#' @return An htmltools tagList.
+render_multilang_spans <- function(vals_by_lang, is_html = FALSE) {
+  lat_langs <- setdiff(IDIOMAS_SOPORTADOS, "mk")
+  if ("mk" %in% names(vals_by_lang) && length(lat_langs) >= 2L && all(lat_langs %in% names(vals_by_lang))) {
+    lat_vals <- vapply(lat_langs, function(l) as.character(vals_by_lang[[l]] %||% ""), character(1))
+    if (length(unique(lat_vals)) == 1L) {
+      mk_txt <- as.character(vals_by_lang[["mk"]] %||% "")
+      lat_txt <- lat_vals[[1]]
+      return(tagList(
+        tags$span(class = "lang-mk", if (is_html) HTML(mk_txt) else mk_txt),
+        tags$span(class = "lang-lat", if (is_html) HTML(lat_txt) else lat_txt)
+      ))
+    }
+  }
   tagList(
     lapply(IDIOMAS_SOPORTADOS, function(lang) {
-      texto <- textos[[lang]][[key]]
-      if (is.null(texto)) texto <- key
-      tags$span(class = paste0("lang-", lang), HTML(texto))
+      txt <- as.character(vals_by_lang[[lang]] %||% "")
+      tags$span(class = paste0("lang-", lang), if (is_html) HTML(txt) else txt)
     })
   )
+}
+
+#' @title Generate multi-language HTML spans for a UI translation key.
+#' @description For each supported language, outputs a <span class="lang-XX">text</span>
+#'   (or a shared <span class="lang-lat"> when Latin translations match).
+#' @param key The translation key.
+#' @return An htmltools tagList.
+t_html <- function(key) {
+  vals <- setNames(lapply(IDIOMAS_SOPORTADOS, function(lang) {
+    texto <- textos[[lang]][[key]]
+    if (is.null(texto)) key else texto
+  }), IDIOMAS_SOPORTADOS)
+  render_multilang_spans(vals, is_html = TRUE)
 }
 
 #' @title Generate multi-language HTML spans for an entity name.
 #' @description Looks up the translated name from entidades_maestro_df for each language.
 #' @param original_name_mk The original Macedonian name of the entity.
-#' @return An htmltools tagList with one span per language.
+#' @return An htmltools tagList.
 entity_name_spans <- function(original_name_mk) {
-  # Safety: if original_name_mk is non-scalar (e.g. from a duplicated join), use the first element
   if (length(original_name_mk) > 1) original_name_mk <- original_name_mk[1]
-  tagList(
-    lapply(IDIOMAS_SOPORTADOS, function(lang) {
-      col <- paste0("translated_name_", lang)
-      # Try exact match first
-      nombre <- entidades_maestro_df[[col]][entidades_maestro_df$original_name == original_name_mk]
-      if (length(nombre) == 0 || is.na(nombre[1])) {
-        # Try normalized match (collapse spaces, replace NBSP, lowercase)
-        if (isTRUE(is.null(original_name_mk)) || length(original_name_mk) == 0 || isTRUE(is.na(original_name_mk))) {
-          nombre <- original_name_mk
-        } else {
-          norm_input <- tolower(str_squish(str_replace_all(as.character(original_name_mk), "\u00A0", " ")))
-          normalized_names <- tolower(str_squish(str_replace_all(as.character(entidades_maestro_df$original_name), "\u00A0", " ")))
-          idx <- match(norm_input, normalized_names)
-          if (!is.na(idx) && length(idx) > 0) {
-            candidate <- entidades_maestro_df[[col]][idx]
-            if (!is.null(candidate) && !is.na(candidate) && nzchar(as.character(candidate))) {
-              nombre <- candidate
-            } else {
-              nombre <- original_name_mk
-            }
-          } else {
-            nombre <- original_name_mk
-          }
-        }
-      }
-      tags$span(class = paste0("lang-", lang), nombre[1])
-    })
-  )
+  idx <- match(original_name_mk, entidades_maestro_df$original_name)
+  if (is.na(idx) && !is.null(original_name_mk) && length(original_name_mk) > 0 && !isTRUE(is.na(original_name_mk))) {
+    norm_input <- tolower(str_squish(str_replace_all(as.character(original_name_mk), "\u00A0", " ")))
+    normalized_names <- tolower(str_squish(str_replace_all(as.character(entidades_maestro_df$original_name), "\u00A0", " ")))
+    idx <- match(norm_input, normalized_names)
+  }
+  vals <- setNames(lapply(IDIOMAS_SOPORTADOS, function(lang) {
+    col <- paste0("translated_name_", lang)
+    candidate <- if (!is.na(idx) && col %in% names(entidades_maestro_df)) entidades_maestro_df[[col]][idx] else NA_character_
+    if (!is.null(candidate) && !is.na(candidate) && nzchar(as.character(candidate))) as.character(candidate) else as.character(original_name_mk)
+  }), IDIOMAS_SOPORTADOS)
+  render_multilang_spans(vals, is_html = FALSE)
 }
 
 #' @title Generate multi-language HTML spans for a player name.
 #' @description Looks up the player name from jugadoras_stats_df for each language.
 #' @param player_id The player ID.
-#' @return An htmltools tagList with one span per language.
+#' @return An htmltools tagList.
 player_name_spans <- function(player_id) {
-  # Ensure player_id is a scalar string/number
   target_id <- as.character(unlist(player_id)[1])
-
-  tagList(
-    lapply(IDIOMAS_SOPORTADOS, function(lang) {
-      col <- paste0("PlayerName_", lang)
-
-      # Use match() for safe and fast lookup
-      idx <- match(target_id, jugadoras_stats_df$id)
-      nombre <- if (!is.na(idx)) jugadoras_stats_df[[col]][idx] else NA
-
-      if (is.null(nombre) || is.na(nombre)) nombre <- target_id
-      tags$span(class = paste0("lang-", lang), nombre)
-    })
-  )
+  idx <- match(target_id, jugadoras_stats_df$id)
+  vals <- setNames(lapply(IDIOMAS_SOPORTADOS, function(lang) {
+    col <- paste0("PlayerName_", lang)
+    nombre <- if (!is.na(idx) && col %in% names(jugadoras_stats_df)) jugadoras_stats_df[[col]][idx] else NA
+    if (is.null(nombre) || is.na(nombre)) target_id else as.character(nombre)
+  }), IDIOMAS_SOPORTADOS)
+  render_multilang_spans(vals, is_html = FALSE)
 }
 
 #' @title Generate multi-language HTML spans for a player name (vectorized lookup from df row).
-#' @description Given a row from jugadoras_stats_df, generates multi-lang spans.
+#' @description Given a row from jugadoras_stats_df, generates compact multi-lang spans.
 #' @param jugadora_row A single-row dataframe with PlayerName_XX columns.
-#' @return An htmltools tagList with one span per language.
+#' @return An htmltools tagList.
 player_name_spans_from_row <- function(jugadora_row) {
   if (is.null(jugadora_row) || nrow(jugadora_row) == 0) {
     jugadora_row <- tibble(id = NA_character_)
@@ -2222,55 +2258,42 @@ player_name_spans_from_row <- function(jugadora_row) {
   }
   id_fallback <- if (!is.na(id_fallback)) str_squish(id_fallback) else NA_character_
 
-  tagList(
-    lapply(IDIOMAS_SOPORTADOS, function(lang) {
-      col <- paste0("PlayerName_", lang)
-      nombre <- if (col %in% names(jugadora_row) && nrow(jugadora_row) > 0) {
-        as.character(jugadora_row[[col]][1])
-      } else {
-        NA_character_
-      }
-
-      if (length(nombre) == 0) {
-        nombre <- NA_character_
-      }
-
-      nombre <- if (!is.na(nombre)) str_squish(nombre) else NA_character_
-      if (is.na(nombre) || !nzchar(nombre) || tolower(nombre) == "na") {
-        nombre <- if (!is.na(id_fallback) && nzchar(id_fallback)) id_fallback else "???"
-      }
-
-      tags$span(class = paste0("lang-", lang), nombre)
-    })
-  )
+  vals <- setNames(lapply(IDIOMAS_SOPORTADOS, function(lang) {
+    col <- paste0("PlayerName_", lang)
+    nombre <- if (col %in% names(jugadora_row) && nrow(jugadora_row) > 0) {
+      as.character(jugadora_row[[col]][1])
+    } else {
+      NA_character_
+    }
+    if (length(nombre) == 0) nombre <- NA_character_
+    nombre <- if (!is.na(nombre)) str_squish(nombre) else NA_character_
+    if (is.na(nombre) || !nzchar(nombre) || tolower(nombre) == "na") {
+      if (!is.na(id_fallback) && nzchar(id_fallback)) id_fallback else "???"
+    } else {
+      nombre
+    }
+  }), IDIOMAS_SOPORTADOS)
+  render_multilang_spans(vals, is_html = FALSE)
 }
 
 #' @title Generate multi-language HTML spans for a competition name.
 #' @description Uses competiciones_unicas_df columns nombre_completo_XX.
 #' @param comp_row A single-row dataframe from competiciones_unicas_df.
-#' @return An htmltools tagList with one span per language.
-#' @title Generate multi-language HTML spans for a competition name.
-#' @description Uses competiciones_unicas_df columns nombre_completo_XX.
-#' @param comp_row A single-row dataframe from competiciones_unicas_df.
 #' @param season_override Optional replacement for the season string (e.g., '24/25' instead of '25/26').
-#' @return An htmltools tagList with one span per language.
+#' @return An htmltools tagList.
 comp_name_spans <- function(comp_row, season_override = NULL) {
-  tagList(
-    lapply(IDIOMAS_SOPORTADOS, function(lang) {
-      col <- paste0("nombre_completo_", lang)
-      nombre <- if (col %in% names(comp_row)) comp_row[[col]][1] else NA
-      comp_name_base <- if ("competicion_nombre" %in% names(comp_row)) comp_row[["competicion_nombre"]][1] else "???"
-      if (is.null(nombre) || (length(nombre) == 1 && is.na(nombre))) nombre <- comp_name_base
-
-      # Handle season override (e.g. for Baraz in Archive)
-      curr_season <- if ("competicion_temporada" %in% names(comp_row)) comp_row[["competicion_temporada"]][1] else ""
-      if (!is.null(season_override) && !is.na(curr_season) && curr_season != "") {
-        nombre <- stringr::str_replace(nombre, curr_season, season_override)
-      }
-
-      tags$span(class = paste0("lang-", lang), nombre)
-    })
-  )
+  comp_name_base <- if ("competicion_nombre" %in% names(comp_row)) comp_row[["competicion_nombre"]][1] else "???"
+  curr_season <- if ("competicion_temporada" %in% names(comp_row)) comp_row[["competicion_temporada"]][1] else ""
+  vals <- setNames(lapply(IDIOMAS_SOPORTADOS, function(lang) {
+    col <- paste0("nombre_completo_", lang)
+    nombre <- if (col %in% names(comp_row)) comp_row[[col]][1] else NA
+    if (is.null(nombre) || (length(nombre) == 1 && is.na(nombre))) nombre <- comp_name_base
+    if (!is.null(season_override) && !is.na(curr_season) && curr_season != "") {
+      nombre <- stringr::str_replace(nombre, curr_season, season_override)
+    }
+    as.character(nombre)
+  }), IDIOMAS_SOPORTADOS)
+  render_multilang_spans(vals, is_html = FALSE)
 }
 
 
@@ -2323,6 +2346,11 @@ BUILD_TIMESTAMP_MK    <- format(BUILD_TIMESTAMP_POSIX, tz = "Europe/Skopje", for
 
 # 8.6.0. CDN base URL for logos (served via jsDelivr from GitHub).
 CDN_LOGOS_URL <- "https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@main/Logos/"
+if (!exists("USE_LOGO_THUMBNAILS", inherits = FALSE)) {
+  USE_LOGO_THUMBNAILS <- TRUE
+}
+LOGOS_EXISTENTES_SLUGS <- character(0)
+LOGOS_64_EXISTENTES <- character(0)
 
 # 8.6.1. Define base folder and file names.
 # 8.6.2. Names are defined in Macedonian to maintain internal consistency.
@@ -2369,13 +2397,13 @@ walk(
 )
 message("Flat directory structure created in: ", RUTA_SALIDA_RAIZ)
 
-# 8.6.8. Export translations.json for client-side i18n.
+# 8.6.8. Clean up legacy unused translations.json if present (i18n runs via CSS spans and embedded dicts).
 translations_json_path <- file.path(RUTA_ASSETS_COMPARTIDOS, "translations.json")
-translations_json_content <- toJSON(textos, auto_unbox = TRUE, pretty = TRUE)
-writeLines(translations_json_content, translations_json_path, useBytes = TRUE)
-message("translations.json exported to: ", translations_json_path)
+if (file.exists(translations_json_path)) {
+  unlink(translations_json_path, force = TRUE)
+}
 
-# 8.6.9. Copy shared assets (Logos).
+# 8.6.9. Copy shared assets (Logos) and index existing thumbnails in memory.
 copiar_logos_compartidos <- function() {
   ruta_logos_fuente <- "Logos"
 
@@ -2396,7 +2424,9 @@ copiar_logos_compartidos <- function() {
     unlink(archivos_logo_destino, force = TRUE)
   }
 
-  walk(archivos_logo_fuente, function(ruta_completa_fuente) {
+  slugs_copiados <- character(length(archivos_logo_fuente))
+  for (i in seq_along(archivos_logo_fuente)) {
+    ruta_completa_fuente <- archivos_logo_fuente[i]
     nombre_archivo_original <- basename(ruta_completa_fuente)
 
     nombre_archivo_destino <- if (tolower(nombre_archivo_original) == "nologo.webp") {
@@ -2408,7 +2438,15 @@ copiar_logos_compartidos <- function() {
 
     ruta_completa_destino <- file.path(RUTA_LOGOS_DESTINO, nombre_archivo_destino)
     file.copy(from = ruta_completa_fuente, to = ruta_completa_destino, overwrite = TRUE)
-  })
+    slugs_copiados[i] <- nombre_archivo_destino
+  }
+  LOGOS_EXISTENTES_SLUGS <<- unique(slugs_copiados)
+  ruta_logos_64 <- file.path(ruta_logos_fuente, "64")
+  LOGOS_64_EXISTENTES <<- if (dir.exists(ruta_logos_64)) {
+    basename(list.files(ruta_logos_64, pattern = "\\.webp$", full.names = TRUE))
+  } else {
+    character(0)
+  }
 
   message(paste(length(archivos_logo_fuente), " logos copied to the shared assets folder: ", RUTA_LOGOS_DESTINO))
   if (!file.exists(file.path(ruta_logos_fuente, "NOLOGO.webp"))) {

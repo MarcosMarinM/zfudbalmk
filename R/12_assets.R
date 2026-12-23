@@ -1350,11 +1350,11 @@ a.match-list-row:hover { text-decoration: none; }
    Each element can contain multiple .lang-XX spans.
    Only the span matching html[lang] is shown.
    ============================================================ */
-.lang-mk, .lang-sq, .lang-es, .lang-en { display: none; }
+.lang-mk, .lang-sq, .lang-es, .lang-en, .lang-lat { display: none; }
 html[lang="mk"] .lang-mk { display: inline; }
-html[lang="sq"] .lang-sq { display: inline; }
-html[lang="es"] .lang-es { display: inline; }
-html[lang="en"] .lang-en { display: inline; }
+html[lang="sq"] .lang-sq, html[lang="sq"] .lang-lat { display: inline; }
+html[lang="es"] .lang-es, html[lang="es"] .lang-lat { display: inline; }
+html[lang="en"] .lang-en, html[lang="en"] .lang-lat { display: inline; }
 
 /* Language selector buttons */
 .lang-btn {
@@ -1998,7 +1998,10 @@ a.h2h-duel-team-name:hover { color: var(--accent-strong); text-decoration: under
 )"
 
 
-writeLines(estilo_css, file.path(RUTA_ASSETS_COMPARTIDOS, "style.css"))
+estilo_css_out <- gsub("/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/", "", estilo_css, perl = TRUE)
+estilo_css_out <- gsub("(?m)^[ \t]+|[ \t]+$", "", estilo_css_out, perl = TRUE)
+estilo_css_out <- gsub("\n{2,}", "\n", estilo_css_out, perl = TRUE)
+writeLines(estilo_css_out, file.path(RUTA_ASSETS_COMPARTIDOS, "style.css"), useBytes = TRUE)
 
 
 ### 12.2. Save Functionality Script (script.js)
@@ -2007,6 +2010,9 @@ script_js <- r"(
 // VARIABLES GLOBALES, TEMA Y MULTILING\u00dcISMO
 // ==========================================================================
 let searchData = [];
+let searchTypeLabels = {};
+let searchDataLoaded = false;
+let searchDataPromise = null;
 let currentLang = 'mk';
 const SITE_LAST_UPDATED_ISO = "__SITE_LAST_UPDATED_ISO__";
 const SITE_LAST_UPDATED_SKOPJE = "__SITE_LAST_UPDATED_SKOPJE__";
@@ -2133,10 +2139,16 @@ function switchLanguage(langCode, save = true) {
   url.searchParams.set('lang', langCode);
   window.history.replaceState({}, '', url);
 
-  // 6. If search is open, repaint results
+  // 6. If search results or suggestions are open, repaint them in the new language
   const searchInput = document.getElementById('search-input');
   if (searchInput && searchInput.value.trim().length >= 2) {
-    showSearchResults();
+    const suggestionsEl = document.getElementById('search-suggestions');
+    if (suggestionsEl && suggestionsEl.style.display === 'block') {
+      handleSearchInput({ target: searchInput, key: '' });
+    }
+    if (document.getElementById('search-results-list')) {
+      showSearchResults();
+    }
   }
 
   // 7. Re-render dynamic content (Team Profiles and Competition Hubs)
@@ -2225,19 +2237,91 @@ function normalizeForSearch(text) {
   return s;
 }
 
-function initializeSearch() {
+const SEARCH_TYPE_FOLDERS = {
+  p: 'igracki',
+  t: 'timovi',
+  r: 'sudii',
+  c: 'natprevaruvanja',
+  s: 'stadioni',
+  f: 'staff'
+};
+
+function escapeSearchHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getSearchItemHref(item) {
+  if (item._v2) {
+    const folder = SEARCH_TYPE_FOLDERS[item._t];
+    return folder ? `${getBasePath()}${folder}/${item._id}.html` : '#';
+  }
+  return generateLink(item.target_id);
+}
+
+function getSearchItemLabelHtml(item) {
+  if (!item._v2) return item.Ime || '';
+  if (currentLang === 'mk') return escapeSearchHtml(item._mk);
+  if (Array.isArray(item._lat)) {
+    const idx = currentLang === 'sq' ? 0 : (currentLang === 'es' ? 1 : 2);
+    return escapeSearchHtml(item._lat[idx] || item._mk);
+  }
+  return escapeSearchHtml(item._lat || item._mk);
+}
+
+function getSearchItemTypeHtml(item) {
+  if (!item._v2) return item.Tip || '';
+  const map = searchTypeLabels[item._t] || {};
+  return escapeSearchHtml(map[currentLang] || map.mk || map.en || '');
+}
+
+function ensureSearchDataLoaded() {
+  if (searchDataLoaded) return Promise.resolve(searchData);
+  if (searchDataPromise) return searchDataPromise;
   const basePath = getBasePath();
   const cdnUrl = "__CDN_SEARCH_DATA_URL__";
   const jsonUrl = cdnUrl.startsWith("http") ? cdnUrl : `${basePath}assets/search_data.json`;
+  searchDataPromise = fetch(jsonUrl)
+    .then(r => r.json())
+    .then(data => {
+      if (data && data.v === 2 && Array.isArray(data.items)) {
+        searchTypeLabels = data.types || {};
+        searchData = data.items.map(row => ({
+          _v2: true,
+          _t: row[0],
+          _id: row[1],
+          _mk: row[2] || '',
+          _lat: row[3] !== undefined ? row[3] : (row[2] || ''),
+          _n: row[4] || ''
+        }));
+      } else if (Array.isArray(data)) {
+        searchData = data.map(item => Object.assign({}, item, {
+          _v2: false,
+          _n: normalizeForSearch(item.search_terms)
+        }));
+      } else {
+        searchData = [];
+      }
+      searchDataLoaded = true;
+      return searchData;
+    })
+    .catch(err => {
+      console.error('Error loading search data:', err);
+      searchDataPromise = null;
+      return [];
+    });
+  return searchDataPromise;
+}
+
+function initializeSearch() {
   const searchInput = document.getElementById('search-input');
 
-  fetch(jsonUrl).then(r => r.json()).then(data => {
-      searchData = data;
-      searchData.forEach(item => { item._n = normalizeForSearch(item.search_terms); });
-      if(searchInput) searchInput.disabled = false;
-  }).catch(err => console.error('Error loading search data:', err));
-
   if (searchInput) {
+    searchInput.addEventListener('focus', ensureSearchDataLoaded, { once: true });
+    searchInput.addEventListener('mouseenter', ensureSearchDataLoaded, { once: true });
     searchInput.addEventListener('keyup', function(event) { handleSearchInput(event); });
   }
 
@@ -2260,41 +2344,70 @@ function initializeSearch() {
   });
 }
 
+function matchesSearchQuery(item, normalizedInput) {
+  if (!normalizedInput || !item || !item._n) return false;
+  const tokens = normalizedInput.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return false;
+  return tokens.every(tok => item._n.includes(tok));
+}
+
+function renderSearchSuggestionsForValue(rawInput) {
+  const suggestionsContainer = document.getElementById('search-suggestions');
+  if (!suggestionsContainer) return;
+  if (rawInput.length < 2) { suggestionsContainer.style.display = 'none'; return; }
+  const normalizedInput = normalizeForSearch(rawInput);
+  const matches = searchData.filter(item => matchesSearchQuery(item, normalizedInput)).slice(0, 10);
+  if (matches.length > 0) {
+    suggestionsContainer.innerHTML = '';
+    matches.forEach(item => {
+      const link = document.createElement('a');
+      link.href = getSearchItemHref(item);
+      link.innerHTML = `${getSearchItemLabelHtml(item)} <span class="search-result-type">(${getSearchItemTypeHtml(item)})</span>`;
+      suggestionsContainer.appendChild(link);
+    });
+    suggestionsContainer.style.display = 'block';
+  } else {
+    suggestionsContainer.style.display = 'none';
+  }
+}
+
 function handleSearchInput(event) {
-    const rawInput = event.target.value.trim();
+    const inputEl = event.target || document.getElementById('search-input');
+    const rawInput = inputEl ? inputEl.value.trim() : '';
     const suggestionsContainer = document.getElementById('search-suggestions');
-    if (event.key === 'Enter') { event.preventDefault(); showSearchResults(); return; }
-    if (rawInput.length < 2) { suggestionsContainer.style.display = 'none'; return; }
-    const normalizedInput = normalizeForSearch(rawInput);
-    const matches = searchData.filter(item => item._n.includes(normalizedInput)).slice(0, 10);
-    if (matches.length > 0) {
-        suggestionsContainer.innerHTML = '';
-        matches.forEach(item => {
-            const link = document.createElement('a');
-            link.href = generateLink(item.target_id);
-            link.innerHTML = `${item.Ime} <span class="search-result-type">(${item.Tip})</span>`;
-            suggestionsContainer.appendChild(link);
-        });
-        suggestionsContainer.style.display = 'block';
-    } else { suggestionsContainer.style.display = 'none'; }
+    if (event.key === 'Enter') { if (event.preventDefault) event.preventDefault(); showSearchResults(); return; }
+    if (rawInput.length < 2) { if (suggestionsContainer) suggestionsContainer.style.display = 'none'; return; }
+    if (!searchDataLoaded) {
+      ensureSearchDataLoaded().then(() => {
+        const curVal = inputEl ? inputEl.value.trim() : '';
+        if (curVal.length >= 2) renderSearchSuggestionsForValue(curVal);
+      });
+      return;
+    }
+    renderSearchSuggestionsForValue(rawInput);
 }
 
 function showSearchResults() {
-    const rawInput = document.getElementById('search-input').value.trim();
+    const inputEl = document.getElementById('search-input');
+    const rawInput = inputEl ? inputEl.value.trim() : '';
     const suggestionsContainer = document.getElementById('search-suggestions');
     const mainContent = document.getElementById('main-content');
     const body = document.body;
-    suggestionsContainer.style.display = 'none';
+    if (suggestionsContainer) suggestionsContainer.style.display = 'none';
     const titleObj = JSON.parse(body.dataset.searchResultsTitle || '{"mk":"Search"}');
     const noResultsObj = JSON.parse(body.dataset.noSearchResultsMsg || '{"mk":"No results"}');
     const promptObj = JSON.parse(body.dataset.searchPromptMsg || '{"mk":"Type more"}');
     if (rawInput.length < 2) { mainContent.innerHTML = `<h2>${promptObj[currentLang] || 'Please enter at least 2 characters'}</h2>`; return; }
+    if (!searchDataLoaded) {
+      ensureSearchDataLoaded().then(() => { showSearchResults(); });
+      return;
+    }
     const normalizedInput = normalizeForSearch(rawInput);
-    const matches = searchData.filter(item => item._n.includes(normalizedInput));
-    let resultsHtml = `<h2>${titleObj[currentLang] || 'Search results for'}: "${rawInput}"</h2>`;
+    const matches = searchData.filter(item => matchesSearchQuery(item, normalizedInput));
+    let resultsHtml = `<h2>${titleObj[currentLang] || 'Search results for'}: "${escapeSearchHtml(rawInput)}"</h2>`;
     if (matches.length > 0) {
         resultsHtml += '<div id="search-results-list"><ul>';
-        matches.forEach(item => { resultsHtml += `<li><a href="${generateLink(item.target_id)}">${item.Ime}</a> <span class="search-result-type">(${item.Tip})</span></li>`; });
+        matches.forEach(item => { resultsHtml += `<li><a href="${getSearchItemHref(item)}">${getSearchItemLabelHtml(item)}</a> <span class="search-result-type">(${getSearchItemTypeHtml(item)})</span></li>`; });
         resultsHtml += '</ul></div>';
     } else { resultsHtml += `<p>${noResultsObj[currentLang] || 'No results found.'}</p>`; }
     mainContent.innerHTML = resultsHtml;
@@ -2424,10 +2537,133 @@ function sortTable(tableId, columnIndex) {
 // ==============================================================================
 // RENDERIZADO DINAMICO (Team y Competition Hub)
 // ==============================================================================
+function hydrateTeamPageData(raw) {
+  if (!raw || raw.v !== 2) return raw;
+  const teamsMap = raw.teams || {};
+  const compsMap = raw.comps || {};
+  const stadiumsMap = raw.stadiums || {};
+  const rawNames = raw.player_names || {};
+  const playerNamesNorm = {};
+  Object.keys(rawNames).forEach(pid => {
+    const entry = rawNames[pid];
+    if (Array.isArray(entry)) {
+      if (entry.length === 2) {
+        playerNamesNorm[pid] = { mk: entry[0], sq: entry[1], es: entry[1], en: entry[1] };
+      } else {
+        playerNamesNorm[pid] = { mk: entry[0] || pid, sq: entry[1] || entry[0] || pid, es: entry[2] || entry[0] || pid, en: entry[3] || entry[0] || pid };
+      }
+    } else if (entry && typeof entry === 'object') {
+      playerNamesNorm[pid] = entry;
+    }
+  });
+  const resolvePlayer = (pid) => playerNamesNorm[String(pid)] || { mk: String(pid || ''), sq: String(pid || ''), es: String(pid || ''), en: String(pid || '') };
+
+  const roster_data = (raw.roster_data || []).map(r => {
+    const pNames = resolvePlayer(r[0]);
+    const cInfo = compsMap[r[3]] || ['', 0];
+    return {
+      id: r[0],
+      competicion_temporada: r[1],
+      category_key: r[2],
+      competicion_id: r[3],
+      CompeticionLang: cInfo[0],
+      dorsal_principal: r[4],
+      posicion_final_unificada: r[5],
+      Played: r[6],
+      Minutes: r[7],
+      Goals: r[8],
+      Yellows: r[9],
+      Reds: r[10],
+      PlayerName_mk: pNames.mk,
+      PlayerName_sq: pNames.sq,
+      PlayerName_es: pNames.es,
+      PlayerName_en: pNames.en
+    };
+  });
+
+  const matches_data = (raw.matches_data || []).map(m => {
+    const homeT = teamsMap[m[7]] || ['', '', ''];
+    const awayT = teamsMap[m[8]] || ['', '', ''];
+    const cInfo = compsMap[m[3]] || ['', 0];
+    const flags = Number(m[15]) || 0;
+    return {
+      id_partido: m[0],
+      competicion_temporada: m[1],
+      category_key: m[2],
+      category_name: m[2],
+      competicion_id: m[3],
+      CompeticionLang: cInfo[0],
+      es_copa: !!cInfo[1],
+      jornada: m[4],
+      fecha: m[5],
+      hora: m[6],
+      local_slug: m[7],
+      local: homeT[0],
+      local_lang: homeT[1],
+      home_logo_url: homeT[2],
+      visitante_slug: m[8],
+      visitante: awayT[0],
+      visitante_lang: awayT[1],
+      away_logo_url: awayT[2],
+      goles_local: m[9],
+      goles_visitante: m[10],
+      penales_local: m[11],
+      penales_visitante: m[12],
+      duracion_partido: m[13],
+      estadio_lang: m[14] ? (stadiumsMap[m[14]] || '') : '',
+      es_resultado_oficial: !!(flags & 1),
+      es_cancelado: !!(flags & 2),
+      es_programado: !!(flags & 4)
+    };
+  });
+
+  const goals_data = (raw.goals_data || []).map(g => Array.isArray(g)
+    ? { m: g[0], t: g[1], f: g[2], p: g[3], og: g[4] }
+    : g
+  );
+
+  const shared_players = (raw.shared_players || []).map(s => Array.isArray(s)
+    ? { cat: s[0], rival_slug: s[1], id: s[2], apps_team: s[3], goals_team: s[4], apps_rival: s[5], goals_rival: s[6] }
+    : s
+  );
+
+  const rivals_recent_form = (raw.rivals_recent_form || []).map(f => {
+    if (!Array.isArray(f)) return f;
+    const oppT = teamsMap[f[10]] || ['', '', ''];
+    return {
+      cat: f[0],
+      team_slug: f[1],
+      id_partido: f[2],
+      fecha: f[3],
+      jornada: f[4],
+      result: f[5],
+      gf: f[6],
+      ga: f[7],
+      is_home: !!f[8],
+      es_resultado_oficial: !!f[9],
+      opp_lang: oppT[1]
+    };
+  });
+
+  return {
+    team_mk: raw.team_mk,
+    team_slug: raw.team_slug,
+    team_lang: raw.team_lang,
+    team_logo_url: raw.team_logo_url,
+    roster_data,
+    matches_data,
+    goals_data,
+    player_names: playerNamesNorm,
+    shared_players,
+    rivals_recent_form,
+    translations: raw.translations || {}
+  };
+}
+
 function initializeTeamProfilePage() {
   const dataEl = document.getElementById('team-page-data');
   if (!dataEl) return;
-  const pageData = JSON.parse(dataEl.textContent);
+  const pageData = hydrateTeamPageData(JSON.parse(dataEl.textContent));
   const translationsByLang = pageData.translations || {};
   const getTeamTranslations = () => translationsByLang[currentLang] || translationsByLang.mk || translationsByLang.en || {};
   const getCompetitionId = (item) => {
@@ -2478,7 +2714,10 @@ function initializeTeamProfilePage() {
     if (!htmlStr) return '';
     const tmp = document.createElement('div');
     tmp.innerHTML = htmlStr;
-    const sp = tmp.querySelector(`.lang-${currentLang}`) || tmp.querySelector('.lang-mk') || tmp.querySelector('.lang-en');
+    const sp = tmp.querySelector(`.lang-${currentLang}`)
+      || (currentLang !== 'mk' ? tmp.querySelector('.lang-lat') : null)
+      || tmp.querySelector('.lang-mk')
+      || tmp.querySelector('.lang-en');
     return (sp ? sp.textContent : tmp.textContent || '').trim();
   };
 
@@ -3306,7 +3545,7 @@ function initializeTeamProfilePage() {
           <div class="h2h-big-stat"><span class="h2h-big-num h2h-big-num--l">${l}</span><span class="h2h-big-lbl">${t.h2h_losses || 'Losses'}</span></div>
         </div>
         <div class="h2h-duel-side">
-          <img src="${rivalMeta.rivalLogo}" class="h2h-duel-logo" alt="">
+          <img src="${String(rivalMeta.rivalLogo || '').replace('/Logos/64/', '/Logos/')}" class="h2h-duel-logo" width="50" height="50" decoding="async" alt="">
           <a class="h2h-duel-team-name" href="${basePath}timovi/${rivalMeta.rivalSlug}.html?tab=h2h&cat=${encodeURIComponent(catKey)}&rival=${encodeURIComponent(pageData.team_slug)}">${rivalMeta.rivalLang}</a>
           ${rivalRecent.length > 0 ? `<div class="h2h-recent-form-block"><span class="h2h-recent-form-caption">${t.h2h_recent_form_cat || 'Recent form'}</span>${renderMiniFormChipsHtml(rivalRecent, t, basePath)}</div>` : ''}
         </div>
@@ -3595,7 +3834,7 @@ function extractCurrentLangText(htmlString, lang) {
     if (!htmlString) return '';
     const div = document.createElement('div');
     div.innerHTML = htmlString;
-    const span = div.querySelector(`.lang-${lang}`);
+    const span = div.querySelector(`.lang-${lang}`) || (lang !== 'mk' ? div.querySelector('.lang-lat') : null);
     return span ? span.textContent : (div.textContent || div.innerText || '').trim();
 }
 
@@ -4213,6 +4452,7 @@ async function shareMatchSnapshot() {
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
+        const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
         const tryLoad = (src, useCors, onFail) => {
           const img = new Image();
           if (useCors) img.crossOrigin = 'anonymous';
@@ -4220,13 +4460,13 @@ async function shareMatchSnapshot() {
           img.onerror = onFail;
           img.src = src;
         };
-        const filename = String(url).split('/').pop();
+        const filename = fullResUrl.split('/').pop();
         let decoded = filename;
         try { decoded = decodeURIComponent(filename); } catch (e) {}
         const localFallback = `${getBasePath()}assets/logos/${encodeURIComponent(decoded)}`;
         const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-        tryLoad(url, true, () => {
-          if (localFallback && localFallback !== url) {
+        tryLoad(fullResUrl, true, () => {
+          if (localFallback && localFallback !== fullResUrl) {
             tryLoad(localFallback, !isHttpOrigin, () => resolve(null));
           } else {
             resolve(null);
@@ -4536,6 +4776,7 @@ function initializeCompetitionHub() {
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
+        const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
         const tryLoad = (src, useCors, onFail) => {
           const img = new Image();
           if (useCors) img.crossOrigin = 'anonymous';
@@ -4543,13 +4784,13 @@ function initializeCompetitionHub() {
           img.onerror = onFail;
           img.src = src;
         };
-        const filename = String(url).split('/').pop();
+        const filename = fullResUrl.split('/').pop();
         let decoded = filename;
         try { decoded = decodeURIComponent(filename); } catch (e) {}
         const localFallback = `${getBasePath()}assets/logos/${encodeURIComponent(decoded)}`;
         const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-        tryLoad(url, true, () => {
-          if (localFallback && localFallback !== url) {
+        tryLoad(fullResUrl, true, () => {
+          if (localFallback && localFallback !== fullResUrl) {
             tryLoad(localFallback, !isHttpOrigin, () => resolve(null));
           } else {
             resolve(null);
@@ -4637,7 +4878,11 @@ build_ts_mk  <- if (exists("BUILD_TIMESTAMP_MK", inherits = TRUE)) get("BUILD_TI
 script_js <- sub("__SITE_LAST_UPDATED_ISO__", build_ts_iso, script_js, fixed = TRUE)
 script_js <- sub("__SITE_LAST_UPDATED_SKOPJE__", build_ts_mk, script_js, fixed = TRUE)
 
-writeLines(script_js, file.path(RUTA_ASSETS_COMPARTIDOS, "script.js"))
+script_js_out <- gsub("(?m)^[ \t]*//[^\n]*$", "", script_js, perl = TRUE)
+script_js_out <- gsub("(?m)^[ \t]+", "", script_js_out, perl = TRUE)
+script_js_out <- gsub("\n{2,}", "\n", script_js_out, perl = TRUE)
+
+writeLines(script_js_out, file.path(RUTA_ASSETS_COMPARTIDOS, "script.js"), useBytes = TRUE)
 message("style.css and script.js files saved to the assets folder.")
 
 ### 12.3. Save Favicon (if exists)
