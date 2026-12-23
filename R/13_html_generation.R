@@ -1079,6 +1079,349 @@ if (hubo_cambios) {
         y <- str_replace_all(y, sim)
         str_squish(str_replace(y, "^(\u0436\u0444\u043a|\u0448\u0444\u043a|\u0444\u043a)\\s+", ""))
       }
+      render_bloque_clasificacion_con_splits <- function(comp_info, comp_id) {
+        clasificacion_all <- stats_clasificacion_por_comp_df %>% filter(competicion_id == comp_id)
+        if (nrow(clasificacion_all) == 0L) {
+          return(tags$p(t_html("standings_no_data_message")))
+        }
+        forma_all <- if (exists("stats_forma_por_comp_df") && nrow(stats_forma_por_comp_df) > 0) {
+          stats_forma_por_comp_df %>% filter(competicion_id == comp_id)
+        } else {
+          tibble()
+        }
+        clave_estilo_comp <- paste(comp_info$competicion_nombre, comp_info$competicion_temporada)
+        estilos_comp <- estilos_clasificacion_data[[clave_estilo_comp]]
+        claves_traduccion_standings <- c("standings_pos", "standings_team", "standings_p", "standings_w", "standings_d", "standings_l", "standings_gf", "standings_ga", "standings_gd", "standings_pts", "standings_form")
+
+        partidos_comp_played <- partidos_df %>%
+          filter(
+            competicion_nombre == comp_info$competicion_nombre,
+            competicion_temporada == comp_info$competicion_temporada,
+            !is.na(id_partido),
+            !(es_cancelado %in% TRUE),
+            !(if ("es_retirado" %in% names(.)) es_retirado %in% TRUE else FALSE),
+            !(es_programado %in% TRUE)
+          ) %>%
+          mutate(
+            gl_calc = case_when(
+              (es_resultado_oficial %in% TRUE) & goles_local > goles_visitante ~ 3,
+              (es_resultado_oficial %in% TRUE) & goles_visitante > goles_local ~ 0,
+              (es_resultado_oficial %in% TRUE) & goles_local == goles_visitante ~ 3,
+              TRUE ~ as.numeric(goles_local)
+            ),
+            gv_calc = case_when(
+              (es_resultado_oficial %in% TRUE) & goles_local > goles_visitante ~ 0,
+              (es_resultado_oficial %in% TRUE) & goles_visitante > goles_local ~ 3,
+              (es_resultado_oficial %in% TRUE) & goles_local == goles_visitante ~ 0,
+              TRUE ~ as.numeric(goles_visitante)
+            )
+          )
+        if (exists("calcular_orden_cronologico_forma") && nrow(partidos_comp_played) > 0L) {
+          partidos_comp_played <- calcular_orden_cronologico_forma(partidos_comp_played)
+        }
+        partidos_comp_played <- partidos_comp_played %>% mutate(.match_ord = row_number())
+
+        all_teams_vec <- clasificacion_all$team
+        build_split_data <- function(side) {
+          rows_side <- if (side == "home") {
+            partidos_comp_played %>% transmute(
+              .match_ord = .match_ord, team = local, id_partido = as.character(id_partido),
+              fecha = as.character(fecha), jornada = as.character(jornada),
+              local_team = as.character(local), away_team = as.character(visitante),
+              opponent = as.character(visitante), is_home = TRUE,
+              gl_calc = gl_calc, gv_calc = gv_calc, GF = gl_calc, GA = gv_calc,
+              es_resultado_oficial = es_resultado_oficial %in% TRUE,
+              result = case_when(gl_calc > gv_calc ~ "W", gl_calc < gv_calc ~ "L", TRUE ~ "D")
+            )
+          } else {
+            partidos_comp_played %>% transmute(
+              .match_ord = .match_ord, team = visitante, id_partido = as.character(id_partido),
+              fecha = as.character(fecha), jornada = as.character(jornada),
+              local_team = as.character(local), away_team = as.character(visitante),
+              opponent = as.character(local), is_home = FALSE,
+              gl_calc = gl_calc, gv_calc = gv_calc, GF = gv_calc, GA = gl_calc,
+              es_resultado_oficial = es_resultado_oficial %in% TRUE,
+              result = case_when(gv_calc > gl_calc ~ "W", gv_calc < gl_calc ~ "L", TRUE ~ "D")
+            )
+          }
+          agg <- if (nrow(rows_side) > 0L) {
+            rows_side %>%
+              group_by(team) %>%
+              summarise(
+                P = n(),
+                W = sum(result == "W"),
+                D = sum(result == "D"),
+                L = sum(result == "L"),
+                GF = sum(GF, na.rm = TRUE),
+                GA = sum(GA, na.rm = TRUE),
+                Pts = sum(case_when(result == "W" ~ 3L, result == "D" ~ 1L, TRUE ~ 0L)),
+                .groups = "drop"
+              )
+          } else {
+            tibble(team = character(), P = integer(), W = integer(), D = integer(), L = integer(), GF = numeric(), GA = numeric(), Pts = integer())
+          }
+          tbl <- tibble(team = all_teams_vec) %>%
+            left_join(agg, by = "team") %>%
+            mutate(
+              P = coalesce(as.integer(P), 0L),
+              W = coalesce(as.integer(W), 0L),
+              D = coalesce(as.integer(D), 0L),
+              L = coalesce(as.integer(L), 0L),
+              GF = coalesce(as.numeric(GF), 0),
+              GA = coalesce(as.numeric(GA), 0),
+              GD = GF - GA,
+              Pts = coalesce(as.numeric(Pts), 0),
+              puntos_deducidos = 0
+            ) %>%
+            arrange(desc(Pts), desc(GD), desc(GF), desc(W), team) %>%
+            mutate(Pos = row_number())
+          forma_split <- if (nrow(rows_side) > 0L) {
+            rows_side %>%
+              group_by(team) %>%
+              slice_tail(n = 5) %>%
+              mutate(pos_in_form = row_number()) %>%
+              ungroup()
+          } else {
+            tibble()
+          }
+          list(table = tbl, form = forma_split)
+        }
+
+        render_one_table <- function(df_tbl, df_form, show_zones = FALSE) {
+          tags$div(
+            class = "table-scroll-wrapper",
+            tags$table(
+              class = "standings-table",
+              tags$thead(tags$tr(map(map(claves_traduccion_standings, t_html), tags$th))),
+              tags$tbody(map(seq_len(nrow(df_tbl)), function(j) {
+                fila_raw <- df_tbl[j, ]
+                nombre_equipo_original <- fila_raw$team
+                ruta_relativa_logo_html <- get_club_logo_path(nombre_equipo_original, size = "sm")
+                forma_equipo_df <- if (nrow(df_form) > 0L) {
+                  df_form %>% filter(team == nombre_equipo_original) %>% arrange(pos_in_form)
+                } else {
+                  tibble()
+                }
+                clase_zona <- NULL
+                estilo_zona_fallback <- NULL
+                if (isTRUE(show_zones) && !is.null(estilos_comp)) {
+                  regla_match <- estilos_comp$reglas %>% filter(puesto == fila_raw$Pos)
+                  if (nrow(regla_match) > 0L) {
+                    regla_actual <- regla_match[1, ]
+                    clase_zona <- obtener_clase_zona_clasificacion(regla_actual$texto_key, regla_actual$color)
+                    if (is.null(clase_zona)) {
+                      estilo_zona_fallback <- paste0("border-left: 5px solid ", regla_actual$color, "; font-weight: bold;")
+                    }
+                  }
+                }
+                ded_val <- if (isTRUE(show_zones) && "puntos_deducidos" %in% names(fila_raw)) fila_raw$puntos_deducidos else 0
+                tags$tr(
+                  tags$td(class = paste(c("st-pos-col", clase_zona), collapse = " "), style = estilo_zona_fallback, fila_raw$Pos),
+                  tags$td(
+                    class = "team-cell st-team-col",
+                    tags$img(class = "team-logo", src = ruta_relativa_logo_html, alt = "Logo", width = 24L, height = 24L, loading = "lazy", decoding = "async"),
+                    tags$a(href = file.path("..", nombres_carpetas_relativos$timovi, paste0(generar_id_seguro(nombre_equipo_original), ".html")), entity_name_spans(nombre_equipo_original)),
+                    if (!is.na(ded_val) && ded_val > 0) tags$span(class = "points-deducted", paste0(" (\u2013", ded_val, ")")) else NULL
+                  ),
+                  tags$td(fila_raw$P), tags$td(fila_raw$W), tags$td(fila_raw$D), tags$td(fila_raw$L),
+                  tags$td(fila_raw$GF), tags$td(fila_raw$GA), tags$td(fila_raw$GD), tags$td(class = "st-pts-col", fila_raw$Pts),
+                  tags$td(class = "form-cell", renderizar_chips_forma_clasificacion(forma_equipo_df, path_to_root = ".."))
+                )
+              }))
+            )
+          )
+        }
+
+        home_split <- build_split_data("home")
+        away_split <- build_split_data("away")
+        legend_html <- if (!is.null(estilos_comp) && length(estilos_comp$leyenda) > 0L) {
+          tags$div(class = "legend", map(estilos_comp$leyenda, function(item_leyenda) {
+            clase_leyenda <- obtener_clase_zona_clasificacion(item_leyenda$texto_key, item_leyenda$color)
+            estilo_leyenda <- if (is.null(clase_leyenda)) paste0("background-color: ", item_leyenda$color, ";") else NULL
+            tags$div(class = "legend-item", tags$span(class = paste(c("legend-color-box", clase_leyenda), collapse = " "), style = estilo_leyenda), tags$span(t_html(item_leyenda$texto_key)))
+          }))
+        } else {
+          NULL
+        }
+
+        tags$div(
+          class = "standings-split-widget",
+          tags$div(
+            class = "standings-toolbar",
+            tags$div(
+              class = "segmented-control standings-split-toggle",
+              role = "group",
+              tags$button(type = "button", class = "seg-btn active", `data-standings-split` = "all", t_html("standings_split_all")),
+              tags$button(type = "button", class = "seg-btn", `data-standings-split` = "home", t_html("standings_split_home")),
+              tags$button(type = "button", class = "seg-btn", `data-standings-split` = "away", t_html("standings_split_away"))
+            )
+          ),
+          tags$div(class = "standings-split-panel active", `data-split-panel` = "all", render_one_table(clasificacion_all, forma_all, show_zones = TRUE), legend_html),
+          tags$div(class = "standings-split-panel", `data-split-panel` = "home", render_one_table(home_split$table, home_split$form, show_zones = FALSE)),
+          tags$div(class = "standings-split-panel", `data-split-panel` = "away", render_one_table(away_split$table, away_split$form, show_zones = FALSE))
+        )
+      }
+
+      construir_cuadro_copa_html <- function(partidos_comp, mapa_claves_copa) {
+        if (is.null(partidos_comp) || nrow(partidos_comp) == 0L || length(mapa_claves_copa) == 0L) return(NULL)
+        get_round_df <- function(key) {
+          j_vals <- names(mapa_claves_copa)[mapa_claves_copa == key]
+          if (length(j_vals) == 0L) return(partidos_comp[0, , drop = FALSE])
+          partidos_comp %>% filter(str_squish(as.character(jornada)) %in% j_vals)
+        }
+        r16_df <- get_round_df("cup_round_1_8")
+        qf_df <- get_round_df("cup_round_1_4")
+        sf_df <- get_round_df("cup_round_1_2")
+        fin_df <- get_round_df("cup_round_final")
+
+        # Si octavos quedó etiquetado como 1/16 por haber un partido previo en la misma jornada (p. ej. 24/25),
+        # extraemos exactamente los cruces que alimentan los cuartos de final.
+        if (nrow(r16_df) == 0L && nrow(qf_df) > 0L) {
+          r32_df <- get_round_df("cup_round_1_16")
+          if (nrow(r32_df) > 0L) {
+            qf_all_teams <- unique(c(as.character(qf_df$local), as.character(qf_df$visitante)))
+            cand_r16 <- r32_df %>% filter(as.character(local) %in% qf_all_teams | as.character(visitante) %in% qf_all_teams)
+            if (nrow(cand_r16) > 0L && nrow(cand_r16) <= 8L) {
+              r16_df <- cand_r16
+            }
+          }
+        }
+
+        present_rounds <- sum(c(nrow(r16_df) > 0L, nrow(qf_df) > 0L, nrow(sf_df) > 0L, nrow(fin_df) > 0L))
+        if (present_rounds < 2L) return(NULL)
+
+        # Ordenar cada ronda para alinearla con los cruces reales de la siguiente ronda
+        order_by_targets <- function(df_r, targets) {
+          if (nrow(df_r) <= 1L || length(targets) == 0L) return(df_r)
+          used <- rep(FALSE, nrow(df_r))
+          ordered_idx <- integer(0)
+          for (tgt in targets) {
+            if (is.na(tgt) || !nzchar(tgt)) next
+            hit <- which(!used & (as.character(df_r$local) == tgt | as.character(df_r$visitante) == tgt))
+            if (length(hit) > 0L) {
+              ordered_idx <- c(ordered_idx, hit[1])
+              used[hit[1]] <- TRUE
+            }
+          }
+          rem <- which(!used)
+          df_r[c(ordered_idx, rem), , drop = FALSE]
+        }
+
+        if (nrow(fin_df) >= 1L && nrow(sf_df) > 0L) {
+          sf_df <- order_by_targets(sf_df, c(as.character(fin_df$local[1]), as.character(fin_df$visitante[1])))
+        }
+        if (nrow(sf_df) >= 1L && nrow(qf_df) > 0L) {
+          sf_targets <- as.character(unlist(lapply(seq_len(nrow(sf_df)), function(k) c(sf_df$local[k], sf_df$visitante[k]))))
+          qf_df <- order_by_targets(qf_df, sf_targets)
+        }
+        if (nrow(qf_df) >= 1L && nrow(r16_df) > 0L) {
+          qf_targets <- as.character(unlist(lapply(seq_len(nrow(qf_df)), function(k) c(qf_df$local[k], qf_df$visitante[k]))))
+          r16_df <- order_by_targets(r16_df, qf_targets)
+        }
+
+        render_match_card <- function(row_m, next_round_teams = character(0)) {
+          is_prog <- "es_programado" %in% names(row_m) && isTRUE(row_m$es_programado)
+          is_canc <- "es_cancelado" %in% names(row_m) && isTRUE(row_m$es_cancelado)
+          is_ofic <- "es_resultado_oficial" %in% names(row_m) && isTRUE(row_m$es_resultado_oficial)
+          has_score <- !is_prog && !(is_canc && !is_ofic) && !is.na(row_m$goles_local) && !is.na(row_m$goles_visitante)
+          has_pen <- has_score && !is.na(row_m$penales_local) && !is.na(row_m$penales_visitante)
+          has_link <- !is.na(row_m$id_partido) && nzchar(as.character(row_m$id_partido)) && !is_prog && (!is_canc || is_ofic)
+
+          winner_side <- NA_character_
+          if (has_score) {
+            if (row_m$goles_local > row_m$goles_visitante) winner_side <- "home"
+            else if (row_m$goles_visitante > row_m$goles_local) winner_side <- "away"
+            else if (has_pen && row_m$penales_local != row_m$penales_visitante) {
+              winner_side <- if (row_m$penales_local > row_m$penales_visitante) "home" else "away"
+            } else if (length(next_round_teams) > 0L) {
+              l_adv <- as.character(row_m$local) %in% next_round_teams
+              v_adv <- as.character(row_m$visitante) %in% next_round_teams
+              if (l_adv && !v_adv) winner_side <- "home"
+              else if (v_adv && !l_adv) winner_side <- "away"
+            }
+          }
+
+          mk_team_row <- function(team_mk, goals_val, pen_val, side) {
+            row_cls <- if (identical(winner_side, side)) "bracket-team is-winner" else if (!is.na(winner_side)) "bracket-team is-loser" else "bracket-team"
+            score_el <- if (has_score) {
+              tagList(
+                tags$span(class = "bracket-score-val", goals_val),
+                if (has_pen) tags$span(class = "bracket-pen-val", paste0("(", pen_val, ")")) else NULL
+              )
+            } else {
+              tags$span(class = "bracket-score-val is-empty", "-")
+            }
+            tags$div(
+              class = row_cls,
+              tags$span(
+                class = "bracket-team-left",
+                get_logo_tag(team_mk, css_class = "bracket-crest", size = "sm", width = 16L, height = 16L),
+                tags$span(class = "bracket-team-name", entity_name_spans(team_mk))
+              ),
+              tags$span(class = "bracket-team-score", score_el)
+            )
+          }
+
+          meta_txt <- if (!is.na(row_m$fecha) && nzchar(trimws(as.character(row_m$fecha)))) as.character(row_m$fecha) else NULL
+          inner <- tagList(
+            if (!is.null(meta_txt)) tags$div(class = "bracket-match-meta", meta_txt) else NULL,
+            mk_team_row(row_m$local, row_m$goles_local, row_m$penales_local, "home"),
+            mk_team_row(row_m$visitante, row_m$goles_visitante, row_m$penales_visitante, "away")
+          )
+          if (has_link) {
+            tags$a(class = "bracket-match is-clickable", href = file.path("..", nombres_carpetas_relativos$partidos, paste0(row_m$id_partido, ".html")), inner)
+          } else {
+            tags$div(class = "bracket-match", inner)
+          }
+        }
+
+        cols_html <- list()
+        qf_teams <- if (nrow(qf_df) > 0L) unique(c(as.character(qf_df$local), as.character(qf_df$visitante))) else character(0)
+        sf_teams <- if (nrow(sf_df) > 0L) unique(c(as.character(sf_df$local), as.character(sf_df$visitante))) else character(0)
+        fin_teams <- if (nrow(fin_df) > 0L) unique(c(as.character(fin_df$local), as.character(fin_df$visitante))) else character(0)
+
+        if (nrow(r16_df) > 0L) {
+          cols_html[[length(cols_html) + 1L]] <- tags$div(
+            class = "bracket-round bracket-round-r16",
+            tags$div(class = "bracket-round-title", t_html("cup_round_1_8")),
+            tags$div(class = "bracket-round-matches", map(seq_len(nrow(r16_df)), function(k) render_match_card(r16_df[k, ], qf_teams)))
+          )
+        }
+        if (nrow(qf_df) > 0L) {
+          cols_html[[length(cols_html) + 1L]] <- tags$div(
+            class = "bracket-round bracket-round-qf",
+            tags$div(class = "bracket-round-title", t_html("cup_round_1_4")),
+            tags$div(class = "bracket-round-matches", map(seq_len(nrow(qf_df)), function(k) render_match_card(qf_df[k, ], sf_teams)))
+          )
+        }
+        if (nrow(sf_df) > 0L) {
+          cols_html[[length(cols_html) + 1L]] <- tags$div(
+            class = "bracket-round bracket-round-sf",
+            tags$div(class = "bracket-round-title", t_html("cup_round_1_2")),
+            tags$div(class = "bracket-round-matches", map(seq_len(nrow(sf_df)), function(k) render_match_card(sf_df[k, ], fin_teams)))
+          )
+        }
+        if (nrow(fin_df) > 0L) {
+          cols_html[[length(cols_html) + 1L]] <- tags$div(
+            class = "bracket-round bracket-round-final",
+            tags$div(class = "bracket-round-title", t_html("cup_round_final")),
+            tags$div(class = "bracket-round-matches", map(seq_len(nrow(fin_df)), function(k) render_match_card(fin_df[k, ])))
+          )
+        }
+
+        tags$div(
+          class = "comp-hub-bottom-row cup-bracket-section",
+          tags$div(
+            class = "comp-hub-section-header",
+            tags$h3(class = "comp-hub-section-title", t_html("cup_bracket_title"))
+          ),
+          tags$div(
+            class = "cup-bracket-scroll",
+            tags$div(class = paste0("cup-bracket-grid cols-", length(cols_html)), cols_html)
+          )
+        )
+      }
+
       walk(1:nrow(competiciones_unicas_df), function(i) {
         comp_info <- competiciones_unicas_df[i, ]
         comp_id <- comp_info$competicion_id
@@ -1327,54 +1670,7 @@ if (hubo_cambios) {
             lista_botones_menu[[length(lista_botones_menu) + 1]] <- tags$a(href = nombre_archivo_goleadoras, class = "menu-button", t_html("scorers_title"))
           }
           if (!is_cup && !is_friendly_comp && !is_placeholder_only_comp) {
-            clasificacion_df_comp_raw <- stats_clasificacion_por_comp_df %>% filter(competicion_id == comp_id)
-            forma_df_comp_raw <- if (exists("stats_forma_por_comp_df") && nrow(stats_forma_por_comp_df) > 0) {
-              stats_forma_por_comp_df %>% filter(competicion_id == comp_id)
-            } else {
-              tibble()
-            }
-            clave_estilo_comp <- paste(comp_info$competicion_nombre, comp_info$competicion_temporada)
-            contenido_tabla <- if (nrow(clasificacion_df_comp_raw) == 0) {
-              tags$p(t_html("standings_no_data_message"))
-            } else {
-              claves_traduccion_standings <- c("standings_pos", "standings_team", "standings_p", "standings_w", "standings_d", "standings_l", "standings_gf", "standings_ga", "standings_gd", "standings_pts", "standings_form")
-              estilos_comp <- estilos_clasificacion_data[[clave_estilo_comp]]
-              tagList(tags$div(class = "table-scroll-wrapper", tags$table(tags$thead(tags$tr(map(map(claves_traduccion_standings, t_html), tags$th))), tags$tbody(map(1:nrow(clasificacion_df_comp_raw), function(j) {
-                fila_raw <- clasificacion_df_comp_raw[j, ]
-                nombre_equipo_original <- fila_raw$team
-                ruta_relativa_logo_html <- get_club_logo_path(nombre_equipo_original, size = "sm")
-                forma_equipo_df <- if (nrow(forma_df_comp_raw) > 0) {
-                  forma_df_comp_raw %>% filter(team == nombre_equipo_original) %>% arrange(pos_in_form)
-                } else {
-                  tibble()
-                }
-                regla_actual <- NULL
-                clase_zona <- NULL
-                estilo_zona_fallback <- NULL
-                if (!is.null(estilos_comp)) {
-                  regla_match <- estilos_comp$reglas %>% filter(puesto == fila_raw$Pos)
-                  if (nrow(regla_match) > 0) {
-                    regla_actual <- regla_match[1, ]
-                    clase_zona <- obtener_clase_zona_clasificacion(regla_actual$texto_key, regla_actual$color)
-                    if (is.null(clase_zona)) {
-                      estilo_zona_fallback <- paste0("border-left: 5px solid ", regla_actual$color, "; font-weight: bold;")
-                    }
-                  }
-                }
-                tags$tr(
-                  tags$td(class = clase_zona, style = estilo_zona_fallback, fila_raw$Pos),
-                  tags$td(class = "team-cell", tags$img(class = "team-logo", src = ruta_relativa_logo_html, alt = "Logo", width = 24L, height = 24L, loading = "lazy", decoding = "async"), tags$a(href = file.path("..", nombres_carpetas_relativos$timovi, paste0(generar_id_seguro(nombre_equipo_original), ".html")), entity_name_spans(nombre_equipo_original)), if (!is.na(fila_raw$puntos_deducidos) && fila_raw$puntos_deducidos > 0) tags$span(class = "points-deducted", paste0(" (\u2013", fila_raw$puntos_deducidos, ")")) else NULL),
-                  tags$td(fila_raw$P), tags$td(fila_raw$W), tags$td(fila_raw$D), tags$td(fila_raw$L), tags$td(fila_raw$GF), tags$td(fila_raw$GA), tags$td(fila_raw$GD), tags$td(fila_raw$Pts),
-                  tags$td(class = "form-cell", renderizar_chips_forma_clasificacion(forma_equipo_df, path_to_root = ".."))
-                )
-              })))), if (!is.null(estilos_comp) && length(estilos_comp$leyenda) > 0) {
-                tags$div(class = "legend", map(estilos_comp$leyenda, function(item_leyenda) {
-                  clase_leyenda <- obtener_clase_zona_clasificacion(item_leyenda$texto_key, item_leyenda$color)
-                  estilo_leyenda <- if (is.null(clase_leyenda)) paste0("background-color: ", item_leyenda$color, ";") else NULL
-                  tags$div(class = "legend-item", tags$span(class = paste(c("legend-color-box", clase_leyenda), collapse = " "), style = estilo_leyenda), tags$span(t_html(item_leyenda$texto_key)))
-                }))
-              })
-            }
+            contenido_tabla <- render_bloque_clasificacion_con_splits(comp_info, comp_id)
             contenido_clasificacion <- tagList(crear_cabecera_competicion(comp_info, "standings", has_standings_sub, has_scorers_sub, has_cards_sub, has_goalkeepers_sub), tags$h2(tagList(t_html("standings_title"), " - ", comp_name_spans(comp_info))), contenido_tabla)
             nombre_archivo_clasif <- paste0(comp_id, "_", nombres_archivos_traducidos$clasificacion, ".html")
             save_page_html(crear_pagina_html(contenido_clasificacion, t("site_title"), "..", script_password_lang, current_page_id = "competitions", title_by_lang = title_map_for_comp(comp_info, "standings_title")), file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$competiciones, nombre_archivo_clasif))
@@ -1733,58 +2029,9 @@ if (hubo_cambios) {
             ) %>%
             select(Pos, PlayerName, TeamName, GA90, CS, id_jugadora, id_equipo_mk, link_jugadora, link_equipo)
 
-          # --- 4. Preparar datos de CLASIFICACI\u00d3N (HTML completo) ---
+          # --- 4. Preparar datos de CLASIFICACI\u00d3N (HTML completo con Total | Casa | Fuera) ---
           bloque_html_clasificacion <- if (!is_cup && !is_friendly_comp && !is_placeholder_only_comp) {
-            clasificacion_df_comp_raw <- stats_clasificacion_por_comp_df %>% filter(competicion_id == comp_id)
-            forma_df_comp_hub <- if (exists("stats_forma_por_comp_df") && nrow(stats_forma_por_comp_df) > 0) {
-              stats_forma_por_comp_df %>% filter(competicion_id == comp_id)
-            } else {
-              tibble()
-            }
-            clave_estilo_comp <- paste(comp_info$competicion_nombre, comp_info$competicion_temporada)
-
-            contenido_tabla <- if (nrow(clasificacion_df_comp_raw) == 0) {
-              tags$p(t_html("standings_no_data_message"))
-            } else {
-              claves_traduccion_standings <- c("standings_pos", "standings_team", "standings_p", "standings_w", "standings_d", "standings_l", "standings_gf", "standings_ga", "standings_gd", "standings_pts", "standings_form")
-              estilos_comp <- estilos_clasificacion_data[[clave_estilo_comp]]
-              tagList(tags$div(class = "table-scroll-wrapper", tags$table(tags$thead(tags$tr(map(map(claves_traduccion_standings, t_html), tags$th))), tags$tbody(map(1:nrow(clasificacion_df_comp_raw), function(j) {
-                fila_raw <- clasificacion_df_comp_raw[j, ]
-                nombre_equipo_original <- fila_raw$team
-                ruta_relativa_logo_html <- get_club_logo_path(nombre_equipo_original, size = "sm")
-                forma_equipo_hub <- if (nrow(forma_df_comp_hub) > 0) {
-                  forma_df_comp_hub %>% filter(team == nombre_equipo_original) %>% arrange(pos_in_form)
-                } else {
-                  tibble()
-                }
-                regla_actual <- NULL
-                clase_zona <- NULL
-                estilo_zona_fallback <- NULL
-                if (!is.null(estilos_comp)) {
-                  regla_match <- estilos_comp$reglas %>% filter(puesto == fila_raw$Pos)
-                  if (nrow(regla_match) > 0) {
-                    regla_actual <- regla_match[1, ]
-                    clase_zona <- obtener_clase_zona_clasificacion(regla_actual$texto_key, regla_actual$color)
-                    if (is.null(clase_zona)) {
-                      estilo_zona_fallback <- paste0("border-left: 5px solid ", regla_actual$color, "; font-weight: bold;")
-                    }
-                  }
-                }
-                tags$tr(
-                  tags$td(class = clase_zona, style = estilo_zona_fallback, fila_raw$Pos),
-                  tags$td(class = "team-cell", tags$img(class = "team-logo", src = ruta_relativa_logo_html, alt = "Logo", width = 24L, height = 24L, loading = "lazy", decoding = "async"), tags$a(href = file.path("..", nombres_carpetas_relativos$timovi, paste0(generar_id_seguro(nombre_equipo_original), ".html")), entity_name_spans(nombre_equipo_original)), if (!is.na(fila_raw$puntos_deducidos) && fila_raw$puntos_deducidos > 0) tags$span(class = "points-deducted", paste0(" (\u2013", fila_raw$puntos_deducidos, ")")) else NULL),
-                  tags$td(fila_raw$P), tags$td(fila_raw$W), tags$td(fila_raw$D), tags$td(fila_raw$L), tags$td(fila_raw$GF), tags$td(fila_raw$GA), tags$td(fila_raw$GD), tags$td(fila_raw$Pts),
-                  tags$td(class = "form-cell", renderizar_chips_forma_clasificacion(forma_equipo_hub, path_to_root = ".."))
-                )
-              })))), if (!is.null(estilos_comp) && length(estilos_comp$leyenda) > 0) {
-                tags$div(class = "legend", map(estilos_comp$leyenda, function(item_leyenda) {
-                  clase_leyenda <- obtener_clase_zona_clasificacion(item_leyenda$texto_key, item_leyenda$color)
-                  estilo_leyenda <- if (is.null(clase_leyenda)) paste0("background-color: ", item_leyenda$color, ";") else NULL
-                  tags$div(class = "legend-item", tags$span(class = paste(c("legend-color-box", clase_leyenda), collapse = " "), style = estilo_leyenda), tags$span(t_html(item_leyenda$texto_key)))
-                }))
-              })
-            }
-
+            contenido_tabla <- render_bloque_clasificacion_con_splits(comp_info, comp_id)
             tagList(
               tags$div(
                 class = "comp-hub-section-header",
@@ -1854,6 +2101,7 @@ if (hubo_cambios) {
               ),
               tags$div(id = "comp-hub-stats-content-goleadoras", class = "comp-hub-tab-panel active")
             )
+            cuadro_copa_html <- construir_cuadro_copa_html(partidos_comp, mapa_claves_ronda_copa)
 
             contenido_hub_final <- tagList(
               crear_cabecera_competicion(comp_info, "hub", has_standings_sub, has_scorers_sub, has_cards_sub, has_goalkeepers_sub),
@@ -1880,6 +2128,7 @@ if (hubo_cambios) {
                   tags$div(
                     class = "comp-hub-schedule-nav",
                     tags$button(id = "comp-hub-prev-round", class = "comp-hub-nav-arrow", "\u2039"),
+                    tags$select(id = "comp-hub-round-select", class = "comp-hub-round-select", `aria-label` = "Round", style = "display: none;"),
                     tags$h4(id = "comp-hub-round-title", ""),
                     tags$button(id = "comp-hub-next-round", class = "comp-hub-nav-arrow", "\u203a")
                   ),
@@ -1890,7 +2139,8 @@ if (hubo_cambios) {
                   class = "comp-hub-right-col",
                   panel_goleadoras_copa
                 )
-              )
+              ),
+              cuadro_copa_html
             )
           } else {
             contenido_hub_final <- tagList(
@@ -1918,6 +2168,7 @@ if (hubo_cambios) {
                   tags$div(
                     class = "comp-hub-schedule-nav",
                     tags$button(id = "comp-hub-prev-round", class = "comp-hub-nav-arrow", "\u2039"),
+                    tags$select(id = "comp-hub-round-select", class = "comp-hub-round-select", `aria-label` = "Round", style = "display: none;"),
                     tags$h4(id = "comp-hub-round-title", ""),
                     tags$button(id = "comp-hub-next-round", class = "comp-hub-nav-arrow", "\u203a")
                   ),
@@ -2172,7 +2423,7 @@ normalize_team_name <- function(x) {
                 if (nrow(df_j) == 0) {
                   return(tags$p(class = "mp-empty-note", t_html("match_no_players")))
                 }
-                tags$ul(map(1:nrow(df_j), function(idx) {
+                tags$ul(class = "mp-lineup-list", map(1:nrow(df_j), function(idx) {
                   row_j <- df_j[idx, ]
                   id <- row_j$id
                   dorsal <- row_j$dorsal
@@ -2204,17 +2455,22 @@ normalize_team_name <- function(x) {
                   if (!is.na(min_sale) && min_sale > 0 && isTRUE(row_j$fue_sustituido)) {
                     eventos_html <- tagAppendChild(eventos_html, tags$span(class = "player-event sub-out", HTML(paste0("\u2193", formatear_minuto_partido(min_sale, html = TRUE)))))
                   }
-                  icono_p <- if (isTRUE(es_portera)) "\U0001F9E4\ufe0f" else ""
-                  icono_c <- if (isTRUE(es_capitana)) "(C)" else ""
+                  badge_gk <- if (isTRUE(es_portera)) tags$span(class = "mp-role-badge mp-role-gk", t_html("badge_gk")) else NULL
+                  badge_cap <- if (isTRUE(es_capitana)) tags$span(class = "mp-role-badge mp-role-cap", t_html("badge_cap")) else NULL
                   should_be_clickable <- !is_national_team_match || (is_national_team_match && team_original_mk_name == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430")
-                  
+
                   player_spans <- player_name_spans_from_row(row_j)
                   player_element <- if (should_be_clickable) {
-                    tags$a(href = file.path(path_rel_jugadoras, paste0(id, ".html")), player_spans)
+                    tags$a(href = file.path(path_rel_jugadoras, paste0(id, ".html")), class = "mp-lu-name", player_spans)
                   } else {
-                    player_spans
+                    tags$span(class = "mp-lu-name", player_spans)
                   }
-                  tags$li(paste0(dorsal, ". "), player_element, icono_p, icono_c, eventos_html)
+                  tags$li(
+                    class = "mp-lineup-row",
+                    tags$span(class = "mp-lu-num", if (!is.na(dorsal) && nzchar(trimws(as.character(dorsal)))) dorsal else "-"),
+                    tags$span(class = "mp-lu-player", player_element, badge_gk, badge_cap),
+                    tags$span(class = "mp-lu-events", eventos_html)
+                  )
                 }))
               }
               tagList(
@@ -2239,9 +2495,10 @@ normalize_team_name <- function(x) {
                 player_spans <- if (is.na(id)) "NA" else player_name_spans_from_row(row_eq)
                 
                 tags$li(
-                  if (resultado_penal == "Gol") "\u2705" else "\u274c", " ",
+                  class = "mp-pen-row",
+                  if (resultado_penal == "Gol") tags$span(class = "mp-pen-badge is-scored", "\u2713") else tags$span(class = "mp-pen-badge is-missed", "\u00d7"),
                   if (is.na(id)) "NA" else tags$a(href = file.path(path_rel_jugadoras, paste0(id, ".html")), player_spans),
-                  paste0(" (", dorsal, ")")
+                  tags$span(class = "mp-pen-num", paste0("#", dorsal))
                 )
               }))
             }
@@ -2285,6 +2542,12 @@ normalize_team_name <- function(x) {
               }
               tags$section(
                 class = "mp-timeline-container",
+                tags$div(
+                  class = "mp-timeline-teams-hdr",
+                  tags$div(class = "mp-tl-hdr-home", tags$span(entity_name_spans(partido_info$local)), get_logo_tag(partido_info$local, css_class = "mp-tl-hdr-logo", size = "sm", width = 18L, height = 18L)),
+                  tags$div(class = "mp-tl-hdr-mid"),
+                  tags$div(class = "mp-tl-hdr-away", get_logo_tag(partido_info$visitante, css_class = "mp-tl-hdr-logo", size = "sm", width = 18L, height = 18L), tags$span(entity_name_spans(partido_info$visitante)))
+                ),
                 tags$div(
                   class = "mp-timeline-inner",
                   tags$div(class = "mp-timeline-line"),
@@ -2622,30 +2885,55 @@ normalize_team_name <- function(x) {
                 ),
 
                 # === SCOREBOARD ===
-                tags$header(
-                  class = "mp-scoreboard",
-                  tags$div(
-                    class = "mp-team mp-team-home",
-                    tags$div(class = "mp-team-name", crear_enlace_equipo_condicional(partido_info$local, entity_name_spans(partido_info$local))),
-                    tags$div(class = "mp-team-logo", get_logo_tag(partido_info$local, css_class = ""))
-                  ),
-                  tags$div(
-                    class = "mp-score-container",
-                    tags$div(class = "mp-score", paste0(partido_info$goles_local, "-", partido_info$goles_visitante)),
-                    tags$div(class = "mp-status", t_html("final_score")),
-                    if (!is.na(partido_info$penales_local)) {
-                      tags$div(class = "mp-penalties-note", tagList("(", t_html("penalties_short"), " ", paste0(partido_info$penales_local, "-", partido_info$penales_visitante, ")")))
-                    },
-                    if (isTRUE(partido_info$es_resultado_oficial)) {
-                      tags$div(class = "mp-official-result", t_html("match_official_result"))
+                {
+                  render_scoreboard_team <- function(team_mk, base_cls, inner_nodes) {
+                    is_nt <- !is.na(get_national_team_iso(team_mk))
+                    if (!is_nt) {
+                      href_team <- file.path(path_rel_timovi, paste0(generar_id_seguro(team_mk), ".html"))
+                      tags$a(href = href_team, class = paste(base_cls, "mp-team-link"), inner_nodes)
+                    } else {
+                      tags$div(class = base_cls, inner_nodes)
                     }
-                  ),
-                  tags$div(
-                    class = "mp-team mp-team-away",
-                    tags$div(class = "mp-team-logo", get_logo_tag(partido_info$visitante, css_class = "")),
-                    tags$div(class = "mp-team-name", crear_enlace_equipo_condicional(partido_info$visitante, entity_name_spans(partido_info$visitante)))
+                  }
+                  home_res_cls <- if (!is.na(partido_info$goles_local) && !is.na(partido_info$goles_visitante)) {
+                    if (partido_info$goles_local > partido_info$goles_visitante || (partido_info$goles_local == partido_info$goles_visitante && !is.na(partido_info$penales_local) && partido_info$penales_local > partido_info$penales_visitante)) "is-winner"
+                    else if (partido_info$goles_visitante > partido_info$goles_local || (partido_info$goles_local == partido_info$goles_visitante && !is.na(partido_info$penales_local) && partido_info$penales_visitante > partido_info$penales_local)) "is-loser"
+                  }
+                  away_res_cls <- if (!is.na(partido_info$goles_local) && !is.na(partido_info$goles_visitante)) {
+                    if (partido_info$goles_visitante > partido_info$goles_local || (partido_info$goles_local == partido_info$goles_visitante && !is.na(partido_info$penales_local) && partido_info$penales_visitante > partido_info$penales_local)) "is-winner"
+                    else if (partido_info$goles_local > partido_info$goles_visitante || (partido_info$goles_local == partido_info$goles_visitante && !is.na(partido_info$penales_local) && partido_info$penales_local > partido_info$penales_visitante)) "is-loser"
+                  }
+                  tags$header(
+                    class = "mp-scoreboard",
+                    render_scoreboard_team(
+                      partido_info$local,
+                      paste(c("mp-team mp-team-home", home_res_cls), collapse = " "),
+                      tagList(
+                        tags$div(class = "mp-team-name", entity_name_spans(partido_info$local)),
+                        tags$div(class = "mp-team-logo", get_logo_tag(partido_info$local, css_class = ""))
+                      )
+                    ),
+                    tags$div(
+                      class = "mp-score-container",
+                      tags$div(class = "mp-score", paste0(partido_info$goles_local, "-", partido_info$goles_visitante)),
+                      tags$div(class = "mp-status", t_html("final_score")),
+                      if (!is.na(partido_info$penales_local)) {
+                        tags$div(class = "mp-penalties-note", tagList("(", t_html("penalties_short"), " ", paste0(partido_info$penales_local, "-", partido_info$penales_visitante, ")")))
+                      },
+                      if (isTRUE(partido_info$es_resultado_oficial)) {
+                        tags$div(class = "mp-official-result", t_html("match_official_result"))
+                      }
+                    ),
+                    render_scoreboard_team(
+                      partido_info$visitante,
+                      paste(c("mp-team mp-team-away", away_res_cls), collapse = " "),
+                      tagList(
+                        tags$div(class = "mp-team-logo", get_logo_tag(partido_info$visitante, css_class = "")),
+                        tags$div(class = "mp-team-name", entity_name_spans(partido_info$visitante))
+                      )
+                    )
                   )
-                ),
+                },
 
                 # === MATCH SHARE BUTTON ===
                 tags$section(
@@ -2671,46 +2959,59 @@ normalize_team_name <- function(x) {
                   )
                 ),
 
-                # === MATCH INFO (Goals Summary + Details) ===
-                tags$section(
-                  class = "mp-match-info",
-                  # Goals summary box
-                  tags$div(
-                    class = "mp-info-box mp-goals-summary",
-                    tags$div(class = "mp-goals-title", t_html("stats_goals")),
+                # === MATCH OVERVIEW: TIMELINE (IZQ) + GOLES Y DETALLES (DER) ===
+                {
+                  has_timeline_events <- exists("cronologia") && !is.null(cronologia) && nrow(cronologia) > 0L
+                  has_any_goals <- (nrow(goles_local_df) > 0L) || (nrow(goles_visitante_df) > 0L)
+                  goals_box_el <- if (has_any_goals) {
                     tags$div(
-                      class = "mp-goals-grid",
-                      tags$div(class = "mp-goals-home", render_goals_summary(goles_local_df, "home")),
-                      tags$div(class = "mp-goals-away", render_goals_summary(goles_visitante_df, "away"))
+                      class = "mp-info-box mp-goals-summary",
+                      tags$div(class = "mp-goals-title", t_html("stats_goals")),
+                      tags$div(
+                        class = "mp-goals-grid",
+                        tags$div(class = "mp-goals-home", render_goals_summary(goles_local_df, "home")),
+                        tags$div(class = "mp-goals-away", render_goals_summary(goles_visitante_df, "away"))
+                      )
                     )
-                  ),
-                  # Details box
-                  tags$div(
-                    class = "mp-info-box",
+                  } else {
+                    NULL
+                  }
+                  details_box_el <- tags$div(
+                    class = "mp-info-box mp-details-box",
                     tags$div(
                       class = "mp-detail-row",
-                      tags$span(paste0("\u23f1\ufe0f ", partido_info$fecha)),
+                      tags$span(class = "mp-detail-with-icon", HTML('<svg class="mp-detail-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'), partido_info$fecha),
                       tags$span(partido_info$hora)
                     ),
                     tags$div(
                       class = "mp-detail-row",
-                      tags$span("\U0001F3DF\ufe0f ", estadio_element)
+                      tags$span(class = "mp-detail-with-icon", HTML('<svg class="mp-detail-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>'), estadio_element)
                     ),
                     tags$div(
                       class = "mp-detail-row",
                       tags$span(referees_html)
                     ),
                     if (!is.na(nota_arbitro) && nchar(nota_arbitro) > 0) {
-                      tags$div(class = "mp-notes",
+                      tags$div(
+                        class = "mp-notes",
                         tags$strong(class = "mp-notes-label", t_html("officials_notes")),
                         tags$p(class = "mp-notes-text", nota_arbitro)
                       )
                     }
                   )
-                ),
-
-                # === VISUAL TIMELINE ===
-                render_timeline_visual(cronologia, partido_info$local),
+                  if (has_timeline_events) {
+                    tags$section(
+                      class = "mp-overview-grid",
+                      tags$aside(class = "mp-side-col", details_box_el, goals_box_el),
+                      tags$div(class = "mp-timeline-col", render_timeline_visual(cronologia, partido_info$local))
+                    )
+                  } else {
+                    tagList(
+                      tags$section(class = if (has_any_goals) "mp-match-info" else "mp-match-info mp-match-info-single", details_box_el, goals_box_el),
+                      render_timeline_visual(cronologia, partido_info$local)
+                    )
+                  }
+                },
 
                 # === LINEUPS ===
                 tags$section(
@@ -2792,6 +3093,7 @@ normalize_team_name <- function(x) {
     # == INICIO DEL BLOQUE FINAL v5 DE PERFIL DE JUGADORA (REEMPLAZAR)             ==
     # ==============================================================================
     if (GENERAR_PERFILES_JUGADORA) {
+      temporada_actual_jugadora <- obtener_temporada_actual()
       indices_jugadoras <- which(
         !(jugadoras_stats_df$id %in% player_ids_to_skip) &
           (full_rebuild_needed | jugadoras_stats_df$id %in% affected_player_ids)
@@ -2809,6 +3111,39 @@ normalize_team_name <- function(x) {
 
             # --- 1. CONSTRUIR LA CABECERA DEL PERFIL ---
             info_items <- list()
+            # Club actual SOLO si la jugadora ha disputado partidos de club en la temporada en vigor
+            ap_temp_actual <- apariciones_df %>%
+              filter(id == id_j, !is.na(equipo), nzchar(trimws(equipo)), equipo != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430") %>%
+              left_join(
+                partidos_df %>% select(id_partido, competicion_temporada_m = competicion_temporada, fecha, es_partido_seleccion),
+                by = "id_partido"
+              ) %>%
+              mutate(temp_eff = coalesce(competicion_temporada_m, competicion_temporada)) %>%
+              filter(
+                temp_eff == temporada_actual_jugadora,
+                !(es_partido_seleccion %in% TRUE),
+                !(equipo %in% if (exists("team_names_to_skip_mk")) team_names_to_skip_mk else character(0))
+              )
+            if (nrow(ap_temp_actual) > 0L) {
+              ap_temp_actual <- ap_temp_actual %>%
+                mutate(
+                  .f_dt = suppressWarnings(as.Date(trimws(as.character(fecha)), format = "%d.%m.%Y")),
+                  .id_n = suppressWarnings(as.numeric(id_partido))
+                ) %>%
+                arrange(desc(.f_dt), desc(.id_n))
+              current_club_mk <- as.character(ap_temp_actual$equipo[1])
+              if (!is.na(current_club_mk) && nzchar(current_club_mk)) {
+                info_items[[length(info_items) + 1]] <- tags$div(
+                  class = "bio-item",
+                  tags$div(class = "bio-icon", get_logo_tag(current_club_mk, css_class = "player-bio-club-logo", size = "sm", width = 24L, height = 24L)),
+                  tags$div(
+                    class = "bio-text",
+                    tags$span(class = "bio-label", tagList(t_html("team_type"), paste0(" (", temporada_actual_jugadora, ")"))),
+                    tags$span(class = "bio-value", tags$a(href = file.path("..", nombres_carpetas_relativos$timovi, paste0(generar_id_seguro(current_club_mk), ".html")), class = "player-bio-club-link", entity_name_spans(current_club_mk)))
+                  )
+                )
+              }
+            }
             if (!is.na(jugadora$nacionalidad) && nzchar(jugadora$nacionalidad)) {
               tiene_codigo_iso <- !is.na(jugadora$codigo_iso) && nzchar(jugadora$codigo_iso)
               icono_nacionalidad <- if (tiene_codigo_iso) {
@@ -2877,7 +3212,7 @@ normalize_team_name <- function(x) {
               info_items[[length(info_items) + 1]] <- tags$div(class = "bio-item", tags$div(class = "bio-icon", HTML('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="24" height="24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>')), tags$div(class = "bio-text", tags$span(class = "bio-label", t_html("player_birth_place")), tags$span(class = "bio-value", ciudad_traducida)))
             }
 
-            # --- 2. CONSTRUIR TARJETA DE ESTAD\u00cdSTICAS (L\u00d3GICA CORREGIDA) ---
+            # --- 2. TARJETA DE ESTAD\u00cdSTICAS DESTACADAS (SOLO TEMPORADA EN VIGOR) ---
             player_career_data <- career_summary_jugadoras_df %>% filter(id == id_j)
             if (!"equipo" %in% names(player_career_data)) player_career_data$equipo <- NA_character_
             player_career_data <- player_career_data %>%
@@ -2888,20 +3223,19 @@ normalize_team_name <- function(x) {
               )
             stats_summary_card_html <- NULL
             if (nrow(player_career_data) > 0) {
-              latest_season_info <- player_career_data %>%
-                filter(!str_detect(competicion_nombre, "\u041f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438|\u0411\u0430\u0440\u0430\u0436"), competicion_temporada != "") %>%
-                mutate(start_year = as.integer(substr(competicion_temporada, 1, 2))) %>%
-                arrange(desc(start_year)) %>%
-                slice(1)
+              current_season_rows <- player_career_data %>%
+                filter(
+                  competicion_temporada == temporada_actual_jugadora,
+                  equipo != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430",
+                  !str_detect(competicion_nombre, "\u041f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438|\u0411\u0430\u0440\u0430\u0436")
+                )
 
-              if (nrow(latest_season_info) > 0) {
-                latest_season <- latest_season_info$competicion_temporada[1]
+              if (nrow(current_season_rows) > 0) {
+                latest_season <- temporada_actual_jugadora
 
-                # CORRECCI\u00d3N 1: Se a\u00f1ade `Played` a la suma y se recalcula `SubOn`.
-                latest_season_stats <- player_career_data %>%
-                  filter(competicion_temporada == latest_season, !str_detect(competicion_nombre, "\u041f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438|\u0411\u0430\u0440\u0430\u0436")) %>%
+                latest_season_stats <- current_season_rows %>%
                   summarise(
-                    Played = sum(Played, na.rm = T), # <-- (A) A\u00d1ADIDO: Sumar los partidos jugados.
+                    Played = sum(Played, na.rm = T),
                     Starter = sum(Starter, na.rm = T),
                     Goals = sum(Goals, na.rm = T),
                     Yellows = sum(Yellows, na.rm = T),
@@ -2909,15 +3243,15 @@ normalize_team_name <- function(x) {
                   ) %>%
                   mutate(
                     Played = pmax(Played, Starter),
-                    SubOn = pmax(0, Played - Starter) # <-- (B) CORREGIDO: impedir valores negativos en SubOn.
+                    SubOn = pmax(0, Played - Starter)
                   )
 
+                if (latest_season_stats$Played > 0) {
                 stats_summary_card_html <- tags$div(
                   class = "stats-summary-card",
                   tags$div(class = "season-tag", latest_season),
                   tags$div(
                     class = "stats-grid",
-                    # CORRECCI\u00d3N 2: Se usa `Played` en lugar de `CalledUp` para "Apps".
                     tags$div(
                       class = "stat-item", HTML('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'),
                       tags$span(class = "stat-value", latest_season_stats$Played),
@@ -2950,13 +3284,70 @@ normalize_team_name <- function(x) {
                     )
                   )
                 )
+                }
               }
             }
 
-            # --- 3. CONSTRUIR EL ACORDE\u00d3N DE ESTAD\u00cdSTICAS ---
-
-            # Logo helper \u2014 uses centralized get_logo_tag() with "team-logo-small" class
+            # --- 2b. TABLA COMPACTA DE RESUMEN DE CARRERA POR TEMPORADA ---
             generar_logo_html <- function(nombre_equipo_mk) get_logo_tag(nombre_equipo_mk, css_class = "team-logo-small")
+            career_summary_table_html <- NULL
+            club_career_rows <- player_career_data %>%
+              filter(equipo != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430", competicion_temporada != "", nzchar(trimws(equipo))) %>%
+              group_by(competicion_temporada, equipo) %>%
+              summarise(
+                Played = sum(Played, na.rm = TRUE),
+                Starter = sum(Starter, na.rm = TRUE),
+                Minutes = sum(Minutes, na.rm = TRUE),
+                Goals = sum(Goals, na.rm = TRUE),
+                Yellows = sum(Yellows, na.rm = TRUE),
+                Reds = sum(Reds, na.rm = TRUE),
+                .groups = "drop"
+              ) %>%
+              mutate(start_year = suppressWarnings(as.integer(substr(competicion_temporada, 1, 2)))) %>%
+              arrange(desc(start_year), desc(Played), equipo)
+            if (nrow(club_career_rows) > 0L) {
+              tot_row <- if (nrow(club_career_rows) >= 2L) {
+                tags$tfoot(tags$tr(
+                  tags$td(colspan = "2", t_html("player_career_total")),
+                  tags$td(sum(club_career_rows$Played, na.rm = TRUE)),
+                  tags$td(sum(club_career_rows$Starter, na.rm = TRUE)),
+                  tags$td(sum(club_career_rows$Minutes, na.rm = TRUE)),
+                  tags$td(sum(club_career_rows$Goals, na.rm = TRUE)),
+                  tags$td(sum(club_career_rows$Yellows, na.rm = TRUE)),
+                  tags$td(sum(club_career_rows$Reds, na.rm = TRUE))
+                ))
+              } else {
+                NULL
+              }
+              career_summary_table_html <- tags$section(
+                class = "career-summary-section",
+                tags$h3(class = "career-summary-title", t_html("player_career_summary")),
+                tags$div(
+                  class = "table-scroll-wrapper",
+                  tags$table(
+                    class = "stats-table-season career-summary-table",
+                    tags$thead(tags$tr(map(tagList(
+                      t_html("player_season"), t_html("team_type"), t_html("player_apps"),
+                      t_html("player_starter"), t_html("player_mins"), t_html("player_goals"),
+                      HTML('<span class="card-icon-header yellow"></span>'), HTML('<span class="card-icon-header red"></span>')
+                    ), tags$th))),
+                    tags$tbody(map(seq_len(nrow(club_career_rows)), function(r_i) {
+                      cr <- club_career_rows[r_i, ]
+                      t_url <- file.path("..", nombres_carpetas_relativos$timovi, paste0(generar_id_seguro(cr$equipo), ".html"))
+                      tags$tr(
+                        tags$td(class = "career-season-cell", cr$competicion_temporada),
+                        tags$td(class = "team-cell-with-logo", generar_logo_html(cr$equipo), tags$a(href = t_url, entity_name_spans(cr$equipo))),
+                        tags$td(cr$Played), tags$td(cr$Starter), tags$td(cr$Minutes),
+                        tags$td(cr$Goals), tags$td(cr$Yellows), tags$td(cr$Reds)
+                      )
+                    })),
+                    tot_row
+                  )
+                )
+              )
+            }
+
+            # --- 3. CONSTRUIR EL ACORDE\u00d3N DE ESTAD\u00cdSTICAS ---
 
             career_accordion_html <- NULL
             if (nrow(player_career_data) > 0) {
@@ -2995,11 +3386,14 @@ normalize_team_name <- function(x) {
               all_seasons <- bind_rows(seasons_nat, seasons_club) %>%
                 mutate(start_year = if_else(type == "club", as.integer(substr(competicion_temporada, 1, 2)), 999L)) %>%
                 arrange(desc(start_year))
+              club_idx_vec <- which(all_seasons$type == "club")
+              default_open_season_idx <- if (length(club_idx_vec) > 0L) club_idx_vec[1] else 1L
 
               career_accordion_html <- tags$div(
                 class = "season-accordion-container",
                 tags$h3(t_html("player_stats_by_season")),
                 map(seq_len(nrow(all_seasons)), function(s_idx) {
+                  is_default_open <- (s_idx == default_open_season_idx)
                   season_info <- all_seasons[s_idx, ]
                   season_name <- season_info$competicion_temporada
                   if (length(season_name) != 1) return(NULL)
@@ -3180,10 +3574,11 @@ normalize_team_name <- function(x) {
                     }
                   }
                   tags$div(
-                    class = "season-accordion",
+                    class = if (is_default_open) "season-accordion active" else "season-accordion",
                     tags$div(class = "season-header", tags$span(class = "season-header-title", season_name), tags$span(class = "season-arrow")),
                     tags$div(
                       class = "season-content",
+                      style = if (is_default_open) "display: block;" else "display: none;",
                       tags$div(
                         class = "tab-nav",
                         tags$button(class = "tab-button active", `data-season-id` = season_id_safe, `data-tab-target` = "stats", t_html("tab_stats")),
@@ -3206,6 +3601,7 @@ normalize_team_name <- function(x) {
               )),
               tags$div(class = "player-profile-header-new", tags$div(class = "player-name-container", tags$h2(class = "player-name-new", player_name_spans(id_j))), if (length(info_items) > 0) tags$div(class = "player-bio", info_items)),
               stats_summary_card_html,
+              career_summary_table_html,
               career_accordion_html
             )
             pagina_jugadora_final <- crear_pagina_html(

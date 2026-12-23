@@ -1181,7 +1181,7 @@ a.match-list-row:hover { text-decoration: none; }
 /* ============================== */
 /* --- MATCH PAGE REDESIGN ---    */
 /* ============================== */
-.mp-container { max-width: 1040px; margin: 0 auto; }
+.mp-container { max-width: 100%; margin: 0 auto; }
 
 .mp-scoreboard { display: flex; justify-content: center; align-items: center; margin-bottom: 36px; }
 .mp-team { display: flex; align-items: center; flex: 1; }
@@ -2293,6 +2293,403 @@ a.h2h-duel-team-name:hover { color: var(--accent-strong); text-decoration: under
 }
 .archive-champ-name { color: var(--text-primary); }
 
+/* ==========================================================================
+   FASE 3: SELECTOR DE JORNADA, CUADRO DE COPA, CLASIFICACION CASA/FUERA,
+           PARTIDO EDITORIAL Y PERFIL DE JUGADORA
+   ========================================================================== */
+.comp-hub-round-select {
+  padding: 5px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 3px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  max-width: 72%;
+  text-align: center;
+  cursor: pointer;
+}
+.comp-hub-round-select:focus { outline: none; border-color: var(--accent-strong); }
+
+/* Clasificación: Total | Casa | Fuera + columna fija en móvil */
+.standings-toolbar { display: flex; align-items: center; margin: 4px 0 12px; }
+.standings-split-panel { display: none; }
+.standings-split-panel.active { display: block; }
+.standings-table .st-pts-col { font-weight: 700; color: var(--text-primary); }
+@media (max-width: 768px) {
+  .standings-table th:nth-child(1),
+  .standings-table td:nth-child(1) {
+    position: sticky;
+    left: 0;
+    min-width: 32px;
+    width: 32px;
+    z-index: 2;
+    background: var(--bg-surface);
+  }
+  .standings-table th:nth-child(2),
+  .standings-table td:nth-child(2) {
+    position: sticky;
+    left: 32px;
+    min-width: 148px;
+    z-index: 2;
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border-default);
+  }
+  .standings-table thead th:nth-child(1),
+  .standings-table thead th:nth-child(2) {
+    background: var(--bg-surface-muted);
+    z-index: 3;
+  }
+}
+
+/* Cuadro eliminatorio de Copa */
+.cup-bracket-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+.cup-bracket-grid {
+  display: grid;
+  gap: 28px;
+  min-width: 680px;
+  align-items: stretch;
+}
+.cup-bracket-grid.cols-2 { grid-template-columns: repeat(2, minmax(240px, 1fr)); min-width: 500px; }
+.cup-bracket-grid.cols-3 { grid-template-columns: repeat(3, minmax(220px, 1fr)); }
+.cup-bracket-grid.cols-4 { grid-template-columns: repeat(4, minmax(215px, 1fr)); min-width: 920px; gap: 22px; }
+.cup-bracket-grid.cols-4 .bracket-team { padding: 5px 7px; font-size: 0.81rem; }
+.cup-bracket-grid.cols-4 .bracket-round-matches { gap: 8px; }
+.bracket-round { display: flex; flex-direction: column; }
+.bracket-round-title {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  text-align: center;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-default);
+}
+.bracket-round-matches {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 12px;
+  flex: 1;
+}
+.bracket-match {
+  position: relative;
+  display: block;
+  border: 1px solid var(--border-default);
+  border-radius: 3px;
+  background: var(--bg-surface);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.12s ease;
+}
+a.bracket-match.is-clickable:hover { border-color: var(--accent-strong); text-decoration: none; }
+.bracket-match-meta {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface-raised);
+  font-variant-numeric: tabular-nums;
+}
+.bracket-team {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 0.84rem;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+.bracket-team:last-child { border-bottom: none; }
+.bracket-team.is-winner { font-weight: 700; color: var(--text-primary); background: var(--bg-surface-raised); }
+.bracket-team.is-loser { color: var(--text-muted); font-weight: 500; }
+.bracket-team-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.bracket-crest { width: 16px; height: 16px; object-fit: contain; flex-shrink: 0; }
+.bracket-team-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bracket-team-score { display: inline-flex; align-items: baseline; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.bracket-score-val { font-weight: 700; min-width: 14px; text-align: right; }
+.bracket-score-val.is-empty { color: var(--text-disabled); font-weight: 500; }
+.bracket-pen-val { font-size: 0.72rem; color: var(--text-muted); margin-left: 3px; font-weight: 600; }
+.bracket-round-r16 .bracket-match::after,
+.bracket-round-qf .bracket-match::after,
+.bracket-round-sf .bracket-match::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -12px;
+  width: 11px;
+  height: 1px;
+  background: var(--border-strong);
+}
+.bracket-round-r16 + .bracket-round-qf .bracket-match::before,
+.bracket-round-sf .bracket-match::before,
+.bracket-round-final .bracket-match::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -12px;
+  width: 11px;
+  height: 1px;
+  background: var(--border-strong);
+}
+.bracket-round:last-child .bracket-match::after { display: none; }
+
+/* Página de partido: marcador editorial, insignias sobrias y alineaciones tabulares */
+.mp-scoreboard {
+  padding: 18px 20px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: var(--bg-surface-raised);
+  margin-bottom: 24px;
+  gap: 12px;
+}
+.mp-team-name {
+  background: transparent;
+  color: var(--text-primary);
+  padding: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  border-radius: 0;
+}
+.mp-team-name a, .mp-team-name span { color: inherit; }
+.mp-team.is-loser .mp-team-name { color: var(--text-secondary); font-weight: 600; }
+a.mp-team-link {
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 6px 10px;
+  transition: background-color 0.12s ease;
+}
+a.mp-team-link:hover {
+  background-color: var(--bg-surface-hover);
+  text-decoration: none;
+}
+a.mp-team-link:hover .mp-team-name { color: var(--accent-strong); }
+.mp-score-container {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  padding: 10px 24px;
+}
+.mp-detail-with-icon { display: inline-flex; align-items: center; gap: 7px; }
+.mp-detail-ico { width: 15px; height: 15px; color: var(--text-muted); flex-shrink: 0; }
+
+.mp-role-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 2px;
+  border: 1px solid var(--border-default);
+  margin-left: 5px;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.mp-role-gk { background: var(--bg-surface-muted); color: var(--text-secondary); border-color: var(--border-strong); }
+.mp-role-cap { background: var(--accent-soft-bg); color: var(--accent-strong); border-color: var(--accent-strong); }
+
+.mp-lineup-list { list-style: none; padding: 0; margin: 0; }
+.mp-lineup li.mp-lineup-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.91rem;
+}
+.mp-lu-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.mp-lu-player { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.mp-lu-name { color: var(--text-primary); font-weight: 500; }
+.mp-lu-events {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.mp-pen-row { display: flex; align-items: center; gap: 8px; }
+.mp-pen-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 2px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.mp-pen-badge.is-scored { background: rgba(22, 163, 74, 0.14); color: #16a34a; border: 1px solid rgba(22, 163, 74, 0.35); }
+.mp-pen-badge.is-missed { background: rgba(220, 38, 38, 0.12); color: #dc2626; border: 1px solid rgba(220, 38, 38, 0.35); }
+.mp-pen-num { margin-left: auto; font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* Distribución en 2 columnas: goles y detalles (izq.) + cronología vertical (der.) */
+.mp-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(330px, 1fr) minmax(0, 1.35fr);
+  gap: 20px;
+  align-items: start;
+  margin-bottom: 30px;
+}
+.mp-timeline-col { min-width: 0; }
+.mp-timeline-col .mp-timeline-container { margin-bottom: 0; }
+.mp-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  position: sticky;
+  top: 16px;
+}
+.mp-side-col .mp-info-box { border-radius: 4px; border: 1px solid var(--border-default); padding: 14px 16px; }
+.mp-side-col .mp-referees-list { column-count: 2; column-gap: 14px; }
+.mp-match-info-single { grid-template-columns: 1fr; max-width: 680px; margin-left: auto; margin-right: auto; }
+@media (max-width: 1020px) {
+  .mp-side-col .mp-referees-list { column-count: 1; }
+}
+@media (max-width: 860px) {
+  .mp-overview-grid { grid-template-columns: 1fr; gap: 16px; }
+  .mp-side-col { position: static; }
+}
+
+/* Cronología vertical compacta en escritorio y móvil (bloque aislado para fácil ajuste) */
+.mp-timeline-container {
+  padding: 14px 16px 18px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: var(--bg-surface-raised);
+  margin-bottom: 28px;
+  box-shadow: none;
+  overflow-x: visible;
+}
+.mp-timeline-teams-hdr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  margin: 0 auto 10px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.mp-tl-hdr-home { display: flex; align-items: center; justify-content: flex-end; gap: 7px; text-align: right; min-width: 0; }
+.mp-tl-hdr-away { display: flex; align-items: center; justify-content: flex-start; gap: 7px; text-align: left; min-width: 0; }
+.mp-tl-hdr-logo { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
+.mp-timeline-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+  margin: 0 auto;
+  padding: 4px 0;
+}
+.mp-timeline-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  right: auto;
+  width: 1px;
+  height: auto;
+  background-color: var(--border-strong);
+  transform: translateX(-50%);
+  z-index: 1;
+}
+.mp-timeline-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);
+  grid-template-rows: auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  padding: 3px 0;
+}
+.mp-event-content, .mp-event-spacer { min-height: 0; height: auto; width: 100%; }
+.mp-timeline-event.home .mp-event-content {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: right;
+  gap: 8px;
+  padding: 0;
+}
+.mp-timeline-event.visitor .mp-event-content {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: left;
+  gap: 8px;
+  padding: 0;
+}
+.mp-timeline-event.home .player-stack { align-items: flex-end; }
+.mp-timeline-event.visitor .player-stack { align-items: flex-start; }
+.mp-timeline-event .event-icon { font-size: 0.95rem; margin: 0; flex-shrink: 0; display: inline-flex; align-items: center; }
+.mp-timeline-event .player-name { font-size: 0.86rem; font-weight: 600; }
+.mp-timeline-event .sub-name { font-size: 0.76rem; }
+.mp-minute {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  min-width: 38px;
+  justify-self: center;
+}
+@media (max-width: 768px) {
+  .mp-scoreboard { padding: 14px 10px; }
+  .mp-team-name { font-size: 0.88rem; }
+}
+
+/* Perfil de jugadora: club de temporada en vigor y tabla resumen de carrera */
+.player-bio-club-logo { width: 24px; height: 24px; object-fit: contain; filter: var(--crest-halo); }
+.player-bio-club-link { color: var(--accent-strong); text-decoration: none; }
+.player-bio-club-link:hover { text-decoration: underline; }
+.career-summary-section { margin: 0 0 28px; }
+.career-summary-title {
+  margin: 0 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 1.05rem;
+  color: var(--text-primary);
+}
+.career-summary-table .career-season-cell { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.career-summary-table tfoot td {
+  border-top: 2px solid var(--border-default);
+  border-bottom: none;
+  font-weight: 700;
+  background: var(--bg-surface-raised);
+  color: var(--text-primary);
+}
+
 )"
 
 
@@ -2394,6 +2791,7 @@ document.addEventListener('DOMContentLoaded', function() {
   initializeHomePage();
   initializeClubsDirectory();
   initializePlayersDirectory();
+  initializeStandingsSplitToggle();
 
   if (document.getElementById('team-page-data')) initializeTeamProfilePage();
   if (document.getElementById('competition-hub-data')) initializeCompetitionHub();
@@ -2479,6 +2877,7 @@ function switchLanguage(langCode, save = true) {
     }
   }
   if (document.getElementById('competition-hub-data')) {
+    if (typeof window.syncHubRoundSelect === 'function') window.syncHubRoundSelect();
     if (typeof renderScheduleRound === 'function') renderScheduleRound(window.currentRoundIndex || 0);
     if (typeof renderStatsTable === 'function') {
         const activeTab = document.querySelector('.comp-hub-tab-btn.active');
@@ -3126,6 +3525,20 @@ function initializePlayersDirectory() {
 // ==========================================================================
 // UTILIDADES UI
 // ==========================================================================
+function initializeStandingsSplitToggle() {
+  document.querySelectorAll('.standings-split-widget').forEach(widget => {
+    const toggle = widget.querySelector('.standings-split-toggle');
+    if (!toggle) return;
+    toggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-standings-split]');
+      if (!btn) return;
+      const target = btn.dataset.standingsSplit;
+      toggle.querySelectorAll('[data-standings-split]').forEach(b => b.classList.toggle('active', b === btn));
+      widget.querySelectorAll('.standings-split-panel').forEach(p => p.classList.toggle('active', p.dataset.splitPanel === target));
+    });
+  });
+}
+
 function initializeMobileMenu() {
   const hamburger = document.getElementById('hamburger-icon');
   const nav = document.querySelector('.navbar');
@@ -5246,6 +5659,7 @@ function initializeCompetitionHub() {
   const t = hubData.translations;
   let currentRoundIndex = 0;
   const roundTitleEl = document.getElementById('comp-hub-round-title');
+  const roundSelectEl = document.getElementById('comp-hub-round-select');
   const matchesContainerEl = document.getElementById('comp-hub-schedule-matches');
   const prevRoundBtn = document.getElementById('comp-hub-prev-round');
   const nextRoundBtn = document.getElementById('comp-hub-next-round');
@@ -5253,10 +5667,41 @@ function initializeCompetitionHub() {
   const statsTabButtons = document.querySelectorAll('.comp-hub-tab-btn');
   const statsPanels = { goleadoras: document.getElementById('comp-hub-stats-content-goleadoras'), tarjetas: document.getElementById('comp-hub-stats-content-tarjetas'), porteras: document.getElementById('comp-hub-stats-content-porteras') };
 
+  function getLocalizedRoundOptionText(htmlStr, lang) {
+    if (!htmlStr) return '';
+    const keepLat = lang !== 'mk';
+    const stripped = String(htmlStr).replace(
+      /<span[^>]*class="[^"]*\blang-(mk|sq|es|en|lat)\b[^"]*"[^>]*>[\s\S]*?<\/span>/gi,
+      (full, code) => (code === lang || (keepLat && code === 'lat')) ? full : ''
+    );
+    const tmp = document.createElement('div');
+    tmp.innerHTML = stripped;
+    return (tmp.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function syncHubRoundSelect() {
+    if (!roundSelectEl) return;
+    if (!Array.isArray(hubData.jornadas_data) || hubData.jornadas_data.length <= 1) {
+      roundSelectEl.style.display = 'none';
+      if (roundTitleEl) roundTitleEl.style.display = '';
+      return;
+    }
+    roundSelectEl.innerHTML = hubData.jornadas_data.map((r, idx) => {
+      const label = getLocalizedRoundOptionText(r.jornada_nombre || '', currentLang) || String(r.jornada_id_raw || idx + 1);
+      return `<option value="${idx}">${escapeSearchHtml(label)}</option>`;
+    }).join('');
+    roundSelectEl.value = String(currentRoundIndex);
+    roundSelectEl.style.display = '';
+    if (roundTitleEl) roundTitleEl.style.display = 'none';
+  }
+
   function renderScheduleRound(roundIndex) {
     const roundData = hubData.jornadas_data[roundIndex];
     if (!roundData) return;
-    roundTitleEl.innerHTML = roundData.jornada_nombre;
+    if (roundTitleEl) roundTitleEl.innerHTML = roundData.jornada_nombre;
+    if (roundSelectEl && roundSelectEl.style.display !== 'none') {
+      roundSelectEl.value = String(roundIndex);
+    }
     prevRoundBtn.disabled = (roundIndex === 0);
     nextRoundBtn.disabled = (roundIndex === hubData.jornadas_data.length - 1);
     matchesContainerEl.innerHTML = '';
@@ -5304,6 +5749,16 @@ function initializeCompetitionHub() {
 
   prevRoundBtn.addEventListener('click', () => { if (currentRoundIndex > 0) { currentRoundIndex--; window.currentRoundIndex = currentRoundIndex; renderScheduleRound(currentRoundIndex); } });
   nextRoundBtn.addEventListener('click', () => { if (currentRoundIndex < hubData.jornadas_data.length - 1) { currentRoundIndex++; window.currentRoundIndex = currentRoundIndex; renderScheduleRound(currentRoundIndex); } });
+  if (roundSelectEl) {
+    roundSelectEl.addEventListener('change', () => {
+      const idx = parseInt(roundSelectEl.value, 10);
+      if (!isNaN(idx) && idx >= 0 && idx < hubData.jornadas_data.length) {
+        currentRoundIndex = idx;
+        window.currentRoundIndex = currentRoundIndex;
+        renderScheduleRound(currentRoundIndex);
+      }
+    });
+  }
   if (statsTabsContainer) {
     statsTabsContainer.addEventListener('click', (e) => {
       const targetButton = e.target.closest('.comp-hub-tab-btn');
@@ -5442,7 +5897,9 @@ function initializeCompetitionHub() {
   if (defaultRoundRaw) { const foundIndex = hubData.jornadas_data.findIndex(j => j.jornada_id_raw === defaultRoundRaw); if (foundIndex !== -1) initialIndex = foundIndex; }
   currentRoundIndex = initialIndex;
   window.currentRoundIndex = currentRoundIndex; // Store globally for switchLanguage
+  window.syncHubRoundSelect = syncHubRoundSelect;
   window.renderScheduleRound = renderScheduleRound;
+  syncHubRoundSelect();
   window.renderStatsTable = renderStatsTable;
   window.hubData = hubData; // Expose for snapshot
   window.resolveDefaultRoundRaw = resolveDefaultRoundRaw;

@@ -321,3 +321,10 @@ players_search_placeholder,Филтрирај фудбалерка...,Filtro loj
 archive_champion_label,Шампион,Kampion,Campeón,Champion
 archive_winner_label,Победник,Fitues,Ganador,Winner
 search_close_btn,Затвори пребарување,Mbyll kërkimin,Cerrar búsqueda,Close search
+standings_split_all,Вкупно,Gjithsej,Total,Total
+standings_split_home,Дома,Shtëpi,Casa,Home
+standings_split_away,Гости,Mysafir,Fuera,Away
+cup_bracket_title,Нокаут фаза,Faza eliminatore,Cuadro eliminatorio,Knockout bracket
+badge_gk,ГМ,P,POR,GK
+badge_cap,К,K,C,C
+player_career_total,Вкупно,Gjithsej,Total,Total
