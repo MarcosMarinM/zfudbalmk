@@ -152,13 +152,19 @@ html[data-theme="dark"] body {
 }
 
 .container {
-  max-width: 960px;
-  margin: 20px auto;
-  padding: 24px;
+  max-width: 1200px;
+  margin: 18px auto;
+  padding: 24px 28px;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: 6px;
   box-shadow: var(--shadow-md);
+}
+@media (max-width: 1240px) {
+  .container {
+    margin: 12px 16px;
+    padding: 22px 22px;
+  }
 }
 @media (max-width: 600px) {
   .container {
@@ -497,8 +503,43 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 .score { font-weight: 700; font-size: 1.05rem; color: var(--accent-strong); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .score-separator, .score-separator-placeholder, .score-separator-cancelled { font-size: 1rem; color: var(--accent-strong); line-height: 0.5; }
 .score-separator-placeholder { visibility: hidden; }
+.score-separator-scheduled { font-size: 0.78rem; font-weight: 700; color: var(--text-muted); line-height: 1.1; margin: 2px 0; font-variant-numeric: tabular-nums; }
 .score-separator-cancelled { font-style: italic; font-size: 0.78rem; color: var(--text-muted); margin: 8px 0; }
 .match-block.cancelled { opacity: 0.7; pointer-events: none; cursor: default; }
+.match-block.scheduled { cursor: default; }
+.match-row.is-winner .name { font-weight: 700; color: var(--text-primary); }
+.match-row.is-winner .score { color: var(--accent-strong); font-weight: 800; }
+.match-row.is-loser .name { font-weight: 500; color: var(--text-secondary); }
+.match-row.is-loser .score { color: var(--text-muted); font-weight: 600; }
+.results-header-actions { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.home-round-toggle .seg-btn { padding: 4px 10px; font-size: 0.78rem; }
+.home-results-panel { display: none; }
+.home-results-panel.active { display: block; }
+.results-carousel-wrap { position: relative; display: flex; align-items: center; gap: 6px; }
+.results-carousel-wrap .results-scroll-container { flex: 1; min-width: 0; }
+.results-scroll-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 54px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-default);
+  border-radius: 3px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  margin-bottom: 14px;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.results-scroll-btn.visible { display: inline-flex; }
+.results-scroll-btn:hover { background: var(--bg-surface-hover); border-color: var(--accent-strong); color: var(--accent-strong); }
+.results-scroll-btn:disabled { opacity: 0.35; cursor: default; border-color: var(--border-subtle); color: var(--text-disabled); }
+@media (max-width: 680px) { .results-scroll-btn.visible { display: none; } }
 .results-scroll-container::-webkit-scrollbar { height: 8px; }
 .results-scroll-container::-webkit-scrollbar-track { background: var(--bg-surface-muted); border-radius: 4px; }
 .results-scroll-container::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
@@ -518,8 +559,10 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 .mini-standings-table .pos-cell.zone-relegation { border-left-width: 3px; }
 .mini-standings-table .logo-cell { width: 20px; padding-right: 4px; padding-left: 0; }
 .mini-standings-table .abbr-cell { text-align: left; font-weight: 600; }
+.mini-standings-club-link { color: var(--text-primary); text-decoration: none; font-weight: 600; }
+.mini-standings-club-link:hover { color: var(--accent-strong); text-decoration: underline; }
 .mini-standings-table .pts-cell { font-weight: 700; }
-@media (max-width: 900px) { .standings-grid-container { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 1024px) { .standings-grid-container { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 500px) {
   .standings-grid-container { grid-template-columns: 1fr; }
   .competition-title { font-size: 1.3rem; }
@@ -580,9 +623,10 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 .letter-nav a.active { background-color: var(--accent-brand); color: var(--text-on-accent); border-color: var(--accent-brand); }
 .letter-group { display: none; }
 .letter-group.active { display: block; }
-.player-list ul, .team-list ul, .players-alphabetical-list ul { list-style: none; padding: 0; columns: 3; column-gap: 20px; }
+.player-list ul, .team-list ul, .players-alphabetical-list ul { list-style: none; padding: 0; columns: 4; column-gap: 20px; }
 .player-list li, .team-list li, .players-alphabetical-list li { padding: 5px 0; break-inside: avoid; }
 .team-list-link { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 980px) { .player-list ul, .team-list ul, .players-alphabetical-list ul { columns: 3; } }
 @media (max-width: 768px) { .player-list ul, .team-list ul, .players-alphabetical-list ul { columns: 2; } }
 @media (max-width: 480px) { .player-list ul, .team-list ul, .players-alphabetical-list ul { columns: 1; } }
 
@@ -1137,7 +1181,7 @@ a.match-list-row:hover { text-decoration: none; }
 /* ============================== */
 /* --- MATCH PAGE REDESIGN ---    */
 /* ============================== */
-.mp-container { max-width: 960px; margin: 0 auto; }
+.mp-container { max-width: 1040px; margin: 0 auto; }
 
 .mp-scoreboard { display: flex; justify-content: center; align-items: center; margin-bottom: 36px; }
 .mp-team { display: flex; align-items: center; flex: 1; }
@@ -1291,7 +1335,7 @@ a.match-list-row:hover { text-decoration: none; }
 /* ============================== */
 /* --- STADIUM / REF / STAFF ---  */
 /* ============================== */
-.sp-container { max-width: 960px; margin: 0 auto; }
+.sp-container { max-width: 100%; margin: 0 auto; }
 .sp-header { text-align: center; margin-bottom: 28px; padding-bottom: 18px; border-bottom: 2px solid var(--border-subtle); }
 .sp-header h2 { font-size: 1.7rem; color: var(--accent-strong); border-bottom: none; padding-bottom: 0; margin: 0 0 5px 0; }
 .sp-header .sp-subtitle { font-size: 0.9rem; color: var(--text-muted); }
@@ -1995,6 +2039,260 @@ a.h2h-duel-team-name:hover { color: var(--accent-strong); text-decoration: under
   .team-form-strip { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 }
 
+/* ==========================================================================
+   MIGAS DE PAN, SUBNAVEGACION DE COMPETICION, BUSCADOR Y DIRECTORIOS SOBRIOS
+   ========================================================================== */
+.breadcrumb-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 8px 0 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.breadcrumb-trail { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.breadcrumb-link { color: var(--text-secondary); font-weight: 500; text-decoration: none; }
+.breadcrumb-link:hover { color: var(--accent-strong); text-decoration: underline; }
+.breadcrumb-parent { color: var(--text-muted); font-weight: 500; }
+.breadcrumb-sep { color: var(--text-disabled); user-select: none; }
+.breadcrumb-current { color: var(--text-primary); font-weight: 600; }
+.breadcrumb-right { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+.comp-season-switch-wrap { display: inline-flex; align-items: center; gap: 7px; }
+.comp-season-switch-lbl {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+.comp-season-select {
+  padding: 4px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 3px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.comp-season-select:focus { outline: none; border-color: var(--accent-strong); }
+
+.comp-subnav {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  border-bottom: 1px solid var(--border-default);
+  margin: 0 0 18px 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.comp-subnav-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+.comp-subnav-link:hover { color: var(--text-primary); text-decoration: none; }
+.comp-subnav-link.active {
+  color: var(--accent-strong);
+  border-bottom-color: var(--accent-strong);
+  font-weight: 700;
+}
+
+/* Buscador agrupado y panel no destructivo */
+.search-group-header {
+  padding: 6px 12px 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background: var(--bg-surface-raised);
+  border-bottom: 1px solid var(--border-subtle);
+}
+#search-suggestions a.search-suggestion-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+}
+#search-suggestions a.search-suggestion-item.is-active,
+#search-suggestions a.search-suggestion-item:hover {
+  background: var(--bg-surface-hover);
+  color: var(--accent-strong);
+}
+.search-item-crest { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
+.search-results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 2px solid var(--border-default);
+  padding-bottom: 10px;
+  margin-bottom: 16px;
+}
+.search-results-header h2 { margin: 0; padding: 0; border: none; font-size: 1.35rem; }
+.search-close-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.search-close-btn:hover { border-color: var(--accent-strong); color: var(--accent-strong); }
+.search-results-group-title {
+  margin: 18px 0 8px;
+  padding: 0 0 4px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+#search-results-list ul { list-style: none; padding: 0; margin: 0; }
+#search-results-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 8px 12px;
+  background: var(--bg-surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+}
+#search-results-list a { font-size: 0.96rem; }
+
+/* Directorios sobrios de clubes y jugadoras */
+.directory-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0 18px;
+}
+.directory-filter-input {
+  flex: 1 1 220px;
+  max-width: 340px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.88rem;
+}
+.directory-filter-input:focus { outline: none; border-color: var(--accent-strong); }
+.directory-count-meta {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+.clubs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 8px;
+}
+.club-dir-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  background: var(--bg-surface-raised);
+  color: var(--text-primary);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.9rem;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.club-dir-card:hover {
+  border-color: var(--accent-strong);
+  background: var(--bg-surface-hover);
+  color: var(--accent-strong);
+  text-decoration: none;
+}
+.club-dir-logo { width: 32px; height: 32px; object-fit: contain; flex-shrink: 0; filter: var(--crest-halo); }
+.club-dir-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Archivo histórico con palmarés sobrio (un acordeón por temporada, categorías planas) */
+.archive-season-accordion { border-radius: 4px; margin-bottom: 10px; }
+.archive-season-body { padding: 8px 16px 12px; }
+.archive-cat-group { margin-top: 12px; }
+.archive-cat-group:first-child { margin-top: 0; }
+.archive-cat-heading {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 2px 0 5px;
+  border-bottom: 1px solid var(--border-default);
+  margin-bottom: 2px;
+}
+.archive-season-container { margin-left: 0; margin-bottom: 0; }
+.archive-season-container ul.archive-comp-list { list-style: none; padding: 0; margin: 0; }
+.archive-comp-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 8px 4px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.archive-comp-item:last-child { border-bottom: none; }
+.archive-comp-link { font-weight: 600; color: var(--accent-strong); }
+.archive-champ-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 3px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.archive-champ-link:hover { border-color: var(--accent-strong); text-decoration: none; }
+.archive-champ-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  padding-right: 4px;
+  border-right: 1px solid var(--border-subtle);
+}
+.archive-champ-name { color: var(--text-primary); }
+
 )"
 
 
@@ -2093,6 +2391,9 @@ document.addEventListener('DOMContentLoaded', function() {
   initializeSearch();
   initializeMobileMenu();
   initializePlayerProfileInteractions();
+  initializeHomePage();
+  initializeClubsDirectory();
+  initializePlayersDirectory();
 
   if (document.getElementById('team-page-data')) initializeTeamProfilePage();
   if (document.getElementById('competition-hub-data')) initializeCompetitionHub();
@@ -2119,8 +2420,15 @@ function switchLanguage(langCode, save = true) {
     btn.classList.toggle('active', btn.dataset.lang === langCode);
   });
 
-  // 3. Update non-HTML attributes (placeholders)
+  // 3. Update browser tab title & non-HTML attributes (placeholders)
   try {
+    const pageTitleRaw = document.body.dataset.pageTitle;
+    if (pageTitleRaw) {
+      const titles = JSON.parse(pageTitleRaw);
+      if (titles && (titles[langCode] || titles.mk)) {
+        document.title = titles[langCode] || titles.mk;
+      }
+    }
     const searchPromptRaw = document.body.dataset.searchPromptMsg;
     if (searchPromptRaw) {
       const searchPrompt = JSON.parse(searchPromptRaw);
@@ -2129,10 +2437,18 @@ function switchLanguage(langCode, save = true) {
         searchInput.placeholder = searchPrompt[langCode];
       }
     }
+    document.querySelectorAll('input[data-placeholders]').forEach(inp => {
+      try {
+        const ph = JSON.parse(inp.dataset.placeholders);
+        if (ph && ph[langCode]) inp.placeholder = ph[langCode];
+      } catch (err) {}
+    });
   } catch(e) { console.error('Error parsing dataset JSON', e); }
 
-  // 4. Sync alphabetical list blocks (teams/players pages)
+  // 4. Sync alphabetical list blocks & directories (teams/players pages)
   updateAlphabetBlocksForLanguage(langCode);
+  if (typeof window.refreshClubsDirectory === 'function') window.refreshClubsDirectory();
+  if (typeof window.refreshPlayersDirectory === 'function') window.refreshPlayersDirectory();
 
   // 5. Update URL with ?lang= parameter
   const url = new URL(window.location);
@@ -2144,9 +2460,10 @@ function switchLanguage(langCode, save = true) {
   if (searchInput && searchInput.value.trim().length >= 2) {
     const suggestionsEl = document.getElementById('search-suggestions');
     if (suggestionsEl && suggestionsEl.style.display === 'block') {
-      handleSearchInput({ target: searchInput, key: '' });
+      renderSearchSuggestionsForValue(searchInput.value.trim());
     }
-    if (document.getElementById('search-results-list')) {
+    const panelEl = document.getElementById('search-results-panel');
+    if (panelEl && panelEl.style.display === 'block') {
       showSearchResults();
     }
   }
@@ -2316,20 +2633,138 @@ function ensureSearchDataLoaded() {
   return searchDataPromise;
 }
 
+const SEARCH_TYPE_ORDER = ['t', 'c', 'p', 'r', 's', 'f'];
+let searchActiveIndex = -1;
+
+function getSearchClubCrestHtml(item) {
+  if (!item || !item._v2 || item._t !== 't' || !item._mk) return '';
+  const src = `https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@main/Logos/64/${encodeURIComponent(item._mk)}.webp`;
+  return `<img class="search-item-crest" src="${src}" width="18" height="18" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'">`;
+}
+
+function getSearchItemTypeCode(item) {
+  if (item._v2) return item._t || 'p';
+  const tid = String(item.target_id || '');
+  if (tid.startsWith('equipo-')) return 't';
+  if (tid.startsWith('menu-competicion-')) return 'c';
+  if (tid.startsWith('jugadora-')) return 'p';
+  if (tid.startsWith('arbitro-')) return 'r';
+  if (tid.startsWith('staff-')) return 'f';
+  return 's';
+}
+
+function groupSearchMatches(matches, limitTotal) {
+  const buckets = new Map();
+  SEARCH_TYPE_ORDER.forEach(code => buckets.set(code, []));
+  matches.forEach(item => {
+    const code = getSearchItemTypeCode(item);
+    if (!buckets.has(code)) buckets.set(code, []);
+    buckets.get(code).push(item);
+  });
+  const nonEmpty = SEARCH_TYPE_ORDER.filter(c => (buckets.get(c) || []).length > 0);
+  const groups = [];
+  if (!limitTotal) {
+    nonEmpty.forEach(c => groups.push({ code: c, items: buckets.get(c) }));
+    return groups;
+  }
+  const perGroupCap = nonEmpty.length <= 1 ? limitTotal : Math.max(3, Math.ceil(limitTotal / nonEmpty.length));
+  let remaining = limitTotal;
+  nonEmpty.forEach(c => {
+    if (remaining <= 0) return;
+    const take = buckets.get(c).slice(0, Math.min(perGroupCap, remaining));
+    if (take.length > 0) {
+      groups.push({ code: c, items: take });
+      remaining -= take.length;
+    }
+  });
+  return groups;
+}
+
+function closeSearchResultsPanel() {
+  const panel = document.getElementById('search-results-panel');
+  const mainContent = document.getElementById('main-content');
+  if (panel) {
+    panel.style.display = 'none';
+    panel.innerHTML = '';
+  }
+  if (mainContent) mainContent.style.display = '';
+}
+
+function updateSearchActiveHighlight(suggestionsContainer) {
+  if (!suggestionsContainer) return;
+  const links = suggestionsContainer.querySelectorAll('a.search-suggestion-item');
+  links.forEach((a, idx) => {
+    a.classList.toggle('is-active', idx === searchActiveIndex);
+    if (idx === searchActiveIndex) a.scrollIntoView({ block: 'nearest' });
+  });
+}
+
 function initializeSearch() {
   const searchInput = document.getElementById('search-input');
 
   if (searchInput) {
     searchInput.addEventListener('focus', ensureSearchDataLoaded, { once: true });
     searchInput.addEventListener('mouseenter', ensureSearchDataLoaded, { once: true });
-    searchInput.addEventListener('keyup', function(event) { handleSearchInput(event); });
+    searchInput.addEventListener('keydown', function(event) {
+      const suggestionsContainer = document.getElementById('search-suggestions');
+      const isOpen = suggestionsContainer && suggestionsContainer.style.display === 'block';
+      const links = isOpen ? suggestionsContainer.querySelectorAll('a.search-suggestion-item') : [];
+      if (event.key === 'ArrowDown' && links.length > 0) {
+        event.preventDefault();
+        searchActiveIndex = (searchActiveIndex + 1) % links.length;
+        updateSearchActiveHighlight(suggestionsContainer);
+        return;
+      }
+      if (event.key === 'ArrowUp' && links.length > 0) {
+        event.preventDefault();
+        searchActiveIndex = (searchActiveIndex <= 0 ? links.length - 1 : searchActiveIndex - 1);
+        updateSearchActiveHighlight(suggestionsContainer);
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        if (isOpen && searchActiveIndex >= 0 && links[searchActiveIndex]) {
+          window.location.href = links[searchActiveIndex].href;
+          return;
+        }
+        showSearchResults();
+        return;
+      }
+      if (event.key === 'Escape') {
+        if (suggestionsContainer) suggestionsContainer.style.display = 'none';
+        searchActiveIndex = -1;
+        closeSearchResultsPanel();
+      }
+    });
+    searchInput.addEventListener('input', function(event) { handleSearchInput(event); });
   }
+
+  document.addEventListener('keydown', function(event) {
+    if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const tag = (event.target && event.target.tagName || '').toLowerCase();
+      if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' && searchInput) {
+        event.preventDefault();
+        ensureSearchDataLoaded();
+        searchInput.focus();
+        searchInput.select();
+      }
+    } else if (event.key === 'Escape') {
+      const panel = document.getElementById('search-results-panel');
+      if (panel && panel.style.display === 'block') closeSearchResultsPanel();
+    }
+  });
 
   document.addEventListener('click', function(event) {
       const searchContainer = document.querySelector('.search-container');
       if (searchContainer && !searchContainer.contains(event.target)) {
         const suggestions = document.getElementById('search-suggestions');
         if(suggestions) suggestions.style.display = 'none';
+        searchActiveIndex = -1;
+      }
+      const closeBtn = event.target.closest('#search-close-btn');
+      if (closeBtn) {
+        closeSearchResultsPanel();
+        return;
       }
       const clickableRow = event.target.closest('.clickable-row, .sp-clickable-row, .player-roster-table tbody tr');
       if (clickableRow && clickableRow.dataset.href) {
@@ -2351,20 +2786,29 @@ function matchesSearchQuery(item, normalizedInput) {
   return tokens.every(tok => item._n.includes(tok));
 }
 
+function getGroupHeaderLabel(code) {
+  const map = searchTypeLabels[code] || {};
+  return escapeSearchHtml(map[currentLang] || map.mk || map.en || '');
+}
+
 function renderSearchSuggestionsForValue(rawInput) {
   const suggestionsContainer = document.getElementById('search-suggestions');
   if (!suggestionsContainer) return;
+  searchActiveIndex = -1;
   if (rawInput.length < 2) { suggestionsContainer.style.display = 'none'; return; }
   const normalizedInput = normalizeForSearch(rawInput);
-  const matches = searchData.filter(item => matchesSearchQuery(item, normalizedInput)).slice(0, 10);
-  if (matches.length > 0) {
-    suggestionsContainer.innerHTML = '';
-    matches.forEach(item => {
-      const link = document.createElement('a');
-      link.href = getSearchItemHref(item);
-      link.innerHTML = `${getSearchItemLabelHtml(item)} <span class="search-result-type">(${getSearchItemTypeHtml(item)})</span>`;
-      suggestionsContainer.appendChild(link);
+  const allMatches = searchData.filter(item => matchesSearchQuery(item, normalizedInput));
+  const groups = groupSearchMatches(allMatches, 12);
+  if (groups.length > 0) {
+    let html = '';
+    groups.forEach(g => {
+      const hdr = getGroupHeaderLabel(g.code);
+      if (hdr) html += `<div class="search-group-header">${hdr}</div>`;
+      g.items.forEach(item => {
+        html += `<a class="search-suggestion-item" role="option" href="${getSearchItemHref(item)}">${getSearchClubCrestHtml(item)}<span>${getSearchItemLabelHtml(item)}</span></a>`;
+      });
     });
+    suggestionsContainer.innerHTML = html;
     suggestionsContainer.style.display = 'block';
   } else {
     suggestionsContainer.style.display = 'none';
@@ -2376,7 +2820,11 @@ function handleSearchInput(event) {
     const rawInput = inputEl ? inputEl.value.trim() : '';
     const suggestionsContainer = document.getElementById('search-suggestions');
     if (event.key === 'Enter') { if (event.preventDefault) event.preventDefault(); showSearchResults(); return; }
-    if (rawInput.length < 2) { if (suggestionsContainer) suggestionsContainer.style.display = 'none'; return; }
+    if (rawInput.length < 2) {
+      if (suggestionsContainer) suggestionsContainer.style.display = 'none';
+      searchActiveIndex = -1;
+      return;
+    }
     if (!searchDataLoaded) {
       ensureSearchDataLoaded().then(() => {
         const curVal = inputEl ? inputEl.value.trim() : '';
@@ -2391,26 +2839,288 @@ function showSearchResults() {
     const inputEl = document.getElementById('search-input');
     const rawInput = inputEl ? inputEl.value.trim() : '';
     const suggestionsContainer = document.getElementById('search-suggestions');
+    const panel = document.getElementById('search-results-panel');
     const mainContent = document.getElementById('main-content');
+    const targetEl = panel || mainContent;
     const body = document.body;
     if (suggestionsContainer) suggestionsContainer.style.display = 'none';
+    searchActiveIndex = -1;
     const titleObj = JSON.parse(body.dataset.searchResultsTitle || '{"mk":"Search"}');
     const noResultsObj = JSON.parse(body.dataset.noSearchResultsMsg || '{"mk":"No results"}');
     const promptObj = JSON.parse(body.dataset.searchPromptMsg || '{"mk":"Type more"}');
-    if (rawInput.length < 2) { mainContent.innerHTML = `<h2>${promptObj[currentLang] || 'Please enter at least 2 characters'}</h2>`; return; }
+    const closeObj = JSON.parse(body.dataset.searchCloseLabel || '{"mk":"Close"}');
+    const closeLabel = escapeSearchHtml(closeObj[currentLang] || closeObj.mk || 'Close');
+    const closeBtnHtml = panel ? `<button type="button" id="search-close-btn" class="search-close-btn">${closeLabel}</button>` : '';
+
+    if (rawInput.length < 2) {
+      targetEl.innerHTML = `<div class="search-results-header"><h2>${promptObj[currentLang] || 'Please enter at least 2 characters'}</h2>${closeBtnHtml}</div>`;
+      if (panel && mainContent) { panel.style.display = 'block'; mainContent.style.display = 'none'; }
+      return;
+    }
     if (!searchDataLoaded) {
       ensureSearchDataLoaded().then(() => { showSearchResults(); });
       return;
     }
     const normalizedInput = normalizeForSearch(rawInput);
     const matches = searchData.filter(item => matchesSearchQuery(item, normalizedInput));
-    let resultsHtml = `<h2>${titleObj[currentLang] || 'Search results for'}: "${escapeSearchHtml(rawInput)}"</h2>`;
-    if (matches.length > 0) {
-        resultsHtml += '<div id="search-results-list"><ul>';
-        matches.forEach(item => { resultsHtml += `<li><a href="${getSearchItemHref(item)}">${getSearchItemLabelHtml(item)}</a> <span class="search-result-type">(${getSearchItemTypeHtml(item)})</span></li>`; });
-        resultsHtml += '</ul></div>';
-    } else { resultsHtml += `<p>${noResultsObj[currentLang] || 'No results found.'}</p>`; }
-    mainContent.innerHTML = resultsHtml;
+    const groups = groupSearchMatches(matches, 0);
+    let resultsHtml = `<div class="search-results-header"><h2>${titleObj[currentLang] || 'Search results for'}: "${escapeSearchHtml(rawInput)}" (${matches.length})</h2>${closeBtnHtml}</div>`;
+    if (groups.length > 0) {
+      resultsHtml += '<div id="search-results-list">';
+      groups.forEach(g => {
+        const hdr = getGroupHeaderLabel(g.code);
+        if (hdr) resultsHtml += `<h3 class="search-results-group-title">${hdr} (${g.items.length})</h3>`;
+        resultsHtml += '<ul>';
+        g.items.forEach(item => {
+          resultsHtml += `<li>${getSearchClubCrestHtml(item)}<a href="${getSearchItemHref(item)}">${getSearchItemLabelHtml(item)}</a></li>`;
+        });
+        resultsHtml += '</ul>';
+      });
+      resultsHtml += '</div>';
+    } else {
+      resultsHtml += `<p>${noResultsObj[currentLang] || 'No results found.'}</p>`;
+    }
+    targetEl.innerHTML = resultsHtml;
+    if (panel && mainContent) {
+      panel.style.display = 'block';
+      mainContent.style.display = 'none';
+    }
+}
+
+// ==========================================================================
+// PORTADA: PROXIMA JORNADA (DESDE 1 DIA ANTES) Y CARRUSEL CON FLECHAS
+// ==========================================================================
+function getTodaySkopjeEpochDay() {
+  try {
+    const ymd = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Skopje', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date());
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+    if (m) return Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000);
+  } catch (e) {}
+  const now = new Date();
+  return Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+}
+
+function initializeHomePage() {
+  const blocks = document.querySelectorAll('.competition-results-block');
+  if (!blocks.length) return;
+  const todayDay = getTodaySkopjeEpochDay();
+
+  const syncCarouselArrows = (wrap) => {
+    const scroller = wrap.querySelector('.results-scroll-container');
+    const prevBtn = wrap.querySelector('.results-scroll-prev');
+    const nextBtn = wrap.querySelector('.results-scroll-next');
+    if (!scroller || !prevBtn || !nextBtn) return;
+    const overflows = scroller.scrollWidth > scroller.clientWidth + 6;
+    prevBtn.classList.toggle('visible', overflows);
+    nextBtn.classList.toggle('visible', overflows);
+    if (overflows) {
+      prevBtn.disabled = scroller.scrollLeft <= 2;
+      nextBtn.disabled = scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 2;
+    }
+  };
+
+  blocks.forEach(block => {
+    const toggle = block.querySelector('.home-round-toggle');
+    const activatePanel = (targetName) => {
+      block.querySelectorAll('.home-results-panel').forEach(p => {
+        p.classList.toggle('active', p.dataset.homePanel === targetName);
+      });
+      if (toggle) {
+        toggle.querySelectorAll('[data-home-target]').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.homeTarget === targetName);
+        });
+      }
+      block.querySelectorAll('.home-results-panel.active .results-carousel-wrap').forEach(syncCarouselArrows);
+    };
+
+    const nextYmd = block.dataset.nextStartYmd;
+    if (toggle && nextYmd) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(nextYmd);
+      if (m) {
+        const nextDay = Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000);
+        const deltaDays = nextDay - todayDay;
+        if (deltaDays <= 1 && deltaDays >= -2) {
+          activatePanel('next');
+        }
+      }
+    }
+
+    if (toggle) {
+      toggle.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-home-target]');
+        if (!btn) return;
+        activatePanel(btn.dataset.homeTarget);
+      });
+    }
+
+    block.querySelectorAll('.results-carousel-wrap').forEach(wrap => {
+      const scroller = wrap.querySelector('.results-scroll-container');
+      const prevBtn = wrap.querySelector('.results-scroll-prev');
+      const nextBtn = wrap.querySelector('.results-scroll-next');
+      if (!scroller) return;
+      if (prevBtn) prevBtn.addEventListener('click', () => { scroller.scrollBy({ left: -260, behavior: 'smooth' }); });
+      if (nextBtn) nextBtn.addEventListener('click', () => { scroller.scrollBy({ left: 260, behavior: 'smooth' }); });
+      scroller.addEventListener('scroll', () => syncCarouselArrows(wrap), { passive: true });
+      syncCarouselArrows(wrap);
+    });
+  });
+
+  window.addEventListener('resize', () => {
+    document.querySelectorAll('.home-results-panel.active .results-carousel-wrap').forEach(syncCarouselArrows);
+  });
+}
+
+// ==========================================================================
+// DIRECTORIO DE CLUBES (CUADRICULA COMPLETA CON FILTRO Y ORDEN POR IDIOMA)
+// ==========================================================================
+function initializeClubsDirectory() {
+  const grid = document.getElementById('clubs-directory-grid');
+  if (!grid) return;
+  const toggle = document.getElementById('clubs-scope-toggle');
+  const filterInput = document.getElementById('clubs-filter-input');
+  const countMeta = document.getElementById('clubs-count-meta');
+  let scope = 'all';
+
+  const refresh = () => {
+    const cards = Array.from(grid.querySelectorAll('.club-dir-card'));
+    const qNorm = normalizeForSearch(filterInput ? filterInput.value.trim() : '');
+    const tokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
+    const sortAttr = currentLang === 'mk' ? 'sortMk' : 'sortLat';
+    cards.sort((a, b) => (a.dataset[sortAttr] || '').localeCompare(b.dataset[sortAttr] || '', currentLang));
+    let visibleCount = 0;
+    cards.forEach(card => {
+      const matchScope = (scope === 'all') || (card.dataset.active === '1');
+      const hay = card.dataset.q || '';
+      const matchQuery = tokens.length === 0 || tokens.every(tok => hay.includes(tok));
+      const show = matchScope && matchQuery;
+      card.style.display = show ? '' : 'none';
+      if (show) visibleCount++;
+      grid.appendChild(card);
+    });
+    if (countMeta) countMeta.textContent = String(visibleCount);
+  };
+
+  if (toggle) {
+    toggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-clubs-scope]');
+      if (!btn) return;
+      scope = btn.dataset.clubsScope || 'all';
+      toggle.querySelectorAll('[data-clubs-scope]').forEach(b => b.classList.toggle('active', b === btn));
+      refresh();
+    });
+  }
+  if (filterInput) {
+    filterInput.addEventListener('input', refresh);
+  }
+  window.refreshClubsDirectory = refresh;
+  refresh();
+}
+
+// ==========================================================================
+// DIRECTORIO LIGERO DE JUGADORAS (SOLO NOMBRES, JSON COMPACTO + FILTRO)
+// ==========================================================================
+function initializePlayersDirectory() {
+  const dataEl = document.getElementById('players-directory-data');
+  const letterNav = document.getElementById('players-letter-nav');
+  const listEl = document.getElementById('players-directory-list');
+  if (!dataEl || !letterNav || !listEl) return;
+
+  const filterInput = document.getElementById('players-filter-input');
+  const countMeta = document.getElementById('players-count-meta');
+  const rawItems = JSON.parse(dataEl.textContent || '[]');
+  const players = rawItems.map(row => {
+    const mk = row[1] || row[0];
+    const lat = row[2] !== undefined ? row[2] : mk;
+    const sq = Array.isArray(lat) ? (lat[0] || mk) : lat;
+    const es = Array.isArray(lat) ? (lat[1] || mk) : lat;
+    const en = Array.isArray(lat) ? (lat[2] || mk) : lat;
+    const norm = normalizeForSearch(`${mk} ${sq} ${es} ${en}`);
+    return { id: row[0], mk, sq, es, en, _n: norm };
+  });
+
+  let activeLetter = null;
+
+  const getPlayerLabel = (p, lang) => p[lang] || p.mk || p.id;
+  const getSurname = (name) => {
+    const parts = String(name || '').trim().split(/\s+/);
+    return parts.length > 0 ? parts[parts.length - 1] : '';
+  };
+
+  const render = () => {
+    const lang = currentLang || 'mk';
+    const qRaw = filterInput ? filterInput.value.trim() : '';
+    const qNorm = normalizeForSearch(qRaw);
+    const tokens = qNorm.length >= 2 ? qNorm.split(/\s+/).filter(Boolean) : [];
+
+    const keyed = players.map(p => {
+      const disp = getPlayerLabel(p, lang);
+      const sur = getSurname(disp);
+      const letter = (sur.charAt(0) || disp.charAt(0) || '').toUpperCase();
+      return { p, disp, sur, letter };
+    });
+    keyed.sort((a, b) => a.sur.localeCompare(b.sur, lang) || a.disp.localeCompare(b.disp, lang));
+
+    if (tokens.length > 0) {
+      letterNav.style.display = 'none';
+      const filtered = keyed.filter(x => tokens.every(tok => x.p._n.includes(tok)));
+      if (countMeta) countMeta.textContent = String(filtered.length);
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:16px;">-</p>';
+        return;
+      }
+      listEl.innerHTML = '<ul>' + filtered.map(x =>
+        `<li><a href="igracki/${x.p.id}.html">${escapeSearchHtml(x.disp)}</a></li>`
+      ).join('') + '</ul>';
+      return;
+    }
+
+    letterNav.style.display = '';
+    const letters = [];
+    const groups = new Map();
+    keyed.forEach(x => {
+      if (!/^\p{L}$/u.test(x.letter)) return;
+      if (!groups.has(x.letter)) {
+        groups.set(x.letter, []);
+        letters.push(x.letter);
+      }
+      groups.get(x.letter).push(x);
+    });
+    letters.sort((a, b) => a.localeCompare(b, lang));
+
+    const preferred = lang === 'mk' ? '\u0410' : 'A';
+    if (!activeLetter || !groups.has(activeLetter)) {
+      activeLetter = groups.has(preferred) ? preferred : (letters[0] || null);
+    }
+
+    letterNav.innerHTML = letters.map(l =>
+      `<a href="javascript:void(0);" class="letter-link${l === activeLetter ? ' active' : ''}" data-p-letter="${l}">${l}</a>`
+    ).join('');
+
+    const curList = activeLetter ? (groups.get(activeLetter) || []) : [];
+    if (countMeta) countMeta.textContent = String(players.length);
+    listEl.innerHTML = activeLetter
+      ? `<h3>${escapeSearchHtml(activeLetter)}</h3><ul>` + curList.map(x =>
+          `<li><a href="igracki/${x.p.id}.html">${escapeSearchHtml(x.disp)}</a></li>`
+        ).join('') + '</ul>'
+      : '';
+  };
+
+  letterNav.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-p-letter]');
+    if (!a) return;
+    activeLetter = a.dataset.pLetter;
+    render();
+  });
+  if (filterInput) {
+    filterInput.addEventListener('input', render);
+  }
+  window.refreshPlayersDirectory = () => {
+    activeLetter = null;
+    render();
+  };
+  render();
 }
 
 // ==========================================================================

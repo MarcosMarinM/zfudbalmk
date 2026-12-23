@@ -312,3 +312,12 @@ h2h_no_matches,Нема одиграни меѓусебни натпревари
 h2h_win_pct,% поб.,% fit.,% vic.,Win %
 h2h_recent_form_cat,Тековна форма,Forma aktuale,Forma reciente,Recent form
 h2h_view_matchup,H2H,H2H,H2H,H2H
+comp_tab_overview,Преглед,Përmbledhje,Resumen,Overview
+next_round_title,Следно коло,Raundi i ardhshëm,Próxima jornada,Next round
+clubs_filter_all,Сите клубови,Të gjitha klubet,Todos,All clubs
+clubs_filter_active,Активни,Aktive,Activos,Active
+clubs_search_placeholder,Филтрирај клуб...,Filtro klubin...,Filtrar club...,Filter club...
+players_search_placeholder,Филтрирај фудбалерка...,Filtro lojtaren...,Filtrar jugadora...,Filter player...
+archive_champion_label,Шампион,Kampion,Campeón,Champion
+archive_winner_label,Победник,Fitues,Ganador,Winner
+search_close_btn,Затвори пребарување,Mbyll kërkimin,Cerrar búsqueda,Close search

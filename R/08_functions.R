@@ -452,17 +452,59 @@ crear_botones_navegacion <- function(path_to_lang_root = ".") {
   return(NULL)
 }
 
+#' @title Build localized browser tab titles map (<Page> · @zfudbalmk).
+#' @param mk Title in Macedonian.
+#' @param sq Title in Albanian.
+#' @param es Title in Spanish.
+#' @param en Title in English.
+#' @return Named list of localized `<title>` strings.
+build_page_titles_map <- function(mk, sq = mk, es = mk, en = mk) {
+  site_tag <- t("site_title")
+  if (is.null(site_tag) || !nzchar(site_tag)) site_tag <- "@zfudbalmk"
+  fmt <- function(x) {
+    s <- str_squish(as.character(x %||% ""))
+    if (!nzchar(s) || identical(s, site_tag)) site_tag else paste0(s, " \u00b7 ", site_tag)
+  }
+  list(mk = fmt(mk), sq = fmt(sq), es = fmt(es), en = fmt(en))
+}
+
+#' @title Create a compact editorial breadcrumb bar.
+#' @param items List of breadcrumb entries: each is `list(label = tag, href = url_or_NULL)`.
+#' @param right_el Optional right-aligned element (e.g. season switcher `<select>`).
+#' @return An htmltools `nav` element.
+crear_migas_pan <- function(items, right_el = NULL) {
+  if (is.null(items) || length(items) == 0L) return(NULL)
+  trail_nodes <- list()
+  n_it <- length(items)
+  for (idx in seq_len(n_it)) {
+    it <- items[[idx]]
+    if (idx > 1L) {
+      trail_nodes[[length(trail_nodes) + 1L]] <- tags$span(class = "breadcrumb-sep", `aria-hidden` = "true", "/")
+    }
+    if (!is.null(it$href) && nzchar(as.character(it$href)) && idx < n_it) {
+      trail_nodes[[length(trail_nodes) + 1L]] <- tags$a(class = "breadcrumb-link", href = it$href, it$label)
+    } else {
+      cls <- if (idx < n_it) "breadcrumb-parent" else "breadcrumb-current"
+      trail_nodes[[length(trail_nodes) + 1L]] <- tags$span(class = cls, it$label)
+    }
+  }
+  tags$nav(
+    class = "breadcrumb-bar",
+    `aria-label` = "Breadcrumb",
+    tags$div(class = "breadcrumb-trail", trail_nodes),
+    if (!is.null(right_el)) tags$div(class = "breadcrumb-right", right_el) else NULL
+  )
+}
+
 #' @title Create the base structure of an HTML page (template).
 #' @param contenido_principal The main content of the page (an htmltools object).
 #' @param titulo_pagina The title that will appear in the browser tab (already translated).
-#' @param path_to_root_dir Relative path to the root 'docs/' directory.
+#' @param path_to_assets Relative path to the root 'docs/' directory.
 #' @param script_password The script tag for password protection.
 #' @param current_page_id A string identifying the current page for the navbar (e.g., "home", "players").
+#' @param title_by_lang Optional named list (`mk`, `sq`, `es`, `en`) for dynamic client-side `<title>`.
 #' @return A complete htmltools `html` object.
-crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets = ".", script_password = NULL, current_page_id = "") {
-  # In the flat architecture, assets are always at ./assets/ from root pages,
-  # or ../assets/ from subfolders. path_to_assets handles this.
-
+crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets = ".", script_password = NULL, current_page_id = "", title_by_lang = NULL) {
   # Build multi-language search data-attributes as JSON
   search_results_json <- toJSON(setNames(
     lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["search_results_for"]] %||% "Search results for"),
@@ -476,6 +518,12 @@ crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets
     lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["search_prompt"]] %||% "Enter at least 2 characters"),
     IDIOMAS_SOPORTADOS
   ), auto_unbox = TRUE)
+  search_close_json <- toJSON(setNames(
+    lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["search_close_btn"]] %||% "Close search"),
+    IDIOMAS_SOPORTADOS
+  ), auto_unbox = TRUE)
+  page_title_json <- if (!is.null(title_by_lang)) toJSON(title_by_lang, auto_unbox = TRUE) else NULL
+  resolved_title <- if (!is.null(title_by_lang) && !is.null(title_by_lang$mk)) title_by_lang$mk else titulo_pagina
 
   anti_fouc_script <- "(function(){try{var d=document.documentElement;var t=localStorage.getItem('zfudbalmk-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}d.setAttribute('data-theme',t);var p=new URLSearchParams(location.search).get('lang');var l=p||localStorage.getItem('zfudbalmk-lang')||'mk';if(['mk','sq','es','en'].indexOf(l)!==-1){d.lang=l;}}catch(e){}})();"
 
@@ -484,16 +532,18 @@ crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets
     tags$head(
       tags$meta(charset = "UTF-8"),
       tags$meta(name = "viewport", content = "width=device-width, initial-scale=1.0"),
-      tags$title(titulo_pagina),
+      tags$title(resolved_title),
       tags$link(rel = "icon", type = "image/png", href = file.path(path_to_assets, "favicon.png")),
       tags$script(HTML(anti_fouc_script)),
       tags$link(rel = "stylesheet", href = file.path(path_to_assets, nombres_carpetas_relativos$assets, "style.css")),
       script_password
     ),
     tags$body(
+      `data-page-title` = page_title_json,
       `data-search-results-title` = search_results_json,
       `data-no-search-results-msg` = no_search_results_json,
       `data-search-prompt-msg` = search_prompt_json,
+      `data-search-close-label` = search_close_json,
       tags$div(
         class = "container",
         crear_barra_utilidades(),
@@ -508,11 +558,12 @@ crear_pagina_html <- function(contenido_principal, titulo_pagina, path_to_assets
           class = "search-container",
           tags$form(
             action = "#", onsubmit = "showSearchResults(); return false;",
-            tags$input(type = "text", id = "search-input", class = "search-input", placeholder = t("search_placeholder")),
+            tags$input(type = "text", id = "search-input", class = "search-input", autocomplete = "off", placeholder = t("search_placeholder")),
             tags$button(type = "submit", class = "search-button", t_html("search_button"))
           ),
-          tags$div(id = "search-suggestions")
+          tags$div(id = "search-suggestions", role = "listbox")
         ),
+        tags$div(id = "search-results-panel", style = "display: none;"),
         tags$div(
           id = "main-content",
           contenido_principal
@@ -1840,7 +1891,7 @@ crear_enlace_equipo_condicional <- function(nombre_equipo_mk, nombre_equipo_lang
 #' @param ancho_ficha_px The calculated width in pixels for each match block.
 #' @param path_to_root Relative path to the assets (e.g., '.' for index, '..' for subfolders).
 #' @return An htmltools `div` object with the complete component.
-crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, comp_nombre_lang, entidades_df_lang, ancho_ficha_px, path_to_root = "..") {
+crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, comp_nombre_lang, entidades_df_lang, ancho_ficha_px, path_to_root = "..", partidos_proxima_df = NULL, proxima_inicio_ymd = NULL) {
   # Ruta a la p\u00e1gina de MEN\u00da de la competici\u00f3n (para el t\u00edtulo principal)
   ruta_competicion_completa <- file.path(nombres_carpetas_relativos$competiciones, paste0(comp_info$competicion_id, ".html"))
 
@@ -1856,8 +1907,7 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
     setNames(character(0), character(0))
   }
 
-  # \u00a1AQU\u00cd EST\u00c1 LA CORRECCI\u00d3N CLAVE!
-  # Nueva ruta que apunta directamente a la p\u00e1gina de CALENDARIO (Raspored)
+  # Ruta a la p\u00e1gina de CALENDARIO (Raspored)
   ruta_raspored <- file.path(
     nombres_carpetas_relativos$competiciones,
     paste0(comp_info$competicion_id, "_", nombres_archivos_traducidos$partidos, ".html")
@@ -1865,61 +1915,85 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
 
   # Helper to create each individual match block (vertical layout)
   crear_item_partido_vertical <- function(partido) {
-    local_name <- entidades_df_lang$current_lang_name[match(partido$local, entidades_df_lang$original_name)]
-    visitante_name <- entidades_df_lang$current_lang_name[match(partido$visitante, entidades_df_lang$original_name)]
-
     logo_local_src <- get_club_logo_path(partido$local, path_to_root = path_to_root, size = "sm")
     logo_visitante_src <- get_club_logo_path(partido$visitante, path_to_root = path_to_root, size = "sm")
 
     is_cancelled <- isTRUE(partido$es_cancelado)
     is_official <- isTRUE(partido$es_resultado_oficial)
     is_scheduled <- isTRUE(partido$es_programado)
-    # Cancelled-only and scheduled (not yet played) matches are not clickable
     has_link <- !is.na(partido$id_partido) && !is_scheduled && (!is_cancelled || is_official)
     ruta_partido_html <- if (has_link) file.path(nombres_carpetas_relativos$partidos, paste0(partido$id_partido, ".html")) else "javascript:void(0)"
 
-    hora_limpia <- if ("hora" %in% names(partido) && !is.na(partido$hora)) trimws(as.character(partido$hora)) else NA_character_
-    if (!is.na(hora_limpia) && (hora_limpia == "" || hora_limpia == "00:00")) hora_limpia <- NA_character_
+    fecha_limpia <- if ("fecha" %in% names(partido) && !is.na(partido$fecha)) trimws(as.character(partido$fecha)) else NA_character_
+    if (!is.na(fecha_limpia) && (!nzchar(fecha_limpia) || toupper(fecha_limpia) == "NA")) fecha_limpia <- NA_character_
+    fecha_corta <- if (!is.na(fecha_limpia) && grepl("^\\d{2}\\.\\d{2}\\.\\d{4}$", fecha_limpia)) substr(fecha_limpia, 1, 5) else fecha_limpia
 
-    # Show scores for played matches and official results (with asterisk)
+    hora_limpia <- if ("hora" %in% names(partido) && !is.na(partido$hora)) trimws(as.character(partido$hora)) else NA_character_
+    if (!is.na(hora_limpia) && (hora_limpia == "" || hora_limpia == "00:00" || toupper(hora_limpia) == "NA")) hora_limpia <- NA_character_
+
     show_score <- has_link && !is.na(partido$goles_local) && !is.na(partido$goles_visitante)
     score_suffix <- if (is_official) "*" else ""
 
+    cls_local <- "match-row"
+    cls_visit <- "match-row"
+    if (show_score) {
+      gl_n <- suppressWarnings(as.numeric(partido$goles_local))
+      gv_n <- suppressWarnings(as.numeric(partido$goles_visitante))
+      if (!is.na(gl_n) && !is.na(gv_n) && gl_n != gv_n) {
+        if (gl_n > gv_n) {
+          cls_local <- "match-row is-winner"
+          cls_visit <- "match-row is-loser"
+        } else {
+          cls_local <- "match-row is-loser"
+          cls_visit <- "match-row is-winner"
+        }
+      }
+    }
+
     fila_local <- tags$div(
-      class = "match-row",
+      class = cls_local,
       tags$div(class = "team-info", tags$img(src = logo_local_src, class = "logo", width = 20L, height = 20L, loading = "lazy", decoding = "async"), tags$span(class = "name", entity_name_spans(partido$local))),
       if (show_score) tags$span(class = "score", partido$goles_local) else NULL
     )
     fila_visitante <- tags$div(
-      class = "match-row",
+      class = cls_visit,
       tags$div(class = "team-info", tags$img(src = logo_visitante_src, class = "logo", width = 20L, height = 20L, loading = "lazy", decoding = "async"), tags$span(class = "name", entity_name_spans(partido$visitante))),
       if (show_score) tags$span(class = "score", paste0(partido$goles_visitante, score_suffix)) else NULL
     )
 
-    tags$a(
+    round_label <- if (is_cup_comp) {
+      clave_jornada_copa <- unname(mapa_claves_ronda_copa[str_squish(as.character(partido$jornada))])
+      etiqueta_jornada_por_clave(clave_jornada_copa, partido$jornada)
+    } else {
+      tagList(t_html("round_prefix_short"), " ", partido$jornada)
+    }
+
+    round_meta <- if (is_scheduled && !is.na(fecha_corta)) {
+      if (!is.na(hora_limpia)) tagList(round_label, " \u00b7 ", fecha_corta, " \u00b7 ", hora_limpia) else tagList(round_label, " \u00b7 ", fecha_corta)
+    } else if (!is.na(fecha_corta)) {
+      tagList(round_label, " \u00b7 ", fecha_corta)
+    } else {
+      round_label
+    }
+
+    card_tag <- if (has_link) tags$a else tags$div
+    card_tag(
       class = case_when(
         is_cancelled && !is_official ~ "match-block cancelled",
-        is_scheduled || is.na(partido$id_partido) ~ "match-block placeholder",
+        is_scheduled ~ "match-block scheduled",
+        is.na(partido$id_partido) ~ "match-block placeholder",
         TRUE ~ "match-block"
       ),
-      href = ruta_partido_html,
+      href = if (has_link) ruta_partido_html else NULL,
       style = paste0("width: ", ancho_ficha_px, "px;"),
-      tags$div(
-        class = "match-round",
-        if (is_cup_comp) {
-          clave_jornada_copa <- unname(mapa_claves_ronda_copa[str_squish(as.character(partido$jornada))])
-          etiqueta_jornada_por_clave(clave_jornada_copa, partido$jornada)
-        } else {
-          tagList(t_html("round_prefix_short"), " ", partido$jornada)
-        }
-      ),
+      tags$div(class = "match-round", round_meta),
       tags$div(
         class = "match-content",
         fila_local,
         if (is_cancelled && !is_official) {
           tags$span(class = "score-separator-cancelled", t_html("match_cancelled"))
         } else if (is_scheduled) {
-          tags$span(class = "score-separator-placeholder", if (!is.na(hora_limpia)) hora_limpia else "-")
+          tags$span(class = "score-separator-scheduled", if (!is.na(hora_limpia)) hora_limpia else "vs")
         } else if (is.na(partido$id_partido)) {
           tags$span(class = "score-separator-placeholder", "-")
         } else {
@@ -1930,27 +2004,60 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
     )
   }
 
+  render_carousel <- function(df_matches, panel_name, is_active = TRUE) {
+    df_ord <- ordenar_partidos_jornada(df_matches)
+    tags$div(
+      class = paste("home-results-panel", if (is_active) "active" else ""),
+      `data-home-panel` = panel_name,
+      tags$div(
+        class = "results-carousel-wrap",
+        tags$button(type = "button", class = "results-scroll-btn results-scroll-prev", `aria-label` = "Anterior", HTML("&#8249;")),
+        tags$div(
+          class = "results-scroll-container",
+          tags$div(
+            class = "results-row",
+            map(seq_len(nrow(df_ord)), ~ crear_item_partido_vertical(df_ord[.x, ]))
+          )
+        ),
+        tags$button(type = "button", class = "results-scroll-btn results-scroll-next", `aria-label` = "Siguiente", HTML("&#8250;"))
+      )
+    )
+  }
+
+  has_latest <- !is.null(partidos_jornada_df) && is.data.frame(partidos_jornada_df) && nrow(partidos_jornada_df) > 0L
+  has_next <- !is.null(partidos_proxima_df) && is.data.frame(partidos_proxima_df) && nrow(partidos_proxima_df) > 0L
+  if (!has_latest && !has_next) return(NULL)
+
+  toggle_el <- if (has_latest && has_next) {
+    tags$div(
+      class = "segmented-control home-round-toggle",
+      role = "group",
+      tags$button(type = "button", class = "seg-btn active", `data-home-target` = "latest", t_html("latest_results_title")),
+      tags$button(type = "button", class = "seg-btn", `data-home-target` = "next", t_html("next_round_title"))
+    )
+  } else {
+    NULL
+  }
+
   # Main block structure
   tags$div(
     class = "competition-results-block",
+    `data-next-start-ymd` = if (has_next && !is.null(proxima_inicio_ymd) && !is.na(proxima_inicio_ymd)) as.character(proxima_inicio_ymd) else NULL,
     tags$div(
       class = "results-header",
-      # El t\u00edtulo principal sigue apuntando a la ruta del MEN\u00da
       tags$a(
         href = ruta_competicion_completa, class = "competition-title-link",
         tags$h2(class = "competition-title", comp_name_spans(comp_info))
       ),
-      # El enlace "\u0421\u0438\u0442\u0435 \u0440\u0435\u0437\u0443\u043b\u0442\u0430\u0442\u0438" ahora apunta a la nueva ruta del CALENDARIO
-      tags$a(href = ruta_raspored, class = "results-link", tagList(t_html("all_results_link"), " >"))
+      tags$div(
+        class = "results-header-actions",
+        toggle_el,
+        tags$a(href = ruta_raspored, class = "results-link", tagList(t_html("all_results_link"), " >"))
+      )
     ),
     tags$hr(class = "separator"),
-    tags$div(
-      class = "results-scroll-container",
-      tags$div(
-        class = "results-row",
-        map(1:nrow(partidos_jornada_df), ~ crear_item_partido_vertical(partidos_jornada_df[.x, ]))
-      )
-    )
+    if (has_latest) render_carousel(partidos_jornada_df, "latest", is_active = TRUE) else NULL,
+    if (has_next) render_carousel(partidos_proxima_df, "next", is_active = !has_latest) else NULL
   )
 }
 
@@ -1998,6 +2105,12 @@ crear_tabla_clasificacion_portada <- function(comp_info, stats_clasificacion_por
   # Do not join the full abbreviations table here because it contains
   # multiple language rows per team, which would duplicate each standing row.
   # Abbreviations are rendered per-language later in the table body.
+  abreviaturas_norm_df <- if (!is.null(abreviaturas_lang_df) && nrow(abreviaturas_lang_df) > 0) {
+    abreviaturas_lang_df %>%
+      mutate(lang = str_remove(as.character(lang), "^abbr_"))
+  } else {
+    NULL
+  }
 
   clave_estilo_comp <- paste(comp_info$competicion_nombre, comp_info$competicion_temporada)
   estilos_comp <- estilos_data[[clave_estilo_comp]]
@@ -2043,23 +2156,37 @@ crear_tabla_clasificacion_portada <- function(comp_info, stats_clasificacion_por
             }
           }
 
+          club_slug_mini <- generar_id_seguro(fila$team)
+          club_href_mini <- file.path(nombres_carpetas_relativos$timovi, paste0(club_slug_mini, ".html"))
+          club_title_mini <- get_entity_name(fila$team, "mk")
+
           tags$tr(
+            class = "clickable-row",
+            `data-href` = club_href_mini,
             tags$td(style = estilo_borde, class = paste(c("pos-cell", clase_zona), collapse = " "), fila$Pos),
             tags$td(class = "logo-cell", tags$img(class = "mini-logo", src = logo_src, width = 16L, height = 16L, loading = "lazy", decoding = "async")),
-            tags$td(class = "abbr-cell", tagList(lapply(IDIOMAS_SOPORTADOS, function(l) {
-              abbr <- if (!is.null(abreviaturas_lang_df) && nrow(abreviaturas_lang_df) > 0) {
-                abreviaturas_lang_df %>%
-                  filter(original_mk == fila$team, lang == l) %>%
-                  pull(abbreviation) %>%
-                  first()
-              } else {
-                NULL
-              }
-              if (is.null(abbr) || is.na(abbr)) {
-                abbr <- toupper(substr(get_entity_name(fila$team, l), 1, 3))
-              }
-              tags$span(class = paste0("lang-", l), abbr)
-            }))),
+            tags$td(
+              class = "abbr-cell",
+              tags$a(
+                href = club_href_mini,
+                class = "mini-standings-club-link",
+                title = club_title_mini,
+                tagList(lapply(IDIOMAS_SOPORTADOS, function(l) {
+                  abbr <- if (!is.null(abreviaturas_norm_df) && nrow(abreviaturas_norm_df) > 0) {
+                    abreviaturas_norm_df %>%
+                      filter(original_mk == fila$team, lang == l) %>%
+                      pull(abbreviation) %>%
+                      first()
+                  } else {
+                    NULL
+                  }
+                  if (is.null(abbr) || is.na(abbr)) {
+                    abbr <- toupper(substr(get_entity_name(fila$team, l), 1, 3))
+                  }
+                  tags$span(class = paste0("lang-", l), abbr)
+                }))
+              )
+            ),
             tags$td(class = "pj-cell", fila$P),
             tags$td(class = "pts-cell", fila$Pts)
           )
