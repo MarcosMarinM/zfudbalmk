@@ -4638,7 +4638,7 @@ normalize_team_name <- function(x) {
             contenido_estadio <- tagList(
               crear_migas_pan(list(
                 list(label = t_html("stadium_type"), href = NULL),
-                list(label = entity_name_spans(estadio_mk), href = NULL)
+                list(label = est_name_spans, href = NULL)
               )),
               tags$div(
                 class = "sp-container",
@@ -4667,7 +4667,7 @@ normalize_team_name <- function(x) {
                 )
               )
             )
-            pagina_estadio_final <- crear_pagina_html(contenido_estadio, t("site_title"), path_to_assets = "..", script_password_lang, title_by_lang = title_map_for_entity(estadio_mk))
+            pagina_estadio_final <- crear_pagina_html(contenido_estadio, t("site_title"), path_to_assets = "..", script_password_lang, title_by_lang = title_map_for_entity(est_mk))
             save_page_html(pagina_estadio_final, file = file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$estadios, paste0(id_e, ".html")))
             p_estadios()
           }, future.seed = TRUE, future.packages = pkgs_paralelos)
