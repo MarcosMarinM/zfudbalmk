@@ -1992,10 +1992,8 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
         fila_local,
         if (is_cancelled && !is_official) {
           tags$span(class = "score-separator-cancelled", t_html("match_cancelled"))
-        } else if (is_scheduled) {
-          tags$span(class = "score-separator-scheduled", if (!is.na(hora_limpia)) hora_limpia else "vs")
-        } else if (is.na(partido$id_partido)) {
-          tags$span(class = "score-separator-placeholder", "-")
+        } else if (is_scheduled || is.na(partido$id_partido) || is.na(partido$goles_local) || is.na(partido$goles_visitante)) {
+          tags$span(class = "score-separator-scheduled", "vs")
         } else {
           tags$span(class = "score-separator", "-")
         },
@@ -2011,15 +2009,13 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
       `data-home-panel` = panel_name,
       tags$div(
         class = "results-carousel-wrap",
-        tags$button(type = "button", class = "results-scroll-btn results-scroll-prev", `aria-label` = "Anterior", HTML("&#8249;")),
         tags$div(
           class = "results-scroll-container",
           tags$div(
             class = "results-row",
             map(seq_len(nrow(df_ord)), ~ crear_item_partido_vertical(df_ord[.x, ]))
           )
-        ),
-        tags$button(type = "button", class = "results-scroll-btn results-scroll-next", `aria-label` = "Siguiente", HTML("&#8250;"))
+        )
       )
     )
   }
@@ -2039,6 +2035,12 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
     NULL
   }
 
+  carousel_nav_el <- tags$div(
+    class = "results-carousel-nav",
+    tags$button(type = "button", class = "results-scroll-btn results-scroll-prev", `aria-label` = "Anterior", HTML("&#8249;")),
+    tags$button(type = "button", class = "results-scroll-btn results-scroll-next", `aria-label` = "Siguiente", HTML("&#8250;"))
+  )
+
   # Main block structure
   tags$div(
     class = "competition-results-block",
@@ -2052,6 +2054,7 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
       tags$div(
         class = "results-header-actions",
         toggle_el,
+        carousel_nav_el,
         tags$a(href = ruta_raspored, class = "results-link", tagList(t_html("all_results_link"), " >"))
       )
     ),

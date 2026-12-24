@@ -554,7 +554,8 @@ if (hubo_cambios) {
         }
       }
 
-      # Detectar próxima jornada programada con fechas válidas (para activar en portada desde 1 día antes)
+      # Detectar próxima jornada pendiente (con o sin fechas asignadas) para mostrar el botón en portada;
+      # solo se fija proxima_inicio_ymd si ya hay fechas programadas válidas (para autoactivar 1 día antes)
       partidos_proxima <- NULL
       proxima_inicio_ymd <- NULL
       jornadas_ord_port <- ordenar_jornadas(unique(partidos_comp_portada$jornada), descendente = FALSE)
@@ -562,15 +563,20 @@ if (hubo_cambios) {
         j_num <- suppressWarnings(as.numeric(j_cand))
         if (!is.na(ultima_jornada_num) && !is.na(j_num) && j_num <= ultima_jornada_num) next
         df_j <- partidos_comp_portada %>% filter(as.character(jornada) == as.character(j_cand))
-        df_j_sched <- df_j %>% filter(es_programado, !(es_cancelado & !es_resultado_oficial))
-        if (nrow(df_j_sched) == 0L) next
+        df_j_pending <- df_j %>%
+          filter(
+            !(es_cancelado & !es_resultado_oficial),
+            es_programado | is.na(id_partido) | is.na(goles_local)
+          )
+        if (nrow(df_j_pending) == 0L) next
+        partidos_proxima <- df_j
+        df_j_sched <- df_j_pending %>% filter(es_programado)
         fechas_j <- suppressWarnings(as.Date(trimws(as.character(df_j_sched$fecha)), format = "%d.%m.%Y"))
         fechas_j <- fechas_j[!is.na(fechas_j)]
         if (length(fechas_j) > 0L && max(fechas_j) >= (hoy_skopje_portada - 2L)) {
-          partidos_proxima <- df_j
           proxima_inicio_ymd <- format(min(fechas_j), "%Y-%m-%d")
-          break
         }
+        break
       }
 
       bloque_resultados_html <- if (!is.null(partidos_para_mostrar) || !is.null(partidos_proxima)) {
@@ -2083,7 +2089,7 @@ if (hubo_cambios) {
               own_goal = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["own_goal_label"]] %||% "(OG)"), IDIOMAS_SOPORTADOS),
               season = as.character(t_html("player_season"))
             )
-          ), auto_unbox = TRUE, na = "null")
+          ), auto_unbox = TRUE, na = "null", null = "null")
 
           script_datos_hub_json <- tags$script(
             id = "competition-hub-data",
@@ -2867,7 +2873,7 @@ normalize_team_name <- function(x) {
               tags$script(
                 type = "application/json",
                 id = "match-snapshot-data",
-                HTML(jsonlite::toJSON(match_snapshot_data, auto_unbox = TRUE))
+                HTML(jsonlite::toJSON(match_snapshot_data, auto_unbox = TRUE, na = "null", null = "null"))
               ),
               crear_migas_pan(list(
                 list(label = t_html("menu_competitions"), href = paste0("../", nombres_archivos_traducidos$archive, ".html")),
@@ -4233,7 +4239,7 @@ normalize_team_name <- function(x) {
               shared_players = shared_compact,
               rivals_recent_form = rivals_form_compact,
               translations = translations_list
-            ), auto_unbox = TRUE, na = "null")
+            ), auto_unbox = TRUE, na = "null", null = "null")
             script_datos_json <- tags$script(id = "team-page-data", type = "application/json", HTML(datos_para_js))
 
             # --- 3.4. Construcci\u00f3n del HTML de la p\u00e1gina (Literal) ---

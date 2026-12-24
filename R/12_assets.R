@@ -515,31 +515,31 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 .home-round-toggle .seg-btn { padding: 4px 10px; font-size: 0.78rem; }
 .home-results-panel { display: none; }
 .home-results-panel.active { display: block; }
-.results-carousel-wrap { position: relative; display: flex; align-items: center; gap: 6px; }
-.results-carousel-wrap .results-scroll-container { flex: 1; min-width: 0; }
+.results-carousel-wrap { position: relative; width: 100%; }
+.results-carousel-wrap .results-scroll-container { width: 100%; min-width: 0; }
+.results-carousel-nav { display: none; align-items: center; gap: 4px; flex-shrink: 0; }
+.results-carousel-nav.visible { display: inline-flex; }
 .results-scroll-btn {
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 54px;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
   border: 1px solid var(--border-default);
   border-radius: 3px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 1.35rem;
+  font-size: 1.05rem;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
   padding: 0;
-  margin-bottom: 14px;
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
-.results-scroll-btn.visible { display: inline-flex; }
 .results-scroll-btn:hover { background: var(--bg-surface-hover); border-color: var(--accent-strong); color: var(--accent-strong); }
 .results-scroll-btn:disabled { opacity: 0.35; cursor: default; border-color: var(--border-subtle); color: var(--text-disabled); }
-@media (max-width: 680px) { .results-scroll-btn.visible { display: none; } }
+@media (max-width: 680px) { .results-carousel-nav.visible { display: none; } }
 .results-scroll-container::-webkit-scrollbar { height: 8px; }
 .results-scroll-container::-webkit-scrollbar-track { background: var(--bg-surface-muted); border-radius: 4px; }
 .results-scroll-container::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
@@ -700,7 +700,7 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 .match-list-header > div:first-child { text-align: left; }
 .match-list-row { display: grid; grid-template-columns: 95px minmax(0, 1fr) 90px 60px 64px 60px; gap: 10px; align-items: center; padding: 11px 10px; border-bottom: 1px solid var(--border-subtle); transition: background-color 0.15s ease; font-variant-numeric: tabular-nums; }
 .match-list--team .match-list-header,
-.match-list--team .match-list-row { grid-template-columns: 95px minmax(0, 1fr) minmax(130px, 1.35fr); }
+.match-list--team .match-list-row { grid-template-columns: 95px minmax(0, 2.2fr) minmax(150px, 1fr); }
 .match-list--club .match-list-header,
 .match-list--club .match-list-row { grid-template-columns: 95px minmax(0, 1fr) 64px 70px 64px; }
 .match-list--national .match-list-header,
@@ -3306,14 +3306,14 @@ function initializeHomePage() {
   if (!blocks.length) return;
   const todayDay = getTodaySkopjeEpochDay();
 
-  const syncCarouselArrows = (wrap) => {
-    const scroller = wrap.querySelector('.results-scroll-container');
-    const prevBtn = wrap.querySelector('.results-scroll-prev');
-    const nextBtn = wrap.querySelector('.results-scroll-next');
-    if (!scroller || !prevBtn || !nextBtn) return;
+  const syncCarouselArrows = (block) => {
+    const scroller = block.querySelector('.home-results-panel.active .results-scroll-container');
+    const navWrap = block.querySelector('.results-carousel-nav');
+    const prevBtn = block.querySelector('.results-scroll-prev');
+    const nextBtn = block.querySelector('.results-scroll-next');
+    if (!scroller || !navWrap || !prevBtn || !nextBtn) return;
     const overflows = scroller.scrollWidth > scroller.clientWidth + 6;
-    prevBtn.classList.toggle('visible', overflows);
-    nextBtn.classList.toggle('visible', overflows);
+    navWrap.classList.toggle('visible', overflows);
     if (overflows) {
       prevBtn.disabled = scroller.scrollLeft <= 2;
       nextBtn.disabled = scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 2;
@@ -3331,7 +3331,7 @@ function initializeHomePage() {
           btn.classList.toggle('active', btn.dataset.homeTarget === targetName);
         });
       }
-      block.querySelectorAll('.home-results-panel.active .results-carousel-wrap').forEach(syncCarouselArrows);
+      syncCarouselArrows(block);
     };
 
     const nextYmd = block.dataset.nextStartYmd;
@@ -3354,20 +3354,28 @@ function initializeHomePage() {
       });
     }
 
-    block.querySelectorAll('.results-carousel-wrap').forEach(wrap => {
-      const scroller = wrap.querySelector('.results-scroll-container');
-      const prevBtn = wrap.querySelector('.results-scroll-prev');
-      const nextBtn = wrap.querySelector('.results-scroll-next');
-      if (!scroller) return;
-      if (prevBtn) prevBtn.addEventListener('click', () => { scroller.scrollBy({ left: -260, behavior: 'smooth' }); });
-      if (nextBtn) nextBtn.addEventListener('click', () => { scroller.scrollBy({ left: 260, behavior: 'smooth' }); });
-      scroller.addEventListener('scroll', () => syncCarouselArrows(wrap), { passive: true });
-      syncCarouselArrows(wrap);
+    const prevBtn = block.querySelector('.results-scroll-prev');
+    const nextBtn = block.querySelector('.results-scroll-next');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        const scroller = block.querySelector('.home-results-panel.active .results-scroll-container');
+        if (scroller) scroller.scrollBy({ left: -260, behavior: 'smooth' });
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        const scroller = block.querySelector('.home-results-panel.active .results-scroll-container');
+        if (scroller) scroller.scrollBy({ left: 260, behavior: 'smooth' });
+      });
+    }
+    block.querySelectorAll('.results-scroll-container').forEach(scroller => {
+      scroller.addEventListener('scroll', () => syncCarouselArrows(block), { passive: true });
     });
+    syncCarouselArrows(block);
   });
 
   window.addEventListener('resize', () => {
-    document.querySelectorAll('.home-results-panel.active .results-carousel-wrap').forEach(syncCarouselArrows);
+    document.querySelectorAll('.competition-results-block').forEach(syncCarouselArrows);
   });
 }
 
@@ -3681,6 +3689,7 @@ function hydrateTeamPageData(raw) {
   });
   const resolvePlayer = (pid) => playerNamesNorm[String(pid)] || { mk: String(pid || ''), sq: String(pid || ''), es: String(pid || ''), en: String(pid || '') };
 
+  const cleanNullable = (v) => (v === null || v === undefined || typeof v === 'object') ? null : v;
   const roster_data = (raw.roster_data || []).map(r => {
     const pNames = resolvePlayer(r[0]);
     const cInfo = compsMap[r[3]] || ['', 0];
@@ -3690,7 +3699,7 @@ function hydrateTeamPageData(raw) {
       category_key: r[2],
       competicion_id: r[3],
       CompeticionLang: cInfo[0],
-      dorsal_principal: r[4],
+      dorsal_principal: cleanNullable(r[4]),
       posicion_final_unificada: r[5],
       Played: r[6],
       Minutes: r[7],
@@ -3728,11 +3737,11 @@ function hydrateTeamPageData(raw) {
       visitante: awayT[0],
       visitante_lang: awayT[1],
       away_logo_url: awayT[2],
-      goles_local: m[9],
-      goles_visitante: m[10],
-      penales_local: m[11],
-      penales_visitante: m[12],
-      duracion_partido: m[13],
+      goles_local: cleanNullable(m[9]),
+      goles_visitante: cleanNullable(m[10]),
+      penales_local: cleanNullable(m[11]),
+      penales_visitante: cleanNullable(m[12]),
+      duracion_partido: cleanNullable(m[13]),
       estadio_lang: m[14] ? (stadiumsMap[m[14]] || '') : '',
       es_resultado_oficial: !!(flags & 1),
       es_cancelado: !!(flags & 2),
@@ -3741,7 +3750,7 @@ function hydrateTeamPageData(raw) {
   });
 
   const goals_data = (raw.goals_data || []).map(g => Array.isArray(g)
-    ? { m: g[0], t: g[1], f: g[2], p: g[3], og: g[4] }
+    ? { m: g[0], t: cleanNullable(g[1]), f: g[2], p: cleanNullable(g[3]), og: g[4] }
     : g
   );
 
@@ -4388,8 +4397,10 @@ function initializeTeamProfilePage() {
           const hrefAttr = hasLink ? ` href="${matchURL}"` : '';
           const rowClass = (isCancelled && !isOfficial) ? 'match-list-row cancelled' : (hasLink ? 'match-list-row clickable-row' : 'match-list-row');
           const scoreSuffix = isOfficial ? '*' : '';
-          const penTxt = (match.penales_local !== null && match.penales_local !== undefined && match.penales_visitante !== null && match.penales_visitante !== undefined)
-            ? ` (${match.penales_local}-${match.penales_visitante})` : '';
+          const hasPen = match.penales_local !== null && match.penales_local !== undefined && typeof match.penales_local !== 'object'
+            && match.penales_visitante !== null && match.penales_visitante !== undefined && typeof match.penales_visitante !== 'object'
+            && String(match.penales_local).trim() !== '' && String(match.penales_visitante).trim() !== '';
+          const penTxt = hasPen ? ` (${match.penales_local}-${match.penales_visitante})` : '';
           const cleanHora = normalizeHora(match.hora);
           const scoreText = (isCancelled && !isOfficial)
             ? t.match_cancelled
@@ -4805,8 +4816,10 @@ function initializeTeamProfilePage() {
       const o = getMatchOutcomeForClub(match);
       const isOfficial = !!match.es_resultado_oficial;
       const suf = isOfficial ? '*' : '';
-      const penTxt = (match.penales_local !== null && match.penales_local !== undefined && match.penales_visitante !== null && match.penales_visitante !== undefined)
-        ? ` (${match.penales_local}-${match.penales_visitante})` : '';
+      const hasPen = match.penales_local !== null && match.penales_local !== undefined && typeof match.penales_local !== 'object'
+        && match.penales_visitante !== null && match.penales_visitante !== undefined && typeof match.penales_visitante !== 'object'
+        && String(match.penales_local).trim() !== '' && String(match.penales_visitante).trim() !== '';
+      const penTxt = hasPen ? ` (${match.penales_local}-${match.penales_visitante})` : '';
       const scoreText = `${match.goles_local}-${match.goles_visitante}${suf}${penTxt}`;
       const matchURL = `${basePath}natprevari/${match.id_partido}.html`;
       const letterMap = { W: t.form_w || 'W', D: t.form_d || 'D', L: t.form_l || 'L' };
