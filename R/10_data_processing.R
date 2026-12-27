@@ -2014,31 +2014,45 @@ if (exists("partidos_df") && nrow(partidos_df) > 0) {
       nombre_clean <- tolower(trimws(gsub("\\s*(?:\\d{4}/\\d{4}|\\d{2}/\\d{2}|\\d{4}/\\d{2})\\s*$", "", comp_raw)))
       possible <- desamb_comp %>% filter(original_clean == nombre_clean & (is.na(season) | season == temp))
       if (nrow(possible) == 0) next
+      id_num_i <- suppressWarnings(as.numeric(as.character(partidos_df$id_partido[i])))
       local_l <- tolower(trimws(partidos_df$local[i] %||% ""))
       visit_l <- tolower(trimws(partidos_df$visitante[i] %||% ""))
-      if (local_l == "" && visit_l == "") next
       found_group <- NA_character_
       found_j <- NA_integer_
-      for (j in seq_len(nrow(possible))) {
-        teams_j <- possible$teams_list[[j]]
-        if (is.null(teams_j)) next
-        teams_j_norm <- tolower(trimws(teams_j))
-        match_local <- (local_l != "" && local_l %in% teams_j_norm)
-        match_visit <- (visit_l != "" && visit_l %in% teams_j_norm)
-        if (match_local || match_visit) {
-          if (is.na(found_group)) {
-            found_group <- possible$group[j]
-            found_j <- j
-          } else {
-            # prefer group that matches both teams
-            if (match_local && match_visit) {
+
+      # 1) Exact match ID range check (immune to club renames)
+      if (!is.na(id_num_i) && all(c("id_min", "id_max") %in% names(possible))) {
+        idx_range <- which(!is.na(possible$id_min) & !is.na(possible$id_max) &
+                             id_num_i >= possible$id_min & id_num_i <= possible$id_max)
+        if (length(idx_range) > 0) {
+          found_group <- possible$group[idx_range[1]]
+          found_j <- idx_range[1]
+        }
+      }
+
+      # 2) Fallback to team-membership matching when no ID range matched
+      if (is.na(found_group) && (local_l != "" || visit_l != "")) {
+        for (j in seq_len(nrow(possible))) {
+          teams_j <- possible$teams_list[[j]]
+          if (is.null(teams_j) || length(teams_j) == 0) next
+          teams_j_norm <- tolower(trimws(teams_j))
+          match_local <- (local_l != "" && local_l %in% teams_j_norm)
+          match_visit <- (visit_l != "" && visit_l %in% teams_j_norm)
+          if (match_local || match_visit) {
+            if (is.na(found_group)) {
               found_group <- possible$group[j]
               found_j <- j
-              break
-            } else if (match_local && !(local_l %in% tolower(trimws(possible$teams_list[[found_j]])))) {
-              # prefer local match over previous
-              found_group <- possible$group[j]
-              found_j <- j
+            } else {
+              # prefer group that matches both teams
+              if (match_local && match_visit) {
+                found_group <- possible$group[j]
+                found_j <- j
+                break
+              } else if (match_local && !(local_l %in% tolower(trimws(possible$teams_list[[found_j]])))) {
+                # prefer local match over previous
+                found_group <- possible$group[j]
+                found_j <- j
+              }
             }
           }
         }
@@ -2149,6 +2163,28 @@ if (exists("partidos_df") && nrow(partidos_df) > 0) {
   }
 
 
+  # Helper to translate group labels (e.g. Запад/Исток/А/Б) properly per language
+  traducir_etiqueta_grupo_comp <- function(grp, lang) {
+    vapply(as.character(grp), function(g) {
+      if (is.na(g) || !nzchar(trimws(g))) return(NA_character_)
+      g_low <- tolower(trimws(g))
+      if (g_low == "\u0437\u0430\u043f\u0430\u0434") {
+        return(switch(lang, mk = "\u0437\u0430\u043f\u0430\u0434", sq = "per\u00ebndim", es = "oeste", en = "West", g))
+      }
+      if (g_low == "\u0438\u0441\u0442\u043e\u043a") {
+        return(switch(lang, mk = "\u0438\u0441\u0442\u043e\u043a", sq = "lindje", es = "este", en = "East", g))
+      }
+      if (g_low == "\u0441\u0435\u0432\u0435\u0440") {
+        return(switch(lang, mk = "\u0441\u0435\u0432\u0435\u0440", sq = "veri", es = "norte", en = "North", g))
+      }
+      if (g_low == "\u0458\u0443\u0433") {
+        return(switch(lang, mk = "\u0458\u0443\u0433", sq = "jug", es = "sur", en = "South", g))
+      }
+      if (lang == "mk") return(trimws(g))
+      stringr::str_to_upper(stringr::str_replace_all(g_low, MAP_CYR_TO_LAT_DIACRITICS))
+    }, character(1), USE.NAMES = FALSE)
+  }
+
   # Build full names and group names for all languages
   for (lang_code in IDIOMAS_SOPORTADOS) {
     target_col <- paste0("nombre_completo_", lang_code)
@@ -2160,7 +2196,7 @@ if (exists("partidos_df") && nrow(partidos_df) > 0) {
       # Use corrected base name if available, otherwise original. Preserve group suffix if present.
       competiciones_unicas_df <- competiciones_unicas_df %>%
         mutate(
-          .group_label = stringr::str_match(competicion_nombre, "\\(([^)]*)\\)\\s*$")[,2],
+          .group_label = traducir_etiqueta_grupo_comp(stringr::str_match(competicion_nombre, "\\(([^)]*)\\)\\s*$")[,2], "mk"),
           .display_season = coalesce(temporada_display, competicion_temporada),
           !!target_col := if_else(competicion_nombre == "\u0420\u0435\u043f\u0440\u0435\u0437\u0435\u043d\u0442\u0430\u0446\u0438\u0458\u0430",
             "\u0420\u0435\u043f\u0440\u0435\u0437\u0435\u043d\u0442\u0430\u0446\u0438\u0458\u0430",
@@ -2206,7 +2242,7 @@ if (exists("partidos_df") && nrow(partidos_df) > 0) {
         competiciones_unicas_df <- competiciones_unicas_df %>%
           mutate(
             .group_label = stringr::str_match(competicion_nombre, "\\(([^)]*)\\)\\s*$")[,2],
-            .group_label_lat = if_else(!is.na(.group_label), stringr::str_replace_all(stringr::str_to_lower(.group_label), MAP_CYR_TO_LAT_DIACRITICS) %>% stringr::str_to_upper(), NA_character_),
+            .group_label_lat = traducir_etiqueta_grupo_comp(.group_label, lang_code),
             .display_season = coalesce(temporada_display, competicion_temporada)
           ) %>%
           mutate(!!target_col := if_else(!is.na(.data[[base_col]]),
@@ -2219,7 +2255,7 @@ if (exists("partidos_df") && nrow(partidos_df) > 0) {
             coalesce(.data[[vid_col]], vid_natprevaruvanje),
             vid_natprevaruvanje
           )) %>%
-          select(-.group_label) # Default to MK vid if no translation
+          select(-.group_label, -.group_label_lat) # Default to MK vid if no translation
       }
     }
   }

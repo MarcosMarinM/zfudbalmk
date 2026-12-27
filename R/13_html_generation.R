@@ -683,9 +683,9 @@ if (hubo_cambios) {
           str_detect(nombre_sort_ref, "(?i)\u0421\u0443\u043f\u0435\u0440\u043b\u0438\u0433\u0430") ~ 1,
           str_detect(nombre_sort_ref, "(?i)\u041f\u0440\u0432\u0430") ~ 2,
           str_detect(nombre_sort_ref, "(?i)\u041a\u0443\u043f") & !str_detect(nombre_sort_ref, "(?i)\u041e\u0424\u0421") &
-            !str_detect(nombre_sort_ref, "(?i)\u0415\u043b\u0438\u043c\u0438\u043d\u0430\u0446\u0438\u0458\u0430") ~ 3,
+            !str_detect(nombre_sort_ref, "(?i)(\u0435\u043b\u0438\u043c\u0438\u043d\u0430\u0446|\u0435\u043b\u0438\u043c\\.)") ~ 3,
           str_detect(nombre_sort_ref, "(?i)\u041a\u0443\u043f") & !str_detect(nombre_sort_ref, "(?i)\u041e\u0424\u0421") &
-            str_detect(nombre_sort_ref, "(?i)\u0415\u043b\u0438\u043c\u0438\u043d\u0430\u0446\u0438\u0458\u0430") ~ 3.1,
+            str_detect(nombre_sort_ref, "(?i)(\u0435\u043b\u0438\u043c\u0438\u043d\u0430\u0446|\u0435\u043b\u0438\u043c\\.)") ~ 3.1,
           str_detect(nombre_sort_ref, "(?i)\u0412\u0442\u043e\u0440\u0430") ~ 4,
           str_detect(nombre_sort_ref, "(?i)\u0422\u0440\u0435\u0442\u0430") ~ 5,
           str_detect(nombre_sort_ref, "(?i)\u041e\u0424\u041b") ~ 6,
@@ -996,13 +996,17 @@ if (hubo_cambios) {
       message("   > Generating competition pages...")
       comp_editions_by_name <- competiciones_unicas_df %>%
         filter(competicion_id != "reprezentacija") %>%
-        mutate(.season_num = suppressWarnings(as.integer(substr(as.character(competicion_temporada), 1, 2)))) %>%
+        mutate(
+          .season_num = suppressWarnings(as.integer(substr(as.character(competicion_temporada), 1, 2))),
+          .series_key = str_squish(str_remove(coalesce(nombre_completo_mk, competicion_nombre), "\\s+(?:\\d{4}/\\d{4}|\\d{4}/\\d{2}|\\d{2}/\\d{2})\\s*$"))
+        ) %>%
         arrange(desc(.season_num), competicion_temporada) %>%
-        select(competicion_nombre, competicion_temporada, competicion_id)
+        select(competicion_nombre, competicion_temporada, competicion_id, .series_key)
 
       crear_cabecera_competicion <- function(comp_row, active_tab, has_standings, has_scorers, has_cards, has_goalkeepers) {
         cid <- comp_row$competicion_id[1]
-        editions <- comp_editions_by_name %>% filter(competicion_nombre == comp_row$competicion_nombre[1])
+        curr_series_key <- str_squish(str_remove(coalesce(comp_row$nombre_completo_mk[1], comp_row$competicion_nombre[1]), "\\s+(?:\\d{4}/\\d{4}|\\d{4}/\\d{2}|\\d{2}/\\d{2})\\s*$"))
+        editions <- comp_editions_by_name %>% filter(.series_key == curr_series_key)
         season_switcher <- if (nrow(editions) > 1L) {
           tags$div(
             class = "comp-season-switch-wrap",

@@ -1,12 +1,19 @@
 # competitions_disambiguation.txt
-# Format (TSV): original	season	group	teams
-#  - original: Кратко Име as scraped (can include or omit season)
-#  - season: season string (e.g. 25/26). Leave empty to match any season.
-#  - group: group label to append, e.g. А or Б
-#  - teams: pipe-separated list of team names EXACTLY as they appear in the data
-#
-# Example rows (fill the teams column with real team names, separated by '|'):
-# ПФ Лига Кзманово	25/26	А	ФК Пример1|ФК Пример2|ФК Пример3|ФК Пример4
-# ПФ Лига Кзманово	25/26	Б	ФК Пример5|ФК Пример6|ФК Пример7|ФК Пример8
+# Format (TSV): original	season	group	teams	id_range
+#  - original: competition name as scraped from najava (without season)
+#  - season: season string (e.g. 22/23). Leave empty to match any season.
+#  - group: group label to append (e.g. А, Б, Запад, Исток)
+#  - teams: optional pipe-separated list of team names
+#  - id_range: optional match ID range min-max (takes precedence over teams)
 
-original	season	group	teams
+original	season	group	teams	id_range
+Младинска А Женска Фудбалска Лига	18/19	А		1619187-1619228
+Младинска А Женска Фудбалска Лига	18/19	Б		1619432-1619461
+Младинска А Женска Фудбалска Лига	19/20	А		1976431-1976451
+Младинска А Женска Фудбалска Лига	19/20	Б		1976692-1976727
+Младинска А Женска Фудбалска Лига	20/21	А		4175218-4175231
+Младинска А Женска Фудбалска Лига	20/21	Б		4174967-4174981
+Младинска А Женска Фудбалска Лига	22/23	Запад		5550564-5550619
+Младинска А Женска Фудбалска Лига	22/23	Исток		5551411-5551452
+Кадетска Женска Фудбалска Лига	22/23	Запад		5550916-5550957
+Кадетска Женска Фудбалска Лига	22/23	Исток		5551164-5551205

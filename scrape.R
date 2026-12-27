@@ -2186,9 +2186,12 @@ main <- function() {
         }
 
         es_programado_activo <- tiene_programacion_activa(najava, ahora)
+        es_temporada_pasada <- !is.na(comp_temporada_tracking) && nzchar(comp_temporada_tracking) &&
+          !es_temporada_vigente_o_futura(comp_temporada_tracking, ahora)
         fecha_ref_izvestaj <- if (!is.null(fecha_hora_partido) && !is.na(fecha_hora_partido)) fecha_hora_partido else fecha_p_prev
         ronda_ya_iniciada <- (length(fila_actual_idx) > 0) && jornada_tiene_archivados(tracking, fila_actual_idx[1])
-        listo_para_izvestaj <- (!is.null(fecha_ref_izvestaj) && !is.na(fecha_ref_izvestaj) && (ahora >= fecha_ref_izvestaj + minutes(120))) ||
+        listo_para_izvestaj <- es_temporada_pasada ||
+          (!is.null(fecha_ref_izvestaj) && !is.na(fecha_ref_izvestaj) && (ahora >= fecha_ref_izvestaj + minutes(120))) ||
           ((accion == "scrape_ambos") && is.na(fecha_ref_izvestaj) && ronda_ya_iniciada)
 
         if (listo_para_izvestaj && accion == "scrape_programacion") {
@@ -2379,7 +2382,26 @@ main <- function() {
               jornada = resultado$partido_info$jornada[1]
             )
           } else {
-            # Izvestaj existe pero sin alineaciones todavía: conservar programación sin sobrescribir entradas definitivas
+            # Izvestaj existe pero sin alineaciones todavía
+            es_temp_pasada_izv <- !is.na(competicion_info$season) && nzchar(competicion_info$season) &&
+              !es_temporada_vigente_o_futura(competicion_info$season, ahora)
+            if (es_temp_pasada_izv) {
+              message(sprintf("   ~ ID %s: temporada histórica sin alineaciones → Archived", id_chr))
+              tracking <- actualizar_tracking(
+                tracking, id_chr, "Archived",
+                fecha_partido = fecha_ref_tracking, ahora = ahora,
+                intentos = intentos_prev + 1L, tiene_datos = FALSE,
+                comp_nombre = competicion_info$competition_name,
+                comp_temporada = competicion_info$season,
+                fecha_str = if (!is.null(najava)) najava$fecha_str else NA_character_,
+                hora_str = if (!is.null(najava)) najava$hora_str else NA_character_,
+                estadio = if (!is.null(najava)) najava$estadio else NA_character_,
+                jornada = if (!is.null(najava) && length(najava$jornada) > 0) najava$jornada[1] else NA_character_
+              )
+              guardar_tracking(tracking, "tracking.rds")
+              next
+            }
+            # Conservar programación sin sobrescribir entradas definitivas
             entrada_existente <- if (id_chr %in% names(cache)) cache[[id_chr]] else NULL
             if (!is.null(najava) && !entrada_cache_es_definitiva(entrada_existente) &&
                 (tiene_programacion_activa(najava, ahora) ||
@@ -2421,7 +2443,26 @@ main <- function() {
             next
           }
         } else {
-          # Izvestaj no disponible (partido aplazado o acta pendiente): actualizar programación sin sobrescribir entradas definitivas
+          # Izvestaj no disponible (partido aplazado o acta pendiente)
+          es_temp_pasada_null <- !is.na(comp_temporada_tracking) && nzchar(comp_temporada_tracking) &&
+            !es_temporada_vigente_o_futura(comp_temporada_tracking, ahora)
+          if (es_temp_pasada_null) {
+            message(sprintf("   ~ ID %s: temporada histórica sin acta (%s) → Archived", id_chr, comp_temporada_tracking))
+            tracking <- actualizar_tracking(
+              tracking, id_chr, "Archived",
+              fecha_partido = fecha_ref_tracking, ahora = ahora,
+              intentos = intentos_prev + 1L, tiene_datos = FALSE,
+              comp_nombre = if (!is.na(comp_nombre_tracking)) comp_nombre_tracking else NA_character_,
+              comp_temporada = comp_temporada_tracking,
+              fecha_str = if (!is.null(najava)) najava$fecha_str else NA_character_,
+              hora_str = if (!is.null(najava)) najava$hora_str else NA_character_,
+              estadio = if (!is.null(najava)) najava$estadio else NA_character_,
+              jornada = if (!is.null(najava) && length(najava$jornada) > 0) najava$jornada[1] else NA_character_
+            )
+            guardar_tracking(tracking, "tracking.rds")
+            next
+          }
+          # Actualizar programación sin sobrescribir entradas definitivas
           entrada_existente <- if (id_chr %in% names(cache)) cache[[id_chr]] else NULL
           if (!is.null(najava) && !entrada_cache_es_definitiva(entrada_existente) &&
               (tiene_programacion_activa(najava, ahora) ||

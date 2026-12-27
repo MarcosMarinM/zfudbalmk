@@ -460,21 +460,34 @@ if (file.exists(ruta_competiciones_desambiguacion)) {
     if (!"season" %in% names(desamb_raw)) {
       desamb_raw$season <- NA_character_
     }
+    if (!"teams" %in% names(desamb_raw)) {
+      desamb_raw$teams <- NA_character_
+    }
+    if (!"id_range" %in% names(desamb_raw)) {
+      desamb_raw$id_range <- NA_character_
+    }
 
     desamb_raw <- desamb_raw %>%
       mutate(
         original = trimws(as.character(original)),
         season = trimws(as.character(season)),
         group = trimws(as.character(group)),
-        teams = trimws(as.character(teams))
+        teams = trimws(as.character(teams)),
+        id_range = trimws(as.character(id_range))
       ) %>%
       filter(!is.na(original) & original != "")
 
     if (nrow(desamb_raw) > 0) {
+      range_m <- stringr::str_match(coalesce(desamb_raw$id_range, ""), "^(\\d+)\\s*[-,]\\s*(\\d+)$")
       desamb_raw <- desamb_raw %>%
         mutate(
-            original_clean = tolower(trimws(str_replace(original, "\\s*(?:\\d{4}-\\d{4}|\\d{2}/\\d{2})\\s*$", ""))),
-            teams_list = stringr::str_split(teams, "\\|")
+          original_clean = tolower(trimws(str_replace(original, "\\s*(?:\\d{4}-\\d{4}|\\d{2}/\\d{2})\\s*$", ""))),
+          teams_list = lapply(teams, function(x) {
+            if (is.na(x) || !nzchar(trimws(x))) return(character(0))
+            trimws(stringr::str_split(x, "\\|")[[1]])
+          }),
+          id_min = suppressWarnings(as.numeric(range_m[, 2])),
+          id_max = suppressWarnings(as.numeric(range_m[, 3]))
         )
       desambiguacion_competiciones_df <- desamb_raw
       message(paste("Loaded competitions disambiguation:", nrow(desambiguacion_competiciones_df), "rows."))
