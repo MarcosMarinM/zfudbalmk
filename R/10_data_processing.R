@@ -85,14 +85,32 @@ resultados_exitosos <- map(resultados_exitosos, function(res) {
   if (nrow(res$alineacion_visitante) > 0 && "nombre" %in% names(res$alineacion_visitante)) {
     res$alineacion_visitante$nombre <- sapply(res$alineacion_visitante$nombre, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
   }
-  if (nrow(res$goles) > 0 && "jugadora" %in% names(res$goles)) {
-    res$goles$jugadora <- sapply(res$goles$jugadora, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+  if (nrow(res$goles) > 0) {
+    if ("jugadora" %in% names(res$goles)) {
+      res$goles$jugadora <- sapply(res$goles$jugadora, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+    }
+    if ("equipo_jugadora" %in% names(res$goles)) {
+      res$goles$equipo_jugadora <- sapply(res$goles$equipo_jugadora, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+    }
+    if ("equipo_acreditado" %in% names(res$goles)) {
+      res$goles$equipo_acreditado <- sapply(res$goles$equipo_acreditado, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+    }
   }
-  if (nrow(res$tarjetas) > 0 && "jugadora" %in% names(res$tarjetas)) {
-    res$tarjetas$jugadora <- sapply(res$tarjetas$jugadora, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+  if (nrow(res$tarjetas) > 0) {
+    if ("jugadora" %in% names(res$tarjetas)) {
+      res$tarjetas$jugadora <- sapply(res$tarjetas$jugadora, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+    }
+    if ("equipo" %in% names(res$tarjetas)) {
+      res$tarjetas$equipo <- sapply(res$tarjetas$equipo, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+    }
   }
-  if (!is.null(res$penales) && nrow(res$penales) > 0 && "jugadora" %in% names(res$penales)) {
-    res$penales$jugadora <- sapply(res$penales$jugadora, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+  if (!is.null(res$penales) && nrow(res$penales) > 0) {
+    if ("jugadora" %in% names(res$penales)) {
+      res$penales$jugadora <- sapply(res$penales$jugadora, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+    }
+    if ("equipo" %in% names(res$penales)) {
+      res$penales$equipo <- sapply(res$penales$equipo, function(n) if(!is.na(n) && is_latin(n)) latin_to_cyrillic(n) else n)
+    }
   }
 
   return(res)
@@ -268,9 +286,67 @@ if (is.null(attr(resultados_exitosos, "nombres_procesados"))) {
   message("   > Names have already been corrected and reordered in a previous run. Skipping.")
 }
 
+# Treat Baraz competitions as part of the previous season for grouping/sorting,
+# but preserve the original season digits for display.
+ajustar_temporada_baraz <- function(nombre_competicion, temporada) {
+  nombre_chr <- as.character(nombre_competicion)
+  temporada_chr <- as.character(temporada)
+
+  ifelse(
+    !is.na(nombre_chr) & str_detect(nombre_chr, regex("\\bбараж\\b", ignore_case = TRUE)) &
+      !is.na(temporada_chr) & str_detect(temporada_chr, "^\\d{2}/\\d{2}$"),
+    sprintf(
+      "%02d/%02d",
+      as.numeric(substr(temporada_chr, 1, 2)) - 1,
+      as.numeric(substr(temporada_chr, 4, 5)) - 1
+    ),
+    temporada_chr
+  )
+}
+
 # 10.0.4.1. Apply club continuity rules (season-aware club name replacements)
-# This is deferred to after master dataframes are created (see 10.1.1.2 below)
-# so that season info from partidos_df can be joined to goals/cards.
+# Applied directly to resultados_exitosos so partidos_df, apariciones_df,
+# staff_df, estadios_df and all event tables stay aligned on historical club names.
+if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0) {
+  message("   > Applying club continuity rules to match records...")
+  resultados_exitosos <- map(resultados_exitosos, function(res) {
+    if (is.null(res) || is.null(res$partido_info) || nrow(res$partido_info) == 0) {
+      return(res)
+    }
+    temp_eff <- ajustar_temporada_baraz(
+      res$partido_info$competicion_nombre[1],
+      res$partido_info$competicion_temporada[1]
+    )
+    res$partido_info$.temp_cc <- temp_eff
+    res$partido_info <- aplicar_club_continuity(
+      res$partido_info,
+      columnas = c("local", "visitante"),
+      continuity_df = club_continuity_df,
+      temporada_col = ".temp_cc"
+    )
+    res$partido_info$.temp_cc <- NULL
+
+    if (!is.null(res$goles) && nrow(res$goles) > 0) {
+      cols_g <- intersect(c("equipo_jugadora", "equipo_acreditado"), names(res$goles))
+      if (length(cols_g) > 0) {
+        res$goles$.temp_cc <- temp_eff
+        res$goles <- aplicar_club_continuity(res$goles, columnas = cols_g, continuity_df = club_continuity_df, temporada_col = ".temp_cc")
+        res$goles$.temp_cc <- NULL
+      }
+    }
+    if (!is.null(res$tarjetas) && nrow(res$tarjetas) > 0 && "equipo" %in% names(res$tarjetas)) {
+      res$tarjetas$.temp_cc <- temp_eff
+      res$tarjetas <- aplicar_club_continuity(res$tarjetas, columnas = "equipo", continuity_df = club_continuity_df, temporada_col = ".temp_cc")
+      res$tarjetas$.temp_cc <- NULL
+    }
+    if (!is.null(res$penales) && nrow(res$penales) > 0 && "equipo" %in% names(res$penales)) {
+      res$penales$.temp_cc <- temp_eff
+      res$penales <- aplicar_club_continuity(res$penales, columnas = "equipo", continuity_df = club_continuity_df, temporada_col = ".temp_cc")
+      res$penales$.temp_cc <- NULL
+    }
+    return(res)
+  })
+}
 
 # 10.0.5. Simplify referee names (post-correction)
 message("   > Simplifying referee names...")
@@ -382,6 +458,19 @@ if (nrow(partidos_df_placeholders) > 0 && "competicion_nombre" %in% names(partid
 if (!is.null(mapa_conversiones_df)) {
   partidos_df_placeholders <- aplicar_conversiones(partidos_df_placeholders, c("local", "visitante"), mapa_conversiones_df)
 }
+if (nrow(partidos_df_placeholders) > 0 && exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0) {
+  partidos_df_placeholders$.temp_cc <- ajustar_temporada_baraz(
+    partidos_df_placeholders$competicion_nombre,
+    partidos_df_placeholders$competicion_temporada
+  )
+  partidos_df_placeholders <- aplicar_club_continuity(
+    partidos_df_placeholders,
+    columnas = c("local", "visitante"),
+    continuity_df = club_continuity_df,
+    temporada_col = ".temp_cc"
+  ) %>%
+    select(-.temp_cc)
+}
 if (nrow(partidos_df_placeholders) > 0 && nrow(partidos_df_reales) > 0) {
   partidos_df_reales <- partidos_df_reales %>% mutate(match_key = paste(local, visitante, competicion_nombre, competicion_temporada, jornada))
   partidos_df_placeholders <- partidos_df_placeholders %>% mutate(match_key = paste(local, visitante, competicion_nombre, competicion_temporada, jornada))
@@ -414,24 +503,6 @@ partidos_df <- partidos_df %>%
 
 message("   > Master `partidos_df` created.")
 
-# Treat Baraz competitions as part of the previous season for grouping/sorting,
-# but preserve the original season digits for display.
-ajustar_temporada_baraz <- function(nombre_competicion, temporada) {
-  nombre_chr <- as.character(nombre_competicion)
-  temporada_chr <- as.character(temporada)
-
-  ifelse(
-    !is.na(nombre_chr) & str_detect(nombre_chr, regex("\\bбараж\\b", ignore_case = TRUE)) &
-      !is.na(temporada_chr) & str_detect(temporada_chr, "^\\d{2}/\\d{2}$"),
-    sprintf(
-      "%02d/%02d",
-      as.numeric(substr(temporada_chr, 1, 2)) - 1,
-      as.numeric(substr(temporada_chr, 4, 5)) - 1
-    ),
-    temporada_chr
-  )
-}
-
 partidos_df <- partidos_df %>%
   mutate(
     temporada_display = competicion_temporada,
@@ -439,46 +510,34 @@ partidos_df <- partidos_df %>%
   )
 
 # 10.1.1.0 Calculate cancellation status: combine explicit IDs + scraper-set flags + retroactive withdrawal rules
+norm_club_cancel <- function(x) {
+  tolower(trimws(str_replace_all(resolver_club_canonico(as.character(x)), "(?i)^[[:space:]]*(fk|фк|жфк|zfk|shfk|шфк)[[:space:]]+", "")))
+}
+
+.rules_club_norm_vec <- if (nrow(cancelled_matches_rules) > 0) norm_club_cancel(cancelled_matches_rules$club) else character(0)
+.rules_comp_norm_vec <- if (nrow(cancelled_matches_rules) > 0) tolower(trimws(cancelled_matches_rules$competicion)) else character(0)
+.partidos_local_norm_vec <- norm_club_cancel(partidos_df$local)
+.partidos_visit_norm_vec <- norm_club_cancel(partidos_df$visitante)
+.partidos_comp_norm_vec <- tolower(trimws(paste(partidos_df$competicion_nombre, partidos_df$temporada_display)))
+.partidos_jornada_int_vec <- suppressWarnings(as.integer(partidos_df$jornada))
+
+.es_retirado_vec <- if (nrow(cancelled_matches_rules) == 0 || nrow(partidos_df) == 0) {
+  rep(FALSE, nrow(partidos_df))
+} else {
+  vapply(seq_len(nrow(partidos_df)), function(i) {
+    pj <- .partidos_jornada_int_vec[i]
+    if (is.na(pj)) return(FALSE)
+    any(cancelled_matches_rules$jornada_inicio <= pj &
+        .rules_comp_norm_vec == .partidos_comp_norm_vec[i] &
+        (.rules_club_norm_vec == .partidos_local_norm_vec[i] |
+         .rules_club_norm_vec == .partidos_visit_norm_vec[i]))
+  }, logical(1))
+}
+
 partidos_df <- partidos_df %>%
   mutate(
-    # Apply withdrawal rules retroactively to all matches (even if already in cache)
-    .es_retirado_por_regla = sapply(seq_len(n()), function(i) {
-      if (nrow(cancelled_matches_rules) == 0) return(FALSE)
-      
-      # Helper to normalize club names by removing common prefixes (FK, ФК, etc.)
-      norm_club <- function(x) {
-        tolower(trimws(str_replace_all(x, "(?i)^[[:space:]]*(fk|фк|жфк|zfk|shfk|шфк)[[:space:]]+", "")))
-      }
-      
-      p_local <- norm_club(local[i])
-      p_visit <- norm_club(visitante[i])
-      # Reconstruct full competition name as found in rules (Name + Season)
-      p_comp_completa <- tolower(trimws(paste(competicion_nombre[i], temporada_display[i])))
-      p_jornada <- as.integer(jornada[i])
-      
-      any(cancelled_matches_rules$jornada_inicio <= p_jornada &
-          tolower(trimws(cancelled_matches_rules$competicion)) == p_comp_completa &
-          (norm_club(cancelled_matches_rules$club) == p_local | 
-           norm_club(cancelled_matches_rules$club) == p_visit))
-    }),
-    # Identify if a match involves a retired team from round >= jornada_inicio
-    .es_equipo_retirado = sapply(seq_len(n()), function(i) {
-      if (nrow(cancelled_matches_rules) == 0) return(FALSE)
-      
-      norm_club <- function(x) {
-        tolower(trimws(str_replace_all(x, "(?i)^\\s*(fk|фк|жфк|zfk|shfk|шфк)\\s+", "")))
-      }
-      
-      p_local <- norm_club(local[i])
-      p_visit <- norm_club(visitante[i])
-      p_comp_completa <- tolower(trimws(paste(competicion_nombre[i], temporada_display[i])))
-      p_jornada <- as.integer(jornada[i])
-      
-      any(cancelled_matches_rules$jornada_inicio <= p_jornada &
-          tolower(trimws(cancelled_matches_rules$competicion)) == p_comp_completa &
-          (norm_club(cancelled_matches_rules$club) == p_local | 
-           norm_club(cancelled_matches_rules$club) == p_visit))
-    }),
+    .es_retirado_por_regla = .es_retirado_vec,
+    .es_equipo_retirado = .es_retirado_vec,
     es_cancelado = coalesce(
       if_else(.es_retirado_por_regla, TRUE, NA),
       # 1. If the scraper already set es_cancelado, use that
@@ -505,16 +564,13 @@ if (exists("cancelled_matches_rules") && nrow(cancelled_matches_rules) > 0) {
     comp_rule <- rule$competicion
     inicio <- rule$jornada_inicio
     
-    norm_club <- function(x) {
-      tolower(trimws(str_replace_all(x, "(?i)^\\s*(fk|фк|жфк|zfk|shfk|шфк)\\s+", "")))
-    }
-    club_norm <- norm_club(club)
+    club_norm <- norm_club_cancel(club)
     
     # Find existing matches for this club+competition
     partidos_club <- partidos_df %>%
       filter(
         paste(competicion_nombre, temporada_display) == comp_rule,
-        norm_club(local) == club_norm | norm_club(visitante) == club_norm
+        norm_club_cancel(local) == club_norm | norm_club_cancel(visitante) == club_norm
       ) %>%
       mutate(jornada_int = as.integer(jornada)) %>%
       arrange(jornada_int)
@@ -548,7 +604,7 @@ if (exists("cancelled_matches_rules") && nrow(cancelled_matches_rules) > 0) {
       visit_ph <- mirror$local
       
       # Ensure the withdrawn club is involved
-      if (norm_club(local_ph) != club_norm && norm_club(visit_ph) != club_norm) return(NULL)
+      if (norm_club_cancel(local_ph) != club_norm && norm_club_cancel(visit_ph) != club_norm) return(NULL)
       
       tibble(
         id_partido = NA_character_,
@@ -1088,6 +1144,28 @@ if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_co
       select(-competicion_temporada)
   }
 
+  # Apply to estadios_df and staff_df (idempotent guarantee)
+  if (exists("estadios_df") && nrow(estadios_df) > 0 &&
+      all(c("local", "visitante", "competicion_temporada") %in% names(estadios_df))) {
+    estadios_df <- aplicar_club_continuity(
+      estadios_df,
+      columnas = c("local", "visitante"),
+      continuity_df = club_continuity_df,
+      temporada_col = "competicion_temporada"
+    )
+  }
+
+  if (exists("staff_df") && nrow(staff_df) > 0 && "equipo" %in% names(staff_df)) {
+    staff_df <- staff_df %>%
+      left_join(partidos_df %>% select(id_partido, competicion_temporada), by = "id_partido") %>%
+      aplicar_club_continuity(
+        columnas = "equipo",
+        continuity_df = club_continuity_df,
+        temporada_col = "competicion_temporada"
+      ) %>%
+      select(-competicion_temporada)
+  }
+
   message("   > Club continuity rules applied to all master dataframes.")
 } else {
   message("   > No club continuity rules to apply.")
@@ -1193,25 +1271,29 @@ get_umbral_conflicto <- function(min_a, max_a, min_b, max_b) {
 # Paso 1.5: Intra-club homonym detection (same-match / same-day conflicts)
 # Two players with the same name in the same club can only be distinguished
 # if they appear in the same match or on the same day.
+# Use canonical club name (equipo_ade) so club renames across seasons stay unified.
 apariciones_con_fechas <- apariciones_con_fechas %>%
-  mutate(intra_cluster = 1L)
+  mutate(
+    equipo_ade = resolver_club_canonico(equipo),
+    intra_cluster = 1L
+  )
 
 conflict_groups <- apariciones_con_fechas %>%
-  filter(!is.na(equipo)) %>%
-  group_by(nombre, equipo, id_partido, fecha_date) %>%
+  filter(!is.na(equipo_ade)) %>%
+  group_by(nombre, equipo_ade, id_partido, fecha_date) %>%
   mutate(match_day_count = n()) %>%
   ungroup() %>%
-  group_by(nombre, equipo) %>%
+  group_by(nombre, equipo_ade) %>%
   filter(any(match_day_count > 1)) %>%
   ungroup() %>%
-  distinct(nombre, equipo)
+  distinct(nombre, equipo_ade)
 
 if (nrow(conflict_groups) > 0) {
   for (g in seq_len(nrow(conflict_groups))) {
     nm <- conflict_groups$nombre[g]
-    eq <- conflict_groups$equipo[g]
+    eq <- conflict_groups$equipo_ade[g]
     idx <- which(apariciones_con_fechas$nombre == nm & 
-                 apariciones_con_fechas$equipo == eq)
+                 apariciones_con_fechas$equipo_ade == eq)
     sub <- apariciones_con_fechas[idx, ] %>% arrange(fecha_date)
     n <- nrow(sub)
 
@@ -1265,17 +1347,17 @@ if (nrow(conflict_groups) > 0) {
   }
 }
 
-# --- Paso 1.6: Split multi-stint (nombre, equipo) groups at large gaps ---
+# --- Paso 1.6: Split multi-stint (nombre, equipo_ade) groups at large gaps ---
 # A player may leave a club and return later (e.g. after playing for another team).
-# Grouping all appearances by (nombre, equipo) would create one continuous date
+# Grouping all appearances by (nombre, equipo_ade) would create one continuous date
 # range that artificially overlaps with the other club's dates, causing false splits.
-# We detect gaps > 180 days within the same (nombre, equipo) group and split
+# We detect gaps > 180 days within the same (nombre, equipo_ade) group and split
 # into separate stints so each stint's date range is compact and non-overlapping.
 UMBRAL_ESTANCIA_DIAS <- 180
 
 apariciones_con_fechas <- apariciones_con_fechas %>%
-  arrange(nombre, equipo, intra_cluster, fecha_date) %>%
-  group_by(nombre, equipo, intra_cluster) %>%
+  arrange(nombre, equipo_ade, intra_cluster, fecha_date) %>%
+  group_by(nombre, equipo_ade, intra_cluster) %>%
   mutate(
     gap_prev = as.numeric(difftime(fecha_date, lag(fecha_date, default = first(fecha_date)), units = "days")),
     stint_n = cumsum(coalesce(gap_prev > UMBRAL_ESTANCIA_DIAS, FALSE)) + 1L,
@@ -1285,8 +1367,8 @@ apariciones_con_fechas <- apariciones_con_fechas %>%
   select(-gap_prev, -stint_n)
 
 n_multi_stint <- apariciones_con_fechas %>%
-  distinct(nombre, equipo, intra_cluster) %>%
-  group_by(nombre, equipo) %>%
+  distinct(nombre, equipo_ade, intra_cluster) %>%
+  group_by(nombre, equipo_ade) %>%
   filter(n() > 1) %>%
   nrow()
 
@@ -1295,10 +1377,10 @@ if (n_multi_stint > 0) {
                 "player-team groups with multiple separate stints."))
 }
 
-# Paso 2: Resumir intervalos de fechas y compatibilidad biol\u00f3gica por nombre + equipo (+ intra_cluster)
+# Paso 2: Resumir intervalos de fechas y compatibilidad biol\u00f3gica por nombre + equipo_ade (+ intra_cluster)
 id_assignments <- apariciones_con_fechas %>%
-  filter(!is.na(fecha_date), !is.na(equipo)) %>%
-  group_by(nombre, equipo, intra_cluster) %>%
+  filter(!is.na(fecha_date), !is.na(equipo_ade)) %>%
+  group_by(nombre, equipo_ade, intra_cluster) %>%
   summarise(
     min_fecha = min(fecha_date, na.rm = TRUE),
     max_fecha = max(fecha_date, na.rm = TRUE),
@@ -1423,11 +1505,14 @@ intra_cluster_map <- apariciones_con_fechas %>%
 
 apariciones_df_raw <- apariciones_df_raw %>%
   left_join(intra_cluster_map, by = ".ade_row") %>%
-  mutate(intra_cluster = if_else(is.na(intra_cluster), 1L, intra_cluster)) %>%
-  left_join(id_mapping_heuristic %>% select(nombre, equipo, intra_cluster, final_id), 
-            by = c("nombre", "equipo", "intra_cluster")) %>%
+  mutate(
+    intra_cluster = if_else(is.na(intra_cluster), 1L, intra_cluster),
+    equipo_ade = resolver_club_canonico(equipo)
+  ) %>%
+  left_join(id_mapping_heuristic %>% select(nombre, equipo_ade, intra_cluster, final_id), 
+            by = c("nombre", "equipo_ade", "intra_cluster")) %>%
   mutate(id = if_else(!is.na(final_id), as.character(final_id), generar_id_seguro(nombre))) %>%
-  select(-any_of(c("final_id", ".ade_row")))
+  select(-any_of(c("final_id", ".ade_row", "equipo_ade")))
 
 # --- 10.3.5. DOB eligibility split -----------------------------------------
 # A known birth date must fall inside every competition's DOB window. When one
@@ -1884,7 +1969,12 @@ if (exists("jugadoras_bio_raw_df") && !is.null(jugadoras_bio_raw_df) && nrow(jug
 
 ### 10.5. Create Master Translation and Entity Dataframes
 message("Step 10.5: Creating master translation and entity dataframes...")
-nombres_equipos <- unique(c(partidos_df$local, partidos_df$visitante))
+nombres_equipos_cont <- if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0) {
+  c(club_continuity_df$old_name, club_continuity_df$new_name)
+} else {
+  character(0)
+}
+nombres_equipos <- unique(c(partidos_df$local, partidos_df$visitante, nombres_equipos_cont))
 nombres_arbitros <- unique(arbitros_df$ime)
 nombres_estadios <- unique(na.omit(estadios_df$estadio))
 nombres_staff <- if (exists("staff_df") && nrow(staff_df) > 0) unique(staff_df$nombre) else character(0)
@@ -2470,7 +2560,7 @@ affected_staff_ids <- character(0)
 if (length(dob_split_player_ids) > 0) {
   hubo_cambios <- TRUE
   affected_player_ids <- unique(c(affected_player_ids, dob_split_player_ids))
-  affected_team_ids <- unique(c(affected_team_ids, generar_id_seguro(dob_split_team_names)))
+  affected_team_ids <- unique(c(affected_team_ids, generar_slug_club(dob_split_team_names)))
   if (nrow(dob_split_comp_keys) > 0 && exists("competiciones_unicas_df")) {
     comps_split <- competiciones_unicas_df %>%
       inner_join(dob_split_comp_keys, by = c("competicion_nombre", "competicion_temporada")) %>%
@@ -2507,7 +2597,7 @@ if (hubo_cambios) {
         left_join(competiciones_unicas_df %>% select(-any_of("categoria")), by = c("competicion_nombre", "competicion_temporada"))
     if (nrow(partidos_afectados_df) > 0) {
       affected_competition_ids <- unique(c(affected_competition_ids, na.omit(partidos_afectados_df$competicion_id)))
-      affected_team_ids <- unique(c(affected_team_ids, generar_id_seguro(partidos_afectados_df$local), generar_id_seguro(partidos_afectados_df$visitante)))
+      affected_team_ids <- unique(c(affected_team_ids, generar_slug_club(partidos_afectados_df$local), generar_slug_club(partidos_afectados_df$visitante)))
     }
     jugadoras_afectadas_df <- apariciones_df %>% filter(id_partido %in% affected_match_ids)
     if (nrow(jugadoras_afectadas_df) > 0) affected_player_ids <- unique(c(affected_player_ids, na.omit(jugadoras_afectadas_df$id)))
@@ -2571,6 +2661,14 @@ if (nrow(sanciones_clubes_df) > 0 && exists("competiciones_unicas_df") && nrow(c
     mutate(competicion_nombre = coalesce(canonical_name, competicion_nombre)) %>%
     select(-canonical_name)
   if (n_resolved > 0) message(paste("   > Resolved", n_resolved, "competition names via translation lookup."))
+}
+if (nrow(sanciones_clubes_df) > 0 && exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0) {
+  sanciones_clubes_df <- aplicar_club_continuity(
+    sanciones_clubes_df,
+    columnas = "equipo",
+    continuity_df = club_continuity_df,
+    temporada_col = "competicion_temporada"
+  )
 }
 
 # 10.9. Save Cancelled Matches Cache (IDs and Rules)

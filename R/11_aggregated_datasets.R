@@ -288,7 +288,7 @@ forma_reciente_por_equipo_cat_df <- {
     loc_cat <- p_validos_cat %>%
       transmute(
         .match_ord = .match_ord,
-        team = as.character(local),
+        team = resolver_club_canonico(as.character(local)),
         category_key = category_key,
         id_partido = as.character(id_partido),
         fecha = as.character(fecha),
@@ -304,7 +304,7 @@ forma_reciente_por_equipo_cat_df <- {
     vis_cat <- p_validos_cat %>%
       transmute(
         .match_ord = .match_ord,
-        team = as.character(visitante),
+        team = resolver_club_canonico(as.character(visitante)),
         category_key = category_key,
         id_partido = as.character(id_partido),
         fecha = as.character(fecha),

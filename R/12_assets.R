@@ -916,6 +916,8 @@ a.match-list-row:hover { text-decoration: none; }
 .team-logo-main img { width: 88px; height: 88px; object-fit: contain; display: block; filter: var(--crest-halo); }
 .team-header-info { flex-grow: 1; min-width: 0; }
 .team-name-v3 { font-size: 2.3rem; color: var(--text-primary); margin: 0 0 12px 0; font-weight: 700; line-height: 1.15; text-align: left; padding: 0; border: none; }
+.team-formerly-note { font-size: 0.85rem; color: var(--text-muted); margin: -6px 0 12px 0; line-height: 1.35; }
+.history-alias-note { display: block; font-size: 0.74rem; color: var(--text-muted); font-weight: 400; margin-top: 2px; }
 .info-item { display: flex; align-items: center; gap: 10px; }
 .info-icon svg { fill: var(--text-muted); width: 20px; height: 20px; flex-shrink: 0; }
 .info-text { display: flex; flex-direction: column; min-width: 0; }
@@ -3984,8 +3986,8 @@ function hydrateTeamPageData(raw) {
   });
 
   const matches_data = (raw.matches_data || []).map(m => {
-    const homeT = teamsMap[m[7]] || ['', '', ''];
-    const awayT = teamsMap[m[8]] || ['', '', ''];
+    const homeT = teamsMap[m[7]] || ['', '', '', m[7]];
+    const awayT = teamsMap[m[8]] || ['', '', '', m[8]];
     const cInfo = compsMap[m[3]] || ['', 0];
     const flags = Number(m[15]) || 0;
     return {
@@ -3999,11 +4001,11 @@ function hydrateTeamPageData(raw) {
       jornada: m[4],
       fecha: m[5],
       hora: m[6],
-      local_slug: m[7],
+      local_slug: homeT[3] || m[7],
       local: homeT[0],
       local_lang: homeT[1],
       home_logo_url: homeT[2],
-      visitante_slug: m[8],
+      visitante_slug: awayT[3] || m[8],
       visitante: awayT[0],
       visitante_lang: awayT[1],
       away_logo_url: awayT[2],
@@ -4052,6 +4054,7 @@ function hydrateTeamPageData(raw) {
     team_slug: raw.team_slug,
     team_lang: raw.team_lang,
     team_logo_url: raw.team_logo_url,
+    teams: teamsMap,
     roster_data,
     matches_data,
     goals_data,
@@ -4748,12 +4751,14 @@ function initializeTeamProfilePage() {
 
   function getOpponentInfoForMatch(m) {
     const isHome = (m.local === pageData.team_mk) || (m.local_slug && m.local_slug === pageData.team_slug);
+    const rivalSlug = isHome ? m.visitante_slug : m.local_slug;
+    const canonT = (pageData.teams && rivalSlug && pageData.teams[rivalSlug]) ? pageData.teams[rivalSlug] : null;
     return {
       isHome: isHome,
-      rivalMk: isHome ? m.visitante : m.local,
-      rivalSlug: isHome ? m.visitante_slug : m.local_slug,
-      rivalLang: isHome ? m.visitante_lang : m.local_lang,
-      rivalLogo: isHome ? m.away_logo_url : m.home_logo_url
+      rivalMk: canonT ? canonT[0] : (isHome ? m.visitante : m.local),
+      rivalSlug: rivalSlug,
+      rivalLang: canonT ? canonT[1] : (isHome ? m.visitante_lang : m.local_lang),
+      rivalLogo: canonT ? canonT[2] : (isHome ? m.away_logo_url : m.home_logo_url)
     };
   }
 

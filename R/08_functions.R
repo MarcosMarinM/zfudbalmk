@@ -314,13 +314,127 @@ aplicar_conversiones <- function(data_input, columnas = NULL, mapa_df) {
 }
 
 # ============================================================================
-# CLUB CONTINUITY: Apply season-aware club name replacements
+# CLUB CONTINUITY: Apply season-aware club name replacements & canonical identity
 # ============================================================================
-#'
+#' @title Parse season start year numerically for reliable chronological comparison.
+#' @description Handles "19/20", "2019/20", "2019/2020", "2019-2020", etc.
+#' @param season_vec Character vector of season strings.
+#' @return Integer vector of 4-digit start years (NA if unparseable).
+season_to_numeric_year <- function(season_vec) {
+  s <- trimws(as.character(season_vec))
+  out <- rep(NA_integer_, length(s))
+  m4 <- stringr::str_match(s, "^(\\d{4})[/-]")
+  m2 <- stringr::str_match(s, "^(\\d{2})[/-]")
+  has4 <- !is.na(m4[, 2])
+  has2 <- !has4 & !is.na(m2[, 2])
+  out[has4] <- suppressWarnings(as.integer(m4[has4, 2]))
+  out[has2] <- 2000L + suppressWarnings(as.integer(m2[has2, 2]))
+  out
+}
+
+#' @title Resolve a club's canonical (current) Macedonian name via club_continuity_df.
+#' @description Maps historical club names (old_name) to their current identity (new_name),
+#' following multi-step rename chains if present.
+#' @param nombre_vec Character vector of club names.
+#' @param continuity_df Optional continuity dataframe (defaults to global club_continuity_df).
+#' @return Character vector of canonical Macedonian club names.
+resolver_club_canonico <- function(nombre_vec, continuity_df = NULL) {
+  res <- as.character(nombre_vec)
+  if (length(res) == 0L) return(res)
+  cdf <- if (!is.null(continuity_df)) {
+    continuity_df
+  } else if (exists("club_continuity_df", inherits = TRUE)) {
+    get("club_continuity_df", inherits = TRUE)
+  } else {
+    NULL
+  }
+  if (is.null(cdf) || !is.data.frame(cdf) || nrow(cdf) == 0L) return(res)
+  # Follow chains up to nrow(cdf) hops (safe against cycles via hop limit)
+  for (hop in seq_len(nrow(cdf))) {
+    changed <- FALSE
+    for (i in seq_len(nrow(cdf))) {
+      old_n <- cdf$old_name[i]
+      new_n <- cdf$new_name[i]
+      hit <- !is.na(res) & res == old_n
+      if (any(hit)) {
+        res[hit] <- new_n
+        changed <- TRUE
+      }
+    }
+    if (!changed) break
+  }
+  res
+}
+
+#' @title Get all known Macedonian names (current + historical) for a canonical club.
+#' @param canon_name_mk Canonical (current) club name in Macedonian.
+#' @param continuity_df Optional continuity dataframe.
+#' @return Character vector containing canon_name_mk and all its historical aliases.
+obtener_aliases_club <- function(canon_name_mk, continuity_df = NULL) {
+  canon <- resolver_club_canonico(canon_name_mk, continuity_df)[1]
+  if (is.na(canon) || !nzchar(trimws(canon))) return(character(0))
+  cdf <- if (!is.null(continuity_df)) {
+    continuity_df
+  } else if (exists("club_continuity_df", inherits = TRUE)) {
+    get("club_continuity_df", inherits = TRUE)
+  } else {
+    NULL
+  }
+  if (is.null(cdf) || !is.data.frame(cdf) || nrow(cdf) == 0L) return(canon)
+  aliases <- canon
+  repeat {
+    prev_len <- length(aliases)
+    older <- cdf$old_name[cdf$new_name %in% aliases]
+    aliases <- unique(c(aliases, older[!is.na(older) & nzchar(older)]))
+    if (length(aliases) == prev_len) break
+  }
+  aliases
+}
+
+#' @title Get historical rename metadata for a canonical club (for header subtitle).
+#' @param canon_name_mk Canonical (current) club name in Macedonian.
+#' @param continuity_df Optional continuity dataframe.
+#' @return Tibble with columns `old_name`, `season_from`, `until_season` ordered newest-first.
+obtener_historial_nombres_club <- function(canon_name_mk, continuity_df = NULL) {
+  empty_tb <- tibble(old_name = character(), season_from = character(), until_season = character())
+  canon <- resolver_club_canonico(canon_name_mk, continuity_df)[1]
+  if (is.na(canon) || !nzchar(trimws(canon))) return(empty_tb)
+  cdf <- if (!is.null(continuity_df)) {
+    continuity_df
+  } else if (exists("club_continuity_df", inherits = TRUE)) {
+    get("club_continuity_df", inherits = TRUE)
+  } else {
+    NULL
+  }
+  if (is.null(cdf) || !is.data.frame(cdf) || nrow(cdf) == 0L) return(empty_tb)
+  aliases <- obtener_aliases_club(canon, cdf)
+  rows <- cdf %>%
+    filter(new_name %in% aliases, old_name != canon) %>%
+    mutate(
+      .y = season_to_numeric_year(season_from),
+      until_season = ifelse(
+        !is.na(.y),
+        sprintf("%02d/%02d", (.y - 1L) %% 100L, .y %% 100L),
+        NA_character_
+      )
+    ) %>%
+    arrange(desc(.y)) %>%
+    distinct(old_name, .keep_all = TRUE) %>%
+    select(old_name, season_from, until_season)
+  rows
+}
+
+#' @title Generate canonical club profile slug (resolving historical aliases to current club).
+#' @param nombre_equipo_mk Character vector of club names in Macedonian.
+#' @return Character vector of canonical URL slugs.
+generar_slug_club <- function(nombre_equipo_mk) {
+  generar_id_seguro(resolver_club_canonico(nombre_equipo_mk))
+}
+
 #' @title Apply club continuity rules to replace renamed club names.
 #' @description For matches in seasons BEFORE the transition, replace the new
-#' club name with the old name. This allows historical matches to display the
-#' name the club was known by at that time.
+#' club name with the old name. Uses numeric season-year comparison so 2-digit
+#' and 4-digit season formats compare accurately.
 #' @param data_input A dataframe or character vector.
 #' @param columnas Column names to apply continuity to (for dataframes).
 #' @param continuity_df Dataframe with old_name, new_name, season_from columns.
@@ -336,35 +450,45 @@ aplicar_club_continuity <- function(data_input, columnas = NULL, continuity_df, 
     return(data_input)
   }
 
+  # Sort rules newest-first so multi-step chains (A -> B -> C) cascade properly
+  rule_years <- season_to_numeric_year(continuity_df$season_from)
+  ord_rules <- order(ifelse(is.na(rule_years), -Inf, rule_years), decreasing = TRUE)
+  cdf_ord <- continuity_df[ord_rules, , drop = FALSE]
+  rule_years <- rule_years[ord_rules]
+
   if (is.data.frame(data_input)) {
     df <- data_input
-    # Apply each continuity rule
-    for (i in seq_len(nrow(continuity_df))) {
-      old_name <- continuity_df$old_name[i]
-      new_name <- continuity_df$new_name[i]
-      from_season <- continuity_df$season_from[i]
+    has_season <- temporada_col %in% names(df)
+    df_years <- if (has_season) season_to_numeric_year(df[[temporada_col]]) else NULL
+
+    for (i in seq_len(nrow(cdf_ord))) {
+      old_name <- cdf_ord$old_name[i]
+      new_name <- cdf_ord$new_name[i]
+      from_year <- rule_years[i]
+      from_season <- cdf_ord$season_from[i]
 
       for (col_name in intersect(columnas, names(df))) {
-        # Replace new_name with old_name only for seasons BEFORE from_season
-        if (temporada_col %in% names(df)) {
+        if (has_season) {
+          before_cut <- if (!is.na(from_year)) {
+            !is.na(df_years) & (df_years < from_year)
+          } else {
+            !is.na(df[[temporada_col]]) & (as.character(df[[temporada_col]]) < from_season)
+          }
           df[[col_name]] <- ifelse(
-            df[[col_name]] == new_name & !is.na(df[[temporada_col]]) &
-              df[[temporada_col]] < from_season,
+            !is.na(df[[col_name]]) & df[[col_name]] == new_name & before_cut,
             old_name,
             df[[col_name]]
           )
         } else {
-          # No season column: unconditionally replace
-          df[[col_name]] <- ifelse(df[[col_name]] == new_name, old_name, df[[col_name]])
+          df[[col_name]] <- ifelse(!is.na(df[[col_name]]) & df[[col_name]] == new_name, old_name, df[[col_name]])
         }
       }
     }
     return(df)
   } else if (is.character(data_input)) {
-    # For character vectors without season context, replace all occurrences
     result <- data_input
-    for (i in seq_len(nrow(continuity_df))) {
-      result <- ifelse(result == continuity_df$new_name[i], continuity_df$old_name[i], result)
+    for (i in seq_len(nrow(cdf_ord))) {
+      result <- ifelse(!is.na(result) & result == cdf_ord$new_name[i], cdf_ord$old_name[i], result)
     }
     return(result)
   }
@@ -1068,13 +1192,27 @@ minuto_jugado_descanso <- function(minuto, duracion_partido) {
 #' @param size Either "lg" (300x300, default) or "sm" (64x64 thumbnail when available).
 #' @return A string with the CDN URL for the logo file.
 get_club_logo_path <- function(nombre_equipo_mk, path_to_root = "..", size = "lg") {
-  nombre_archivo_latin <- paste0(generar_id_seguro(nombre_equipo_mk), ".webp")
-  existe_logo <- if (exists("LOGOS_EXISTENTES_SLUGS", inherits = TRUE) && length(LOGOS_EXISTENTES_SLUGS) > 0) {
-    nombre_archivo_latin %in% LOGOS_EXISTENTES_SLUGS
-  } else {
-    file.exists(file.path(RUTA_LOGOS_DESTINO, nombre_archivo_latin))
+  tiene_logo_slug <- function(slug_file) {
+    if (exists("LOGOS_EXISTENTES_SLUGS", inherits = TRUE) && length(LOGOS_EXISTENTES_SLUGS) > 0) {
+      slug_file %in% LOGOS_EXISTENTES_SLUGS
+    } else {
+      file.exists(file.path(RUTA_LOGOS_DESTINO, slug_file))
+    }
   }
-  archivo_mk <- if (existe_logo) paste0(nombre_equipo_mk, ".webp") else "NOLOGO.webp"
+  nombre_eff <- as.character(nombre_equipo_mk)[1]
+  nombre_archivo_latin <- paste0(generar_id_seguro(nombre_eff), ".webp")
+  existe_logo <- tiene_logo_slug(nombre_archivo_latin)
+  if (!existe_logo && !is.na(nombre_eff) && nzchar(trimws(nombre_eff))) {
+    canon_mk <- resolver_club_canonico(nombre_eff)[1]
+    if (!is.na(canon_mk) && canon_mk != nombre_eff) {
+      canon_latin <- paste0(generar_id_seguro(canon_mk), ".webp")
+      if (tiene_logo_slug(canon_latin)) {
+        nombre_eff <- canon_mk
+        existe_logo <- TRUE
+      }
+    }
+  }
+  archivo_mk <- if (existe_logo) paste0(nombre_eff, ".webp") else "NOLOGO.webp"
 
   use_thumbs <- !exists("USE_LOGO_THUMBNAILS", inherits = TRUE) || isTRUE(USE_LOGO_THUMBNAILS)
   if (identical(size, "sm") && use_thumbs) {
@@ -1750,8 +1888,8 @@ generar_cronologia_df <- function(id_p, resumen_partido, entidades_lang_df, juga
           )
 
           link_j_loc <- as.character(crear_link_condicional(j_val, path_jugadoras, gol$id, gol$equipo_canonico))
-          link_ej_loc <- as.character(crear_link_condicional(ej_val, path_timovi, generar_id_seguro(gol$equipo_canonico), gol$equipo_canonico))
-          link_ea_loc <- as.character(crear_link_condicional(ea_val, path_timovi, generar_id_seguro(gol$equipo_acreditado_canonico), gol$equipo_acreditado_canonico))
+          link_ej_loc <- as.character(crear_link_condicional(ej_val, path_timovi, generar_slug_club(gol$equipo_canonico), gol$equipo_canonico))
+          link_ea_loc <- as.character(crear_link_condicional(ea_val, path_timovi, generar_slug_club(gol$equipo_acreditado_canonico), gol$equipo_acreditado_canonico))
 
           content <- if (gol$tipo == "Autogol") sprintf(patt, link_j_loc, link_ej_loc, link_ea_loc) else sprintf(patt, link_j_loc, link_ea_loc)
           tags$span(class = paste0("lang-", lang), HTML(content))
@@ -1819,7 +1957,7 @@ generar_cronologia_df <- function(id_p, resumen_partido, entidades_lang_df, juga
           )
 
           link_j_loc <- as.character(crear_link_condicional(j_val, path_jugadoras, card$id, card$equipo_canonico))
-          link_e_loc <- as.character(crear_link_condicional(e_val, path_timovi, generar_id_seguro(card$equipo_canonico), card$equipo_canonico))
+          link_e_loc <- as.character(crear_link_condicional(e_val, path_timovi, generar_slug_club(card$equipo_canonico), card$equipo_canonico))
 
           content <- sprintf(patt, link_j_loc, link_e_loc)
           tags$span(class = paste0("lang-", lang), HTML(content))
@@ -1883,7 +2021,7 @@ generar_cronologia_df <- function(id_p, resumen_partido, entidades_lang_df, juga
 
           link_entra <- as.character(crear_link_condicional(entra_val, path_jugadoras, id_entra, nombre_equipo_mk))
           link_sale <- as.character(crear_link_condicional(sale_val, path_jugadoras, id_sale, nombre_equipo_mk))
-          link_equipo <- as.character(crear_link_condicional(eq_val, path_timovi, generar_id_seguro(nombre_equipo_mk), nombre_equipo_mk))
+          link_equipo <- as.character(crear_link_condicional(eq_val, path_timovi, generar_slug_club(nombre_equipo_mk), nombre_equipo_mk))
 
           content <- sprintf(patt, link_equipo, link_entra, dorsal_entra, link_sale, dorsal_sale)
           tags$span(class = paste0("lang-", lang), HTML(content))
@@ -1948,8 +2086,8 @@ crear_enlace_equipo_condicional <- function(nombre_equipo_mk, nombre_equipo_lang
     # 8.4.18. If it's a national team, return the name as plain text (inside a span for consistency).
     return(tags$span(nombre_equipo_lang))
   } else {
-    # 8.4.19. If it's a club, create the hyperlink to its profile page.
-    ruta_perfil_equipo <- file.path(path_to_root, nombres_carpetas_relativos$timovi, paste0(generar_id_seguro(nombre_equipo_mk), ".html"))
+    # 8.4.19. If it's a club, create the hyperlink to its canonical profile page.
+    ruta_perfil_equipo <- file.path(path_to_root, nombres_carpetas_relativos$timovi, paste0(generar_slug_club(nombre_equipo_mk), ".html"))
     return(tags$a(href = ruta_perfil_equipo, nombre_equipo_lang))
   }
 }
@@ -2233,7 +2371,7 @@ crear_tabla_clasificacion_portada <- function(comp_info, stats_clasificacion_por
             }
           }
 
-          club_slug_mini <- generar_id_seguro(fila$team)
+          club_slug_mini <- generar_slug_club(fila$team)
           club_href_mini <- file.path(nombres_carpetas_relativos$timovi, paste0(club_slug_mini, ".html"))
           club_title_mini <- get_entity_name(fila$team, "mk")
 
