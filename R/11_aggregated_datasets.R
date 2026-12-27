@@ -9,7 +9,7 @@ if (!exists("apariciones_df") || nrow(apariciones_df) == 0) {
     filter(!is.na(id)) %>% 
     group_by(id) %>% 
     summarise(
-      PlayerName_mk = first(nombre), Team = last(equipo),
+      PlayerName_mk = str_replace_all(first(nombre), "(?<=[[:alpha:]]{2}-)[[:lower:]]", toupper), Team = last(equipo),
       CalledUp = n_distinct(id_partido), Starter = sum(tipo=="Titular", na.rm = T),
       Minutes = sum(minutos_jugados, na.rm = T), Played = sum(minutos_jugados>0, na.rm=T),
       .groups='drop'

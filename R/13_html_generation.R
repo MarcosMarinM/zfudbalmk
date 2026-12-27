@@ -1782,8 +1782,112 @@ if (hubo_cambios) {
             lista_botones_menu[[length(lista_botones_menu) + 1]] <- tags$a(href = nombre_archivo_goleadoras, class = "menu-button", t_html("scorers_title"))
           }
           if (!is_cup && !is_friendly_comp && !is_placeholder_only_comp) {
+            is_baraz_sub <- str_detect(tolower(comp_info$competicion_nombre), "\u0431\u0430\u0440\u0430\u0436")
+            temp_raw_sub <- as.character(comp_info$competicion_temporada %||% "")
+            season_disp_sub <- sub("^([0-9]{2})/([0-9]{2})$", "20\\1-\\2", temp_raw_sub)
+            ep_sub_snap <- if ("es_programado" %in% names(partidos_comp)) coalesce(as.logical(partidos_comp$es_programado), FALSE) else rep(FALSE, nrow(partidos_comp))
+            ec_sub_snap <- if ("es_cancelado" %in% names(partidos_comp)) coalesce(as.logical(partidos_comp$es_cancelado), FALSE) else rep(FALSE, nrow(partidos_comp))
+            eo_sub_snap <- if ("es_resultado_oficial" %in% names(partidos_comp)) coalesce(as.logical(partidos_comp$es_resultado_oficial), FALSE) else rep(FALSE, nrow(partidos_comp))
+            is_ongoing_sub_snap <- identical(temp_raw_sub, obtener_temporada_actual()) || any(ep_sub_snap) || any(is.na(partidos_comp$id_partido) & !ec_sub_snap)
+            round_label_sub_snap <- ""
+            if (is_ongoing_sub_snap) {
+              played_sub_snap <- partidos_comp[!ep_sub_snap & !(ec_sub_snap & !eo_sub_snap) & !is.na(partidos_comp$goles_local) & !is.na(partidos_comp$goles_visitante), , drop = FALSE]
+              j_nums_sub_snap <- suppressWarnings(as.integer(trimws(as.character(played_sub_snap$jornada))))
+              j_nums_sub_snap <- j_nums_sub_snap[!is.na(j_nums_sub_snap)]
+              if (length(j_nums_sub_snap) > 0L) {
+                max_j_sub_snap <- max(j_nums_sub_snap)
+                round_label_sub_snap <- as.character(tagList(lapply(IDIOMAS_SOPORTADOS, function(l) {
+                  pw <- textos[[l]][["round_prefix"]] %||% ""
+                  val <- if (identical(l, "mk")) paste0(max_j_sub_snap, ". ", tolower(pw)) else paste0(tolower(pw), " ", max_j_sub_snap)
+                  tags$span(class = paste0("lang-", l), val)
+                })))
+              }
+            }
+
+            standings_snapshot_script <- NULL
+            standings_share_btn <- NULL
+            tabla_clasif_snap <- stats_clasificacion_por_comp_df %>%
+              filter(competicion_id == comp_id) %>%
+              arrange(Pos, desc(Pts), desc(GD), desc(GF), team)
+            if (!is_baraz_sub && nrow(tabla_clasif_snap) > 0L) {
+              clave_estilo_snap <- paste(comp_info$competicion_nombre, comp_info$competicion_temporada)
+              estilos_snap <- if (exists("estilos_clasificacion_data")) estilos_clasificacion_data[[clave_estilo_snap]] else NULL
+              reglas_snap <- if (!is.null(estilos_snap) && !is.null(estilos_snap$reglas)) estilos_snap$reglas else NULL
+              get_zone_for_pos <- function(pos_i) {
+                if (!is.null(reglas_snap) && nrow(reglas_snap) > 0L) {
+                  m_idx <- which(reglas_snap$puesto == pos_i)
+                  if (length(m_idx) > 0L) {
+                    col_raw <- toupper(trimws(as.character(reglas_snap$color[m_idx[1]])))
+                    if (col_raw == "#008000" || grepl("GREEN", col_raw)) return("green")
+                    if (col_raw == "#D4AF37" || grepl("GOLD|YELLOW", col_raw)) return("yellow")
+                    if (col_raw == "#FF0000" || grepl("RED", col_raw)) return("red")
+                  }
+                  return("")
+                }
+                if (pos_i == 1L) "green" else ""
+              }
+              standings_rows_snap <- map(seq_len(nrow(tabla_clasif_snap)), function(ri) {
+                sr <- tabla_clasif_snap[ri, ]
+                ded_val <- if ("puntos_deducidos" %in% names(sr) && !is.na(sr$puntos_deducidos)) as.integer(abs(sr$puntos_deducidos)) else 0L
+                list(
+                  pos = as.integer(sr$Pos),
+                  team = as.character(entity_name_spans(sr$team)),
+                  deduction = ded_val,
+                  pts = as.integer(sr$Pts),
+                  p = as.integer(sr$P),
+                  w = as.integer(sr$W),
+                  d = as.integer(sr$D),
+                  l = as.integer(sr$L),
+                  gd = as.integer(sr$GD),
+                  zone = get_zone_for_pos(as.integer(sr$Pos)),
+                  logo_path = get_club_logo_path(sr$team)
+                )
+              })
+              standings_snapshot_payload <- list(
+                comp_id = comp_id,
+                comp_name = as.character(comp_name_spans(comp_info)),
+                comp_name_base = as.character(comp_name_spans(comp_info, season_override = "")),
+                season_display = season_disp_sub,
+                round_label = round_label_sub_snap,
+                theme = tema_tarjeta_clasificacion(comp_info$competicion_nombre),
+                rows = standings_rows_snap,
+                translations = list(
+                  title = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["standings_title"]] %||% "Table"), IDIOMAS_SOPORTADOS),
+                  season = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["player_season"]] %||% "Season"), IDIOMAS_SOPORTADOS),
+                  col_pts = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_col_pts"]] %||% "PTS"), IDIOMAS_SOPORTADOS),
+                  col_p = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_col_p"]] %||% "P"), IDIOMAS_SOPORTADOS),
+                  col_w = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_col_w"]] %||% "W"), IDIOMAS_SOPORTADOS),
+                  col_d = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_col_d"]] %||% "D"), IDIOMAS_SOPORTADOS),
+                  col_l = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_col_l"]] %||% "L"), IDIOMAS_SOPORTADOS),
+                  col_gd = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_col_gd"]] %||% "GD"), IDIOMAS_SOPORTADOS),
+                  share_label = as.character(t_html("share_round"))
+                )
+              )
+              standings_snapshot_script <- tags$script(
+                type = "application/json",
+                id = "standings-snapshot-data",
+                HTML(jsonlite::toJSON(standings_snapshot_payload, auto_unbox = TRUE, na = "null", null = "null"))
+              )
+              standings_share_btn <- tags$button(
+                id = "standings-share-btn",
+                class = "comp-hub-share-btn",
+                type = "button",
+                HTML('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>'),
+                tags$span(t_html("share_round"))
+              )
+            }
+
             contenido_tabla <- render_bloque_clasificacion_con_splits(comp_info, comp_id)
-            contenido_clasificacion <- tagList(crear_cabecera_competicion(comp_info, "standings", has_standings_sub, has_scorers_sub, has_cards_sub, has_goalkeepers_sub), tags$h2(tagList(t_html("standings_title"), " - ", comp_name_spans(comp_info))), contenido_tabla)
+            contenido_clasificacion <- tagList(
+              standings_snapshot_script,
+              crear_cabecera_competicion(comp_info, "standings", has_standings_sub, has_scorers_sub, has_cards_sub, has_goalkeepers_sub),
+              tags$div(
+                class = "subpage-header-row",
+                tags$h2(tagList(t_html("standings_title"), " - ", comp_name_spans(comp_info))),
+                standings_share_btn
+              ),
+              contenido_tabla
+            )
             nombre_archivo_clasif <- paste0(comp_id, "_", nombres_archivos_traducidos$clasificacion, ".html")
             save_page_html(crear_pagina_html(contenido_clasificacion, t("site_title"), "..", script_password_lang, current_page_id = "competitions", title_by_lang = title_map_for_comp(comp_info, "standings_title")), file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$competiciones, nombre_archivo_clasif))
             lista_botones_menu[[length(lista_botones_menu) + 1]] <- tags$a(href = nombre_archivo_clasif, class = "menu-button", t_html("standings_title"))
@@ -1809,10 +1913,11 @@ if (hubo_cambios) {
               mutate(
                 TeamNames_clean = non_empty_or_na(TeamNames_mk),
                 LastTeam_clean = non_empty_or_na(LastTeam_mk),
-                TeamNames_mk = coalesce(TeamNames_clean, LastTeam_clean, TeamNames_fallback)
+                TeamNames_mk = coalesce(TeamNames_clean, LastTeam_clean, TeamNames_fallback),
+                LastTeam_snap = coalesce(LastTeam_clean, LastTeam_fallback, trimws(sub("/.*$", "", coalesce(TeamNames_mk, ""))))
               ) %>%
               filter(Minutes > 0, !is.na(PlayerName_mk)) %>%
-              select(id, Pos, starts_with("PlayerName_"), TeamNames_mk, GA90, GA, Minutes, CS)
+              select(id, Pos, starts_with("PlayerName_"), TeamNames_mk, LastTeam_snap, GA90, GA, Minutes, CS)
             if (nrow(tabla_porteras_comp) > 0) {
               # Determine GA base minutes for this competition's header label
               cat_norm_porteras <- normalizar_categoria_competicion(comp_info$categoria, comp_info$competicion_nombre)
@@ -1848,7 +1953,63 @@ if (hubo_cambios) {
                   )
                 )
               }
-              contenido_porteras <- tagList(crear_cabecera_competicion(comp_info, "goalkeepers", has_standings_sub, has_scorers_sub, has_cards_sub, has_goalkeepers_sub), tags$h2(tagList(t_html("goalkeepers_title"), " - ", comp_name_spans(comp_info))), generar_tabla_html_porteras(tabla_porteras_comp, "tabla-porteras", ga_header_key))
+              gk_snapshot_script <- NULL
+              gk_share_btn <- NULL
+              if (!is_baraz_sub && nrow(tabla_porteras_comp) > 0L) {
+                top5_gk <- head(tabla_porteras_comp, 5L)
+                gk_snap_list <- map(seq_len(nrow(top5_gk)), function(gi) {
+                  gr <- top5_gk[gi, ]
+                  list(
+                    pos = as.integer(gr$Pos),
+                    name = as.character(player_name_spans_from_row(gr)),
+                    cs = as.integer(gr$CS),
+                    ga90 = format(round(gr$GA90, 2), nsmall = 2),
+                    mins = as.integer(gr$Minutes),
+                    logo_path = if (!is.na(gr$LastTeam_snap) && nzchar(gr$LastTeam_snap)) get_club_logo_path(gr$LastTeam_snap) else ""
+                  )
+                })
+                ga_snap_key <- paste0("snapshot_gk_ga_hdr_", ga_base_minutos_header)
+                gk_snapshot_payload <- list(
+                  comp_id = comp_id,
+                  comp_name = as.character(comp_name_spans(comp_info)),
+                  comp_name_base = as.character(comp_name_spans(comp_info, season_override = "")),
+                  season_display = season_disp_sub,
+                  round_label = round_label_sub_snap,
+                  theme = tema_tarjeta_porteras(comp_info$competicion_nombre),
+                  goalkeepers = gk_snap_list,
+                  translations = list(
+                    title = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["gk_stats_short"]] %||% "Goalkeepers"), IDIOMAS_SOPORTADOS),
+                    season = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["player_season"]] %||% "Season"), IDIOMAS_SOPORTADOS),
+                    col_cs = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_gk_cs_hdr"]] %||% "clean|sheets"), IDIOMAS_SOPORTADOS),
+                    col_ga = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][[ga_snap_key]] %||% "goals /|90 min"), IDIOMAS_SOPORTADOS),
+                    col_mins = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_gk_mins_hdr"]] %||% "minutes|played"), IDIOMAS_SOPORTADOS),
+                    footnote = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_gk_footnote"]] %||% ""), IDIOMAS_SOPORTADOS),
+                    share_label = as.character(t_html("share_round"))
+                  )
+                )
+                gk_snapshot_script <- tags$script(
+                  type = "application/json",
+                  id = "goalkeepers-snapshot-data",
+                  HTML(jsonlite::toJSON(gk_snapshot_payload, auto_unbox = TRUE, na = "null", null = "null"))
+                )
+                gk_share_btn <- tags$button(
+                  id = "goalkeepers-share-btn",
+                  class = "comp-hub-share-btn",
+                  type = "button",
+                  HTML('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>'),
+                  tags$span(t_html("share_round"))
+                )
+              }
+              contenido_porteras <- tagList(
+                gk_snapshot_script,
+                crear_cabecera_competicion(comp_info, "goalkeepers", has_standings_sub, has_scorers_sub, has_cards_sub, has_goalkeepers_sub),
+                tags$div(
+                  class = "subpage-header-row",
+                  tags$h2(tagList(t_html("goalkeepers_title"), " - ", comp_name_spans(comp_info))),
+                  gk_share_btn
+                ),
+                generar_tabla_html_porteras(tabla_porteras_comp, "tabla-porteras", ga_header_key)
+              )
               nombre_archivo_porteras <- paste0(comp_id, "_golmanki.html")
               save_page_html(crear_pagina_html(contenido_porteras, t("site_title"), "..", script_password_lang, current_page_id = "competitions", title_by_lang = title_map_for_comp(comp_info, "goalkeepers_title")), file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$competiciones, nombre_archivo_porteras))
               lista_botones_menu[[length(lista_botones_menu) + 1]] <- tags$a(href = nombre_archivo_porteras, class = "menu-button", t_html("goalkeepers_title"))

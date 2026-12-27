@@ -56,9 +56,10 @@ latin_to_cyrillic <- function(nombres) {
     nombre_lower <- tolower(nombre)
     nombre_convertido <- str_replace_all(nombre_lower, mapa_digrafos)
     nombre_convertido <- str_replace_all(nombre_convertido, mapa_simple)
-    str_split(nombre_convertido, " ")[[1]] %>%
+    res <- str_split(nombre_convertido, " ")[[1]] %>%
       map_chr(~ paste0(toupper(substr(.x, 1, 1)), substr(.x, 2, nchar(.x)))) %>%
       paste(collapse = " ")
+    str_replace_all(res, "(?<=[[:alpha:]]{2}-)[[:lower:]]", toupper)
   }, USE.NAMES = FALSE)
 }
 

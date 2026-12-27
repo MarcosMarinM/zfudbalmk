@@ -165,6 +165,34 @@ tema_tarjeta_goleadoras <- function(competicion_nombre) {
   }
 }
 
+#' @title Color palette for exported goalkeepers snapshot cards (from PSD templates).
+#' @param competicion_nombre Competition name in Macedonian.
+#' @return A named list with `outer`, `inner`, `tile`, `accent`, and `text` hex colors.
+tema_tarjeta_porteras <- function(competicion_nombre) {
+  nombre <- tolower(as.character(competicion_nombre %||% ""))
+  if (grepl("\u0432\u0442\u043e\u0440\u0430", nombre)) {
+    list(outer = "#ea772a", inner = "#e17d47", tile = "#df9268", accent = "#fbe84d", text = "#ffffff")
+  } else if (grepl("\u043a\u0430\u0434\u0435\u0442\u0441\u043a\u0430|\u043c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0430|\u043f\u0438\u043e\u043d\u0435\u0440|\u043f\u0435\u0442\u043b\u0438", nombre)) {
+    list(outer = "#cb7d48", inner = "#cd8c60", tile = "#ca9b7d", accent = "#fbe84d", text = "#ffffff")
+  } else {
+    list(outer = "#d95700", inner = "#e06c2d", tile = "#e17d47", accent = "#fbe84d", text = "#ffffff")
+  }
+}
+
+#' @title Color palette for exported standings snapshot cards (from PSD templates).
+#' @param competicion_nombre Competition name in Macedonian.
+#' @return A named list with `outer`, `inner`, `row`, `green`, `yellow`, `red`, `accent`, and `text` hex colors.
+tema_tarjeta_clasificacion <- function(competicion_nombre) {
+  nombre <- tolower(as.character(competicion_nombre %||% ""))
+  if (grepl("\u0432\u0442\u043e\u0440\u0430", nombre)) {
+    list(outer = "#3138c1", inner = "#444abc", row = "#7d83fb", green = "#58b742", yellow = "#d2bc00", red = "#fe647e", accent = "#fbe84d", text = "#ffffff")
+  } else if (grepl("\u043a\u0430\u0434\u0435\u0442\u0441\u043a\u0430|\u043c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0430|\u043f\u0438\u043e\u043d\u0435\u0440|\u043f\u0435\u0442\u043b\u0438", nombre)) {
+    list(outer = "#4b50be", inner = "#6569bb", row = "#7b7eb9", green = "#569856", yellow = "#d2bc00", red = "#d96c7e", accent = "#fbe84d", text = "#ffffff")
+  } else {
+    list(outer = "#1b23c2", inner = "#2c33be", row = "#646bfe", green = "#58b742", yellow = "#ffcb10", red = "#fe647e", accent = "#fbe84d", text = "#ffffff")
+  }
+}
+
 #' @title Get the ISO 3166-1 alpha-2 code for a national team.
 #' @param team_name_mk Team name in Macedonian.
 #' @return The ISO code (e.g., "mk", "gb") or NA if it's not a known national team.

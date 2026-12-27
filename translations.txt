@@ -347,3 +347,15 @@ staff_hc_record,Биланс (главен тренер),Bilanci (trajner kryeso
 h2h_match_button,Меѓусебен биланс,Përballjet,Cara a cara,Head to head
 snapshot_goal_singular,гол,gol,gol,goal
 snapshot_goal_plural,голови,gola,goles,goals
+snapshot_col_pts,БОД.,PIKË,PTS,PTS
+snapshot_col_p,КОЛО,ND.,PJ,P
+snapshot_col_w,ПОБ.,FIT.,G,W
+snapshot_col_d,НЕР.,BAR.,E,D
+snapshot_col_l,ПОР.,HUM.,P,L
+snapshot_col_gd,Г. Р.,G. D.,DG,GD
+snapshot_gk_cs_hdr,чисти|мрежи,porta të|paprekura,porterías|imbatidas,clean|sheets
+snapshot_gk_ga_hdr_90,голови /|90 мин,gola /|90 min,goles /|90 min,goals /|90 min
+snapshot_gk_ga_hdr_80,голови /|80 мин,gola /|80 min,goles /|80 min,goals /|80 min
+snapshot_gk_ga_hdr_60,голови /|60 мин,gola /|60 min,goles /|60 min,goals /|60 min
+snapshot_gk_mins_hdr,одиграни|минути,minuta të|luajtura,minutos|jugados,minutes|played
+snapshot_gk_footnote,* Само целосните натпревари се броат во списокот со чисти мрежи,* Vetëm ndeshjet e plota numërohen për porta të paprekura,* Solo los partidos completos cuentan para las porterías imbatidas,* Only full matches count towards clean sheets

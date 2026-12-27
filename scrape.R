@@ -73,7 +73,8 @@ latin_to_cyrillic <- function(nombres) {
     if (length(partes) == 0) {
       return("")
     }
-    paste0(map_chr(partes, ~ paste0(toupper(substr(.x, 1, 1)), substr(.x, 2, nchar(.x)))), collapse = " ")
+    res <- paste0(map_chr(partes, ~ paste0(toupper(substr(.x, 1, 1)), substr(.x, 2, nchar(.x)))), collapse = " ")
+    str_replace_all(res, "(?<=[[:alpha:]]{2}-)[[:lower:]]", toupper)
   }, USE.NAMES = FALSE)
 }
 
