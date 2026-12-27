@@ -1664,14 +1664,85 @@ if (hubo_cambios) {
                 TeamNames_clean = non_empty_or_na(TeamNames_mk),
                 LastTeam_clean = non_empty_or_na(LastTeam_mk),
                 TeamNames_mk = coalesce(TeamNames_clean, LastTeam_clean, TeamNames_fallback),
+                LastTeam_snap = coalesce(LastTeam_clean, LastTeam_fallback, trimws(sub("/.*$", "", coalesce(TeamNames_mk, "")))),
                 MinPerGoal = if_else(!is.na(Goals) & Goals > 0 & !is.na(Minutes) & Minutes > 0, round(Minutes / Goals, 1), NA_real_)
               ) %>%
               filter(!is.na(PlayerName_mk)) %>%
-              select(Pos, id, starts_with("PlayerName_"), TeamNames_mk, Played, Minutes, Goals, MinPerGoal)
+              select(Pos, id, starts_with("PlayerName_"), TeamNames_mk, LastTeam_snap, Played, Minutes, Goals, MinPerGoal)
+
+            is_baraz_comp <- str_detect(tolower(comp_info$competicion_nombre), "\u0431\u0430\u0440\u0430\u0436")
+            can_share_scorers <- !is_cup && !is_friendly_comp && !is_baraz_comp && nrow(tabla_goleadoras_comp) > 0L
+            scorers_snapshot_script <- NULL
+            scorers_share_btn <- NULL
+            if (can_share_scorers) {
+              ep_sc <- if ("es_programado" %in% names(partidos_comp)) coalesce(as.logical(partidos_comp$es_programado), FALSE) else rep(FALSE, nrow(partidos_comp))
+              ec_sc <- if ("es_cancelado" %in% names(partidos_comp)) coalesce(as.logical(partidos_comp$es_cancelado), FALSE) else rep(FALSE, nrow(partidos_comp))
+              eo_sc <- if ("es_resultado_oficial" %in% names(partidos_comp)) coalesce(as.logical(partidos_comp$es_resultado_oficial), FALSE) else rep(FALSE, nrow(partidos_comp))
+              temp_raw_sc <- as.character(comp_info$competicion_temporada %||% "")
+              is_ongoing_sc <- identical(temp_raw_sc, obtener_temporada_actual()) || any(ep_sc) || any(is.na(partidos_comp$id_partido) & !ec_sc)
+              round_label_sc <- ""
+              if (is_ongoing_sc) {
+                played_sc <- partidos_comp[!ep_sc & !(ec_sc & !eo_sc) & !is.na(partidos_comp$goles_local) & !is.na(partidos_comp$goles_visitante), , drop = FALSE]
+                j_nums_sc <- suppressWarnings(as.integer(trimws(as.character(played_sc$jornada))))
+                j_nums_sc <- j_nums_sc[!is.na(j_nums_sc)]
+                if (length(j_nums_sc) > 0L) {
+                  max_j_sc <- max(j_nums_sc)
+                  round_label_sc <- as.character(tagList(lapply(IDIOMAS_SOPORTADOS, function(l) {
+                    pw <- textos[[l]][["round_prefix"]] %||% ""
+                    val <- if (identical(l, "mk")) paste0(max_j_sc, ". ", tolower(pw)) else paste0(tolower(pw), " ", max_j_sc)
+                    tags$span(class = paste0("lang-", l), val)
+                  })))
+                }
+              }
+              season_disp_sc <- sub("^([0-9]{2})/([0-9]{2})$", "20\\1-\\2", temp_raw_sc)
+              top10_sc <- head(tabla_goleadoras_comp, 10L)
+              scorers_snap_list <- map(seq_len(nrow(top10_sc)), function(si) {
+                sr <- top10_sc[si, ]
+                list(
+                  pos = as.integer(sr$Pos),
+                  name = as.character(player_name_spans_from_row(sr)),
+                  goals = as.integer(sr$Goals),
+                  logo_path = if (!is.na(sr$LastTeam_snap) && nzchar(sr$LastTeam_snap)) get_club_logo_path(sr$LastTeam_snap) else ""
+                )
+              })
+              scorers_snapshot_payload <- list(
+                comp_id = comp_id,
+                comp_name = as.character(comp_name_spans(comp_info)),
+                comp_name_base = as.character(comp_name_spans(comp_info, season_override = "")),
+                season_display = season_disp_sc,
+                round_label = round_label_sc,
+                theme = tema_tarjeta_goleadoras(comp_info$competicion_nombre),
+                scorers = scorers_snap_list,
+                translations = list(
+                  title = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["scorers_title"]] %||% "Top scorers"), IDIOMAS_SOPORTADOS),
+                  season = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["player_season"]] %||% "Season"), IDIOMAS_SOPORTADOS),
+                  goal_singular = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_goal_singular"]] %||% "goal"), IDIOMAS_SOPORTADOS),
+                  goal_plural = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["snapshot_goal_plural"]] %||% "goals"), IDIOMAS_SOPORTADOS),
+                  share_label = as.character(t_html("share_round"))
+                )
+              )
+              scorers_snapshot_script <- tags$script(
+                type = "application/json",
+                id = "scorers-snapshot-data",
+                HTML(jsonlite::toJSON(scorers_snapshot_payload, auto_unbox = TRUE, na = "null", null = "null"))
+              )
+              scorers_share_btn <- tags$button(
+                id = "scorers-share-btn",
+                class = "comp-hub-share-btn",
+                type = "button",
+                HTML('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>'),
+                tags$span(t_html("share_round"))
+              )
+            }
 
             contenido_goleadoras <- tagList(
+              scorers_snapshot_script,
               crear_cabecera_competicion(comp_info, "scorers", has_standings_sub, has_scorers_sub, has_cards_sub, has_goalkeepers_sub),
-              tags$h2(tagList(t_html("scorers_title"), " - ", comp_name_spans(comp_info))),
+              tags$div(
+                class = "subpage-header-row",
+                tags$h2(tagList(t_html("scorers_title"), " - ", comp_name_spans(comp_info))),
+                scorers_share_btn
+              ),
               tags$div(
                 class = "table-scroll-wrapper",
                 tags$table(

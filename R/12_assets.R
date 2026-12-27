@@ -2904,6 +2904,15 @@ a.sp-entity-chip:hover { border-color: var(--accent-strong); color: var(--accent
 .sp-current-club-lbl { color: var(--text-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
 .sp-current-club-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text-primary); text-decoration: none; }
 .sp-current-club-link:hover { color: var(--accent-strong); text-decoration: underline; }
+.subpage-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.subpage-header-row h2 { margin: 0; }
 
 @media (max-width: 640px) {
   .player-rivals-grid { grid-template-columns: 1fr; }
@@ -3019,6 +3028,12 @@ document.addEventListener('DOMContentLoaded', function() {
     const matchShareBtn = document.getElementById('mp-share-btn');
     if (matchShareBtn) {
       matchShareBtn.addEventListener('click', shareMatchSnapshot);
+    }
+  }
+  if (document.getElementById('scorers-snapshot-data')) {
+    const scorersShareBtn = document.getElementById('scorers-share-btn');
+    if (scorersShareBtn) {
+      scorersShareBtn.addEventListener('click', shareScorersSnapshot);
     }
   }
 });
@@ -5811,6 +5826,190 @@ function drawRoundSnapshot(ctx, W, H, data) {
     }
 }
 // >>> MATCH_SNAPSHOT_RENDER_END
+
+// >>> SCORERS_SNAPSHOT_RENDER_START
+function drawScorersSnapshot(ctx, W, H, data) {
+    var s = W / 4000;
+    var theme = data.theme || {};
+    var OUTER = theme.outer || '#791bc2';
+    var INNER = theme.inner || '#852cbe';
+    var TILE = theme.tile || '#b14af3';
+    var ACCENT = theme.accent || '#fbe84d';
+    var TEXT = theme.text || '#ffffff';
+
+    ctx.fillStyle = OUTER;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = INNER;
+    roundRect(ctx, 254 * s, 319 * s, 3492 * s, 4362 * s, 100 * s);
+    ctx.fill();
+
+    snapshotText(ctx, data.title || '', 2000 * s, 560 * s, 3260 * s, 367 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var subtitle = [data.comp, data.round, data.season].filter(Boolean).join(' | ');
+    snapshotText(ctx, subtitle, 2000 * s, 815 * s, 3360 * s, 113.5 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var items = (data.scorers || []).slice(0, 10);
+    var goalSingular = data.goalSingular || 'goal';
+    var goalPlural = data.goalPlural || 'goals';
+    var rowY0 = 937 * s;
+    var rowStride = 356.7 * s;
+    var rowH = 339.5 * s;
+    var tileR = 35 * s;
+
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var rowY = rowY0 + i * rowStride;
+      var prev = i > 0 ? items[i - 1] : null;
+      var isTied = !!prev && (item.pos === prev.pos || item.goals === prev.goals);
+
+      if (!isTied) {
+        ctx.fillStyle = TILE;
+        roundRect(ctx, 518 * s, rowY, 354 * s, rowH, tileR);
+        ctx.fill();
+        snapshotText(ctx, String(item.pos), 695 * s, rowY + 176.5 * s, 310 * s, 166.7 * s, '600', TEXT, 'center', 'middle', -0.02);
+      }
+
+      ctx.fillStyle = TILE;
+      roundRect(ctx, 889 * s, rowY, 2211 * s, rowH, tileR);
+      ctx.fill();
+
+      snapshotText(ctx, item.name || '', 1827.5 * s, rowY + 176.5 * s, 1780 * s, 133.3 * s, '600', TEXT, 'center', 'middle', -0.02);
+
+      var crestX = 2766 * s;
+      var crestY = rowY + 1.5 * s;
+      var crestSize = 336 * s;
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, crestX, crestY, crestSize, crestSize, tileR);
+      ctx.fill();
+      if (item.logoImg) {
+        var box = 326 * s;
+        var ratio = Math.min(box / item.logoImg.width, box / item.logoImg.height);
+        var dw = item.logoImg.width * ratio;
+        var dh = item.logoImg.height * ratio;
+        ctx.drawImage(item.logoImg, crestX + (crestSize - dw) / 2, crestY + (crestSize - dh) / 2, dw, dh);
+      }
+
+      ctx.fillStyle = TILE;
+      roundRect(ctx, 3122 * s, rowY, 356 * s, rowH, tileR);
+      ctx.fill();
+      snapshotText(ctx, String(item.goals), 3300 * s, rowY + 120 * s, 320 * s, 166.7 * s, '600', TEXT, 'center', 'middle', -0.02);
+      var lbl = Number(item.goals) === 1 ? goalSingular : goalPlural;
+      snapshotText(ctx, lbl, 3300 * s, rowY + 246 * s, 326 * s, 91.7 * s, '600', TEXT, 'center', 'middle', -0.02);
+    }
+
+    snapshotText(ctx, data.footer || '@zfudbalmk', 2000 * s, 4574.5 * s, 3000 * s, 84.4 * s, '600', ACCENT, 'center', 'middle', -0.02);
+}
+// >>> SCORERS_SNAPSHOT_RENDER_END
+
+async function shareScorersSnapshot() {
+    const dataEl = document.getElementById('scorers-snapshot-data');
+    if (!dataEl) return;
+    const snap = JSON.parse(dataEl.textContent);
+    const shareBtn = document.getElementById('scorers-share-btn');
+    if (shareBtn) {
+      shareBtn.disabled = true;
+      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
+      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang);
+    }
+
+    try {
+      await ensureRubikFont();
+      const W = 1080;
+      const H = 1350;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      const tr = snap.translations || {};
+      const pickLang = (obj, fb) => {
+        if (!obj) return fb || '';
+        if (typeof obj === 'string') return extractCurrentLangText(obj, currentLang).trim() || (fb || '');
+        return obj[currentLang] || obj.mk || obj.en || fb || '';
+      };
+
+      const loadLogo = (url) => new Promise((resolve) => {
+        if (!url) return resolve(null);
+        const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
+        const tryLoad = (src, useCors, onFail) => {
+          const img = new Image();
+          if (useCors) img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = onFail;
+          img.src = src;
+        };
+        const filename = fullResUrl.split('/').pop();
+        let decoded = filename;
+        try { decoded = decodeURIComponent(filename); } catch (e) {}
+        const localFallback = `${getBasePath()}assets/logos/${encodeURIComponent(decoded)}`;
+        const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+        tryLoad(fullResUrl, true, () => {
+          if (localFallback && localFallback !== fullResUrl) {
+            tryLoad(localFallback, !isHttpOrigin, () => resolve(null));
+          } else {
+            resolve(null);
+          }
+        });
+      });
+
+      const rawRows = (snap.scorers || []).slice(0, 10);
+      const logos = await Promise.all(rawRows.map((r) => loadLogo(r.logo_path)));
+      const scorers = rawRows.map((r, idx) => ({
+        pos: r.pos,
+        name: extractCurrentLangText(r.name || '', currentLang),
+        goals: r.goals,
+        logoImg: logos[idx]
+      }));
+
+      const titleText = pickLang(tr.title, 'TOP SCORERS').toUpperCase();
+      const compText = (extractCurrentLangText(snap.comp_name_base || '', currentLang) || '').trim()
+        || extractCurrentLangText(snap.comp_name || '', currentLang);
+      const roundText = extractCurrentLangText(snap.round_label || '', currentLang).trim();
+      const seasonLbl = pickLang(tr.season, '').toLowerCase();
+      const seasonText = snap.season_display ? (seasonLbl ? seasonLbl + ' ' : '') + snap.season_display : '';
+
+      drawScorersSnapshot(ctx, W, H, {
+        title: titleText,
+        comp: compText,
+        round: roundText,
+        season: seasonText,
+        goalSingular: pickLang(tr.goal_singular, 'goal'),
+        goalPlural: pickLang(tr.goal_plural, 'goals'),
+        footer: '@zfudbalmk',
+        theme: snap.theme || null,
+        scorers: scorers
+      });
+
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const filename = (snap.comp_id || 'scorers') + '_strelci_' + currentLang + '.png';
+      const file = new File([blob], filename, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: titleText });
+        } catch (err) {
+          if (err && err.name !== 'AbortError') {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = filename; a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+          }
+        }
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }
+    } catch (e) {
+      console.error('Error generating scorers snapshot:', e);
+    } finally {
+      if (shareBtn && shareBtn.dataset.originalHtml) {
+        shareBtn.innerHTML = shareBtn.dataset.originalHtml;
+        shareBtn.disabled = false;
+      }
+    }
+}
 
 async function shareMatchSnapshot() {
     const dataEl = document.getElementById('match-snapshot-data');

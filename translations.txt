@@ -345,3 +345,5 @@ staff_clubs_label,Клубови,Klubet,Clubes,Clubs
 staff_roles_label,Улоги,Rolet,Cargos,Roles
 staff_hc_record,Биланс (главен тренер),Bilanci (trajner kryesor),Balance (entrenador principal),Record (head coach)
 h2h_match_button,Меѓусебен биланс,Përballjet,Cara a cara,Head to head
+snapshot_goal_singular,гол,gol,gol,goal
+snapshot_goal_plural,голови,gola,goles,goals
