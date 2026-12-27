@@ -23,6 +23,7 @@
 # 5. Blacklist (ignore under all circumstances)
 /docs/
 /preview/
+/only_test_psd/
 /.rlib/
 /.commandcode/
 /.freebuff/
