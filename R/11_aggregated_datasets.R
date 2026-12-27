@@ -398,14 +398,74 @@ equipos_por_jugadora_comp <- apariciones_comp_context_df %>%
 stats_goleadoras_por_comp_df <- equipos_por_jugadora_comp %>%
   right_join(
     goles_df_unificado %>% filter(tipo == "Normal", !is.na(id)) %>%
-      left_join(partidos_df %>% select(id_partido, competicion_nombre, competicion_temporada), by = "id_partido") %>%
+      left_join(partidos_df %>% select(id_partido, competicion_nombre, competicion_temporada, jornada, fecha, hora), by = "id_partido") %>%
+      mutate(
+        .j_trim = trimws(as.character(jornada)),
+        .j_num = if_else(grepl("^[0-9]+$", .j_trim), suppressWarnings(as.integer(.j_trim)), NA_integer_),
+        .f_dt = suppressWarnings(as.Date(trimws(as.character(fecha)), format = "%d.%m.%Y")),
+        .hm = str_match(trimws(as.character(hora)), "^([0-9]{1,2}):([0-9]{2})"),
+        .h_min = suppressWarnings(as.numeric(.hm[, 2]) * 60 + as.numeric(.hm[, 3])),
+        .m_sort = vapply(minuto, calcular_minuto_sort, numeric(1)),
+        .round_ord = if_else(!is.na(.j_num), as.integer(.j_num), as.integer(.f_dt))
+      ) %>%
       group_by(id, competicion_nombre, competicion_temporada) %>%
-      summarise(Goals = n(), .groups = 'drop'),
+      summarise(
+        Goals = n(),
+        last_goal_round_ord = {
+          o <- order(
+            coalesce(.round_ord, 9999999L),
+            coalesce(.f_dt, as.Date("9999-12-31")),
+            coalesce(.h_min, 9999),
+            coalesce(.m_sort, 999),
+            na.last = TRUE
+          )
+          .round_ord[o[length(o)]]
+        },
+        last_goal_min_sort = {
+          o <- order(
+            coalesce(.round_ord, 9999999L),
+            coalesce(.f_dt, as.Date("9999-12-31")),
+            coalesce(.h_min, 9999),
+            coalesce(.m_sort, 999),
+            na.last = TRUE
+          )
+          .m_sort[o[length(o)]]
+        },
+        last_goal_date = {
+          o <- order(
+            coalesce(.round_ord, 9999999L),
+            coalesce(.f_dt, as.Date("9999-12-31")),
+            coalesce(.h_min, 9999),
+            coalesce(.m_sort, 999),
+            na.last = TRUE
+          )
+          .f_dt[o[length(o)]]
+        },
+        last_goal_hora_min = {
+          o <- order(
+            coalesce(.round_ord, 9999999L),
+            coalesce(.f_dt, as.Date("9999-12-31")),
+            coalesce(.h_min, 9999),
+            coalesce(.m_sort, 999),
+            na.last = TRUE
+          )
+          .h_min[o[length(o)]]
+        },
+        .groups = 'drop'
+      ),
     by = c("id", "competicion_nombre", "competicion_temporada")
   ) %>%
   left_join(competiciones_unicas_df %>% filter(competicion_id != "reprezentacija") %>% select(competicion_id, competicion_nombre, competicion_temporada), by = c("competicion_nombre", "competicion_temporada")) %>%
   filter(!is.na(competicion_id)) %>%
-  arrange(competicion_id, desc(Goals)) %>%
+  arrange(
+    competicion_id,
+    desc(Goals),
+    coalesce(last_goal_round_ord, 9999999L),
+    coalesce(last_goal_min_sort, 999),
+    coalesce(last_goal_date, as.Date("9999-12-31")),
+    coalesce(last_goal_hora_min, 9999),
+    id
+  ) %>%
   group_by(competicion_id) %>%
   mutate(Pos = min_rank(desc(Goals))) %>%
   ungroup()
@@ -558,68 +618,7 @@ stats_porteras_por_comp_df <- stats_minutos %>%
   ungroup() %>%
   select(-row_id)
 
-### 11.4. Calculate Defensive Trio Statistics by Competition
-defensas_apariciones_df <- apariciones_df %>%
-  left_join(posiciones_procesadas_df, by = "id") %>%
-  filter(str_detect(posicion_final_unificada, "defender"), !is.na(min_entra), minutos_jugados > 0) %>%
-  select(id, id_partido, equipo, competicion_nombre, competicion_temporada, min_entra, min_sale)
-
-trio_minutos_partido_df <- defensas_apariciones_df %>%
-  group_by(id_partido, equipo) %>%
-  filter(n() >= 3) %>%
-  group_modify(~ {
-    ids_validos <- .x$id %>%
-      as.character() %>%
-      na.omit() %>%
-      unique()
-
-    if (length(ids_validos) < 3) {
-      return(tibble(
-        trio_key = character(),
-        minutos_compartidos = numeric(),
-        start_shared = numeric(),
-        end_shared = numeric()
-      ))
-    }
-
-    combn(ids_validos, 3, simplify = FALSE) %>%
-      map_dfr(function(trio_ids) {
-        jugadoras_trio <- .x %>% filter(id %in% trio_ids)
-        minutos_compartidos <- max(0, min(jugadoras_trio$min_sale) - max(jugadoras_trio$min_entra))
-        tibble(
-          trio_key = paste(sort(trio_ids), collapse = "-"),
-          minutos_compartidos = minutos_compartidos,
-          start_shared = max(jugadoras_trio$min_entra),
-          end_shared = min(jugadoras_trio$min_sale)
-        )
-      })
-  }) %>%
-  ungroup() %>%
-  filter(minutos_compartidos > 0) %>%
-  left_join(partidos_df %>% select(id_partido, competicion_nombre, competicion_temporada), by="id_partido")
-
-# 11.4.1. Step 1: Calculate the total minutes each trio played together.
-stats_minutes_trios <- trio_minutos_partido_df %>%
-  group_by(trio_key, competicion_nombre, competicion_temporada, TeamName_mk = equipo) %>%
-  summarise(MinutesTogether = sum(minutos_compartidos, na.rm = TRUE), .groups = 'drop')
-
-# 11.4.2. Step 2: Calculate goals conceded by each trio while they were playing together.
-stats_ga_trios <- trio_minutos_partido_df %>%
-  left_join(goles_recibidos_df, by = c("id_partido", "equipo" = "equipo_conceded"), relationship = "many-to-many") %>%
-  filter(!is.na(minuto_gol_normalizado) & minuto_gol_normalizado >= start_shared & minuto_gol_normalizado <= end_shared) %>%
-  group_by(trio_key, competicion_nombre, competicion_temporada, TeamName_mk = equipo) %>%
-  summarise(GA_Together = n(), .groups = 'drop')
-
-# 11.4.3. Step 3: Join the statistics using left_join to prevent NAs in trio_key.
-# 11.4.4. Start from trios that have minutes and add goals to them (if any).
-stats_trios_defensivos_df <- stats_minutes_trios %>%
-  left_join(stats_ga_trios, by = c("trio_key", "competicion_nombre", "competicion_temporada", "TeamName_mk")) %>%
-  filter(!is.na(trio_key)) %>% # 11.4.5. Extra safety filter, although left_join should prevent this.
-  mutate(GA_Together = replace_na(GA_Together, 0)) %>%
-  mutate(GA90_Together = if_else(MinutesTogether > 0, (GA_Together / MinutesTogether) * 90, 0)) %>%
-  left_join(competiciones_unicas_df %>% filter(competicion_id != "reprezentacija") %>% select(competicion_id, competicion_nombre, competicion_temporada), by = c("competicion_nombre", "competicion_temporada"))
-
-### 11.5. Calculate National Team Career Summaries per Player
+### 11.4. Calculate National Team Career Summaries per Player
 message("Calculating career summaries for the National Team per player...")
 
 national_team_career_summary_df <- apariciones_df %>%
@@ -908,7 +907,7 @@ objetos_a_guardar <- c(
   "jugadoras_stats_df", "stats_clasificacion_por_comp_df",
   "stats_forma_por_comp_df", "forma_reciente_por_equipo_cat_df",
   "stats_goleadoras_por_comp_df", "stats_sanciones_por_comp_df",
-  "stats_porteras_por_comp_df", "stats_trios_defensivos_df",
+  "stats_porteras_por_comp_df",
   "career_summary_jugadoras_df", "stats_equipos_por_temporada_df",
   "stats_jugadoras_por_equipo_temporada_df", "stats_arbitros_por_temporada_df", "stats_staff_por_temporada_df",
   "national_team_career_summary_df", "national_team_career_by_category_df",

@@ -1721,6 +1721,21 @@ generar_cronologia_df <- function(id_p, resumen_partido, entidades_lang_df, juga
   tarjetas_data_raw <- tarjetas_df_unificado %>% filter(id_partido == id_p)
 
   if (!is.null(tarjetas_data_raw) && nrow(tarjetas_data_raw) > 0) {
+    # Evitar duplicar la amarilla del mismo minuto cuando existe una roja por doble amarilla
+    if ("motivo" %in% names(tarjetas_data_raw)) {
+      da_keys <- tarjetas_data_raw %>%
+        filter(tipo == "Roja", coalesce(motivo, "") == "Doble amarilla") %>%
+        mutate(.da_key = paste0(coalesce(as.character(id), ""), "__", coalesce(as.character(minuto), ""))) %>%
+        pull(.da_key) %>%
+        unique()
+      if (length(da_keys) > 0L) {
+        tarjetas_data_raw <- tarjetas_data_raw %>%
+          mutate(.da_key = paste0(coalesce(as.character(id), ""), "__", coalesce(as.character(minuto), ""))) %>%
+          filter(!(tipo == "Amarilla" & .da_key %in% da_keys)) %>%
+          select(-.da_key)
+      }
+    }
+
     tarjetas_data <- tarjetas_data_raw %>%
       left_join(mapa_jugadora_a_equipo, by = "id", relationship = "many-to-many") %>%
       left_join(jugadoras_lang_df, by = "id") %>%
@@ -1755,9 +1770,12 @@ generar_cronologia_df <- function(id_p, resumen_partido, entidades_lang_df, juga
         })
       )
 
+      is_double_yellow <- identical(card$tipo, "Roja") && ("motivo" %in% names(card)) && identical(coalesce(card$motivo, ""), "Doble amarilla")
+      card_css_cls <- if (is_double_yellow) "card-yellow-red" else if (identical(card$tipo, "Amarilla")) "card-yellow" else "card-red"
+
       tibble(
         minuto = card$minuto,
-        icono = if (card$tipo == "Amarilla") as.character(tags$span(class = "card-yellow")) else as.character(tags$span(class = "card-red")),
+        icono = as.character(tags$span(class = card_css_cls)),
         texto_evento = as.character(texto_evento_spans),
         equipo_canonico_mk = card$equipo_canonico,
         tipo_evento = if (card$tipo == "Amarilla") "tarjeta_amarilla" else "tarjeta_roja",

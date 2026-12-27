@@ -325,6 +325,23 @@ standings_split_all,Вкупно,Gjithsej,Total,Total
 standings_split_home,Дома,Shtëpi,Casa,Home
 standings_split_away,Гости,Mysafir,Fuera,Away
 cup_bracket_title,Нокаут фаза,Faza eliminatore,Cuadro eliminatorio,Knockout bracket
-badge_gk,ГМ,P,POR,GK
+badge_gk,Г,P,POR,GK
 badge_cap,К,K,C,C
 player_career_total,Вкупно,Gjithsej,Total,Total
+gk_goals_conceded,Примени голови,Gola të pësuar,Goles encajados,Goals conceded
+gk_clean_sheets_short,Чисти мрежи,Porta paprek.,Porterías a 0,Clean sheets
+player_top_opponents,Противници со најмногу голови,Kundërshtarët me më shumë gola,Rivales más goleados,Most goals against
+team_tab_history,Историја,Historiku,Trayectoria,History
+history_col_league,Лига,Liga,Liga,League
+history_col_cup,Куп,Kupa,Copa,Cup
+cup_runner_up,Финалист,Finalist,Subcampeón,Runner-up
+scorers_min_per_goal,Мин/гол,Min/gol,Min/gol,Min/goal
+referee_as_main,Главен судија,Gjyqtar kryesor,Árbitro principal,Main referee
+referee_as_assistant,Помошен судија,Asistent,Asistente,Assistant
+referee_as_official,Делегат / Контролор,Delegat / Kontrollor,Delegado / Controlador,Delegate / Observer
+referee_cards_shown,Картони (главен судија),Kartonë (gjyqtar kryesor),Tarjetas (árbitro principal),Cards (as main referee)
+referee_cards_per_match,Карт./натп.,Kart./ndesh.,Tarj./part.,Cards/match
+staff_clubs_label,Клубови,Klubet,Clubes,Clubs
+staff_roles_label,Улоги,Rolet,Cargos,Roles
+staff_hc_record,Биланс (главен тренер),Bilanci (trajner kryesor),Balance (entrenador principal),Record (head coach)
+h2h_match_button,Меѓусебен биланс,Përballjet,Cara a cara,Head to head

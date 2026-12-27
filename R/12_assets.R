@@ -290,11 +290,40 @@ tbody tr:last-child td { border-bottom: none; }
 
 .player-event { margin-left: 8px; font-size: 0.9em; color: var(--text-secondary); vertical-align: middle; font-variant-numeric: tabular-nums; }
 .player-event.goal { font-weight: 700; color: var(--text-primary); }
+.player-event.own-goal { font-weight: 600; color: var(--accent-strong); }
 .sub-in { color: var(--status-sub-in); font-style: italic; vertical-align: middle; }
 .sub-out { color: var(--status-sub-out); font-style: italic; vertical-align: middle; }
 .card-yellow, .card-red { display: inline-block; width: 12px; height: 16px; border-radius: 2px; vertical-align: middle; margin-left: 4px; }
 .card-yellow { background-color: var(--card-yellow-bg); border: 1px solid var(--card-yellow-border); }
 .card-red { background-color: var(--card-red-bg); border: 1px solid var(--card-red-border); }
+.card-yellow-red {
+  position: relative;
+  display: inline-block;
+  width: 15px;
+  height: 16px;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.card-yellow-red::before,
+.card-yellow-red::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 14px;
+  border-radius: 1.5px;
+}
+.card-yellow-red::before {
+  left: 0;
+  top: 2px;
+  background-color: var(--card-yellow-bg);
+  border: 1px solid var(--card-yellow-border);
+}
+.card-yellow-red::after {
+  right: 0;
+  top: 0;
+  background-color: var(--card-red-bg);
+  border: 1px solid var(--card-red-border);
+}
 
 /* Buscador */
 .search-container { position: relative; margin: 22px 0; }
@@ -720,9 +749,33 @@ a.match-list-row:hover { text-decoration: none; }
 .match-score { background-color: var(--bg-surface-muted); color: var(--accent-strong); font-weight: 700; padding: 4px 10px; border-radius: var(--radius-sm); margin: 0 10px; white-space: nowrap; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .cell-goals, .cell-minutes, .cell-link { text-align: center; }
 .cell-cards { text-align: center; display: flex; gap: 4px; justify-content: center; align-items: center; }
-.card-icon-table { display: inline-block; width: 8px; height: 12px; border-radius: 1px; }
+.card-icon-table { display: inline-block; width: 8px; height: 12px; border-radius: 1px; vertical-align: middle; }
 .card-icon-table.yellow { background-color: var(--card-yellow-bg); }
 .card-icon-table.red { background-color: var(--card-red-bg); }
+.card-icon-table.yellow-red {
+  position: relative;
+  width: 11px;
+  height: 12px;
+  background: transparent;
+}
+.card-icon-table.yellow-red::before,
+.card-icon-table.yellow-red::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 10px;
+  border-radius: 1px;
+}
+.card-icon-table.yellow-red::before {
+  left: 0;
+  top: 2px;
+  background-color: var(--card-yellow-bg);
+}
+.card-icon-table.yellow-red::after {
+  right: 0;
+  top: 0;
+  background-color: var(--card-red-bg);
+}
 @media (max-width: 680px) {
   .match-list-header { display: none; }
   .match-list-row,
@@ -1197,7 +1250,29 @@ a.match-list-row:hover { text-decoration: none; }
 .mp-status { font-size: 0.76rem; font-weight: 700; margin-top: 4px; color: var(--text-secondary); }
 .mp-penalties-note { font-size: 0.76rem; color: var(--text-muted); margin-top: 2px; }
 .mp-official-result { color: var(--accent-strong); font-weight: 700; font-size: 0.76rem; margin-top: 3px; }
-.mp-share-section { display: flex; justify-content: center; margin: -20px 0 30px; }
+.mp-share-section { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; margin: -20px 0 30px; }
+.mp-h2h-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-surface-raised);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 7px 14px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.mp-h2h-btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+  text-decoration: none;
+}
+.mp-h2h-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
 .mp-empty-note { color: var(--text-muted); font-style: italic; font-size: 0.9rem; margin: 8px 0; }
 
 .mp-match-info { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 34px; }
@@ -2690,6 +2765,151 @@ a.mp-team-link:hover .mp-team-name { color: var(--accent-strong); }
   color: var(--text-primary);
 }
 
+/* Rivales más goleados (plegable sobrio en perfil de jugadora) */
+.player-rivals-details {
+  margin: 0 0 24px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-raised);
+}
+.player-rivals-summary {
+  padding: 10px 14px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.player-rivals-summary::-webkit-details-marker { display: none; }
+.player-rivals-summary::after {
+  content: "+";
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.player-rivals-details[open] .player-rivals-summary {
+  border-bottom: 1px solid var(--border-subtle);
+}
+.player-rivals-details[open] .player-rivals-summary::after { content: "\2212"; }
+.player-rivals-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+}
+.player-rival-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  font-size: 0.88rem;
+}
+.player-rival-row:nth-child(2n) { border-right: none; }
+.player-rival-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.player-rival-name { color: var(--text-primary); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-rival-val { font-weight: 700; color: var(--accent-strong); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Pestaña Trayectoria en perfil de club */
+.history-cat-bar { margin: 0 0 14px; display: flex; align-items: center; }
+.history-cat-panel { display: none; }
+.history-cat-panel.active { display: block; }
+.history-table { font-variant-numeric: tabular-nums; }
+.history-table th:nth-child(n+3),
+.history-table td:nth-child(n+3) { text-align: center; }
+.history-table .history-cup-cell { text-align: left; }
+.history-season-cell { font-weight: 700; white-space: nowrap; }
+.history-comp-link, .history-cup-link { color: var(--text-primary); text-decoration: none; font-weight: 500; }
+.history-comp-link:hover, .history-cup-link:hover { color: var(--accent-strong); text-decoration: underline; }
+.history-pos-champ {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: var(--accent-brand);
+  color: var(--text-on-accent);
+  font-weight: 700;
+  font-size: 0.82rem;
+}
+.history-cup-champ { color: var(--accent-strong); font-weight: 700; }
+
+/* Franja de resumen sobria en estadios, cuerpo técnico y árbitros */
+.sp-summary-strip {
+  margin: -10px 0 26px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sp-summary-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+  align-items: baseline;
+}
+.sp-summary-kpi { display: flex; flex-direction: column; gap: 2px; }
+.sp-kpi-val { font-size: 1.2rem; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.sp-kpi-sub { font-size: 0.84rem; font-weight: 500; color: var(--text-muted); }
+.sp-kpi-cards { display: inline-flex; align-items: center; gap: 10px; }
+.sp-card-stat { display: inline-flex; align-items: center; gap: 4px; font-size: 1.05rem; }
+.sp-kpi-lbl { font-size: 0.76rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; font-weight: 600; }
+.sp-summary-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+.sp-summary-meta-lbl {
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.sp-summary-chips { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.sp-entity-chip, .sp-role-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  background: var(--bg-surface-raised);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+a.sp-entity-chip:hover { border-color: var(--accent-strong); color: var(--accent-strong); text-decoration: none; }
+.sp-chip-count { color: var(--text-muted); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.sp-current-club {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+}
+.sp-current-club-lbl { color: var(--text-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.sp-current-club-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text-primary); text-decoration: none; }
+.sp-current-club-link:hover { color: var(--accent-strong); text-decoration: underline; }
+
+@media (max-width: 640px) {
+  .player-rivals-grid { grid-template-columns: 1fr; }
+  .player-rival-row { border-right: none; }
+}
+
 )"
 
 
@@ -3643,21 +3863,44 @@ function toggleDetails(elementId) {
   if (summaryRow) summaryRow.classList.toggle('active', !isVisible);
 }
 
-function sortTable(tableId, columnIndex) {
+function sortTable(tableId, columnIndex, defaultDir) {
   var table = document.getElementById(tableId);
   if (!table) return;
   var tbody = table.getElementsByTagName("tbody")[0];
   var rows = Array.from(tbody.getElementsByTagName("tr"));
+  for (var r = 0; r < rows.length; r++) {
+    if (rows[r].dataset && rows[r].dataset.origIdx === undefined) {
+      rows[r].dataset.origIdx = String(r);
+    }
+  }
   var ths = table.getElementsByTagName("th");
   var currentSortCol = table.getAttribute("data-sort-col");
   var currentSortDir = table.getAttribute("data-sort-dir");
-  var direction = (currentSortCol == columnIndex && currentSortDir === "asc") ? "desc" : "asc";
+  var firstDir = (defaultDir === "desc") ? "desc" : "asc";
+  var direction;
+  if (currentSortCol == columnIndex) {
+    direction = (currentSortDir === "asc") ? "desc" : "asc";
+  } else {
+    direction = firstDir;
+  }
   rows.sort(function(a, b) {
-    var valA = a.getElementsByTagName("td")[columnIndex].textContent.trim() || "0";
-    var valB = b.getElementsByTagName("td")[columnIndex].textContent.trim() || "0";
+    var cellA = a.getElementsByTagName("td")[columnIndex];
+    var cellB = b.getElementsByTagName("td")[columnIndex];
+    var valA = cellA ? cellA.textContent.trim() : "";
+    var valB = cellB ? cellB.textContent.trim() : "";
+    var emptyA = (!valA || valA === "-");
+    var emptyB = (!valB || valB === "-");
+    if (emptyA && emptyB) return 0;
+    if (emptyA) return 1;
+    if (emptyB) return -1;
     var numA = parseFloat(valA); var numB = parseFloat(valB);
-    if (!isNaN(numA) && !isNaN(numB)) return direction === "asc" ? numA - numB : numB - numA;
-    return direction === "asc" ? valA.localeCompare(valB) : valB.localeCompare(valA);
+    var cmp = 0;
+    if (!isNaN(numA) && !isNaN(numB)) cmp = direction === "asc" ? numA - numB : numB - numA;
+    else cmp = direction === "asc" ? valA.localeCompare(valB) : valB.localeCompare(valA);
+    if (cmp !== 0) return cmp;
+    var idxA = a.dataset && a.dataset.origIdx !== undefined ? parseInt(a.dataset.origIdx, 10) : 0;
+    var idxB = b.dataset && b.dataset.origIdx !== undefined ? parseInt(b.dataset.origIdx, 10) : 0;
+    return direction === "asc" ? (idxA - idxB) : (idxB - idxA);
   });
   rows.forEach(function(row) { tbody.appendChild(row); });
   table.setAttribute("data-sort-col", columnIndex);
@@ -4932,7 +5175,19 @@ function initializeTeamProfilePage() {
   if (scheduleSeason && scheduleSeason.options.length > 0) updateScheduleCategoryFilter();
   populateH2HCategoryFilter(false);
 
-  // Abrir directamente la pestaña Cara a cara si llega por enlace (?tab=h2h&cat=...&rival=...)
+  // Filtro de categoría en la pestaña Trayectoria
+  const historyPanelEl = document.getElementById('history-panel');
+  if (historyPanelEl) {
+    historyPanelEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.history-cat-btn');
+      if (!btn) return;
+      const targetCat = btn.dataset.historyCat;
+      historyPanelEl.querySelectorAll('.history-cat-btn').forEach(b => b.classList.toggle('active', b === btn));
+      historyPanelEl.querySelectorAll('.history-cat-panel').forEach(p => p.classList.toggle('active', p.dataset.historyCat === targetCat));
+    });
+  }
+
+  // Abrir directamente la pestaña Cara a cara o Trayectoria si llega por enlace
   try {
     const teamParams = new URLSearchParams(window.location.search);
     if (teamParams.get('tab') === 'h2h') {
@@ -4946,6 +5201,8 @@ function initializeTeamProfilePage() {
         h2hSelectedRival = reqRival;
       }
       updateH2HView();
+    } else if (teamParams.get('tab') === 'history' && historyPanelEl) {
+      activateTabById('history-panel');
     }
   } catch (e) {}
 
