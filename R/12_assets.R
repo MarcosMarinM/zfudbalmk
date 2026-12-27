@@ -6237,6 +6237,431 @@ function drawStandingsSnapshot(ctx, W, H, data) {
 
     snapshotText(ctx, data.footer || '@zfudbalmk', 2000 * s, 4574.5 * s, 3000 * s, 84.4 * s, '600', ACCENT, 'center', 'middle', -0.02);
 }
+
+function formatNextRoundDate(dateStr, lang) {
+    var raw = String(dateStr || '').trim();
+    if (!raw || raw.toUpperCase() === 'NA') return '';
+    var day, month, year;
+    var mDmy = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(raw);
+    var mYmd = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+    if (mDmy) {
+      day = parseInt(mDmy[1], 10);
+      month = parseInt(mDmy[2], 10);
+      year = parseInt(mDmy[3], 10);
+    } else if (mYmd) {
+      year = parseInt(mYmd[1], 10);
+      month = parseInt(mYmd[2], 10);
+      day = parseInt(mYmd[3], 10);
+    } else {
+      return raw;
+    }
+    var dt = new Date(Date.UTC(year, month - 1, day));
+    if (isNaN(dt.getTime())) return raw;
+    var wd = dt.getUTCDay();
+    var weekdays = {
+      mk: ['\u041d\u0435\u0434\u0435\u043b\u0430', '\u041f\u043e\u043d\u0435\u0434\u0435\u043b\u043d\u0438\u043a', '\u0412\u0442\u043e\u0440\u043d\u0438\u043a', '\u0421\u0440\u0435\u0434\u0430', '\u0427\u0435\u0442\u0432\u0440\u0442\u043e\u043a', '\u041f\u0435\u0442\u043e\u043a', '\u0421\u0430\u0431\u043e\u0442\u0430'],
+      sq: ['E diel', 'E h\u00ebn\u00eb', 'E mart\u00eb', 'E m\u00ebrkur\u00eb', 'E enjte', 'E premte', 'E shtun\u00eb'],
+      es: ['Domingo', 'Lunes', 'Martes', 'Mi\u00e9rcoles', 'Jueves', 'Viernes', 'S\u00e1bado'],
+      en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+    };
+    var months = {
+      mk: ['\u0458\u0430\u043d\u0443\u0430\u0440\u0438', '\u0444\u0435\u0432\u0440\u0443\u0430\u0440\u0438', '\u043c\u0430\u0440\u0442', '\u0430\u043f\u0440\u0438\u043b', '\u043c\u0430\u0458', '\u0458\u0443\u043d\u0438', '\u0458\u0443\u043b\u0438', '\u0430\u0432\u0433\u0443\u0441\u0442', '\u0441\u0435\u043f\u0442\u0435\u043c\u0432\u0440\u0438', '\u043e\u043a\u0442\u043e\u043c\u0432\u0440\u0438', '\u043d\u043e\u0435\u043c\u0432\u0440\u0438', '\u0434\u0435\u043a\u0435\u043c\u0432\u0440\u0438'],
+      sq: ['janar', 'shkurt', 'mars', 'prill', 'maj', 'qershor', 'korrik', 'gusht', 'shtator', 'tetor', 'n\u00ebntor', 'dhjetor'],
+      es: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'],
+      en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+    };
+    var l = weekdays[lang] ? lang : 'mk';
+    var wdName = weekdays[l][wd];
+    var mName = months[l][month - 1] || '';
+    if (l === 'es') return wdName + ', ' + day + ' de ' + mName;
+    return wdName + ', ' + day + ' ' + mName;
+}
+
+function formatNextRoundTime(timeStr, lang) {
+    var raw = String(timeStr || '').trim();
+    if (!raw || raw.toUpperCase() === 'NA') return '';
+    var m = /^(\d{1,2}):(\d{2})(?::\d{2})?/.exec(raw);
+    if (!m) return '';
+    var hh = m[1].length === 1 ? '0' + m[1] : m[1];
+    var mm = m[2];
+    if (hh === '00' && mm === '00') return '';
+    var hm = hh + ':' + mm;
+    if (lang === 'mk') return hm + ' \u0447';
+    if (lang === 'es') return hm + ' h';
+    return hm;
+}
+
+function formatNextRoundStadium(rawStadium, lang) {
+    var raw = String(rawStadium || '').replace(/\s+/g, ' ').trim();
+    if (!raw || raw.toUpperCase() === 'NA' || raw.replace(/[\s,.\-–—]/g, '').length < 2) {
+      return { line1: '', line2: '' };
+    }
+    var l = (lang === 'mk' || lang === 'sq' || lang === 'es' || lang === 'en') ? lang : 'mk';
+
+    // Split trailing parenthetical location
+    var main = raw;
+    var paren = '';
+    var pm = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(raw);
+    if (pm) {
+      main = pm[1].trim();
+      paren = pm[2].trim();
+    }
+
+    // Extract last city from comma-separated parenthetical location
+    var parenParts = paren ? paren.split(',').map(function (p) { return p.trim(); }).filter(Boolean) : [];
+    var city = parenParts.length > 0 ? parenParts[parenParts.length - 1] : '';
+
+    var prepSpecs = {
+      mk: { re: /^(.*?)\s+\u0432\u043e\s+(.+)$/i, prep: '\u0432\u043e', generic: /^(\u0438\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435|\u0441\u0442\u0430\u0434\u0438\u043e\u043d|\u0442\u0435\u0440\u0435\u043d|\u0444\u0443\u0434\u0431\u0430\u043b\u0441\u043a\u0438 \u0442\u0435\u0440\u0435\u043d|\u0433\u0440\u0430\u0434\u0441\u043a\u0438 \u0441\u0442\u0430\u0434\u0438\u043e\u043d|\u0433\u0440\u0430\u0434\u0441\u043a\u043e \u0438\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435)$/i },
+      es: { re: /^(.*?)\s+en\s+(.+)$/i, prep: 'en', generic: /^(campo de f\u00fatbol|campo|estadio|estadio municipal|campo de f\u00fatbol municipal)$/i },
+      sq: { re: /^(.*?)\s+n\u00eb\s+(.+)$/i, prep: 'n\u00eb', generic: /^(fusha e futbollit|fusha|stadiumi|stadiumi i qytetit|fusha e futbollit e qytetit)$/i },
+      en: { re: /^(.*?)\s+in\s+(.+)$/i, prep: 'in', generic: /^(football pitch|pitch|stadium|city stadium|city football pitch)$/i }
+    };
+    var spec = prepSpecs[l];
+    var venueRaw = main;
+    var locationRaw = paren;
+    var prepMatch = spec.re.exec(main);
+
+    if (prepMatch) {
+      var beforePrep = prepMatch[1].trim();
+      var subPlace = prepMatch[2].trim();
+      var isGeneric = spec.generic.test(beforePrep);
+      if (isGeneric) {
+        venueRaw = beforePrep + ' ' + spec.prep + ' ' + subPlace;
+      } else {
+        venueRaw = beforePrep;
+      }
+      if (city) {
+        var subLow = subPlace.toLowerCase();
+        var cityLow = city.toLowerCase();
+        if (subLow === cityLow || subLow.indexOf(cityLow) !== -1) {
+          locationRaw = subPlace;
+        } else {
+          locationRaw = subPlace + ', ' + city;
+        }
+      } else {
+        locationRaw = subPlace;
+      }
+    } else if (parenParts.length >= 2) {
+      // Avoid repeating district when it is already part of the stadium name
+      var firstPart = parenParts[0];
+      if (venueRaw.toLowerCase().indexOf(firstPart.toLowerCase()) !== -1) {
+        locationRaw = parenParts.slice(1).join(', ');
+      }
+    }
+
+    // Abbreviate standard venue prefixes when followed by a specific name
+    var v = venueRaw;
+    if (l === 'mk') {
+      if (/^\u0413\u0440\u0430\u0434\u0441\u043a\u0438 \u0441\u0442\u0430\u0434\u0438\u043e\u043d\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0413\u0440\u0430\u0434\u0441\u043a\u0438 \u0441\u0442\u0430\u0434\u0438\u043e\u043d\s+/i, '\u0413.\u0421. ');
+      } else if (/^\u0413\u0440\u0430\u0434\u0441\u043a\u043e \u0438\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0413\u0440\u0430\u0434\u0441\u043a\u043e \u0438\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435\s+/i, '\u0413.\u0418. ');
+      } else if (/^\u0422\u0440\u0435\u043d\u0438\u043d\u0433 \u0446\u0435\u043d\u0442\u0430\u0440\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0422\u0440\u0435\u043d\u0438\u043d\u0433 \u0446\u0435\u043d\u0442\u0430\u0440\s+/i, '\u0422.\u0426. ');
+      } else if (/^\u0422\u0435\u0440\u0435\u043d \u0441\u043e \u0432\u0435\u0448\u0442\u0430\u0447\u043a\u0430 \u0442\u0440\u0435\u0432\u0430\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0422\u0435\u0440\u0435\u043d \u0441\u043e \u0432\u0435\u0448\u0442\u0430\u0447\u043a\u0430 \u0442\u0440\u0435\u0432\u0430\s+/i, '\u0422. ');
+      } else if (/^\u0421\u0442\u0430\u0434\u0438\u043e\u043d\s+(?!\u0432\u043e\s)(?:\u043d\u0430\s+)?(.+)$/i.test(v)) {
+        v = v.replace(/^\u0421\u0442\u0430\u0434\u0438\u043e\u043d\s+(?:\u043d\u0430\s+)?/i, '\u0421. ');
+      } else if (/^\u0418\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435\s+(?!\u0432\u043e\s|\u043d\u0430\s+\u0410\u041c\u0421(?:\s|$)|\u0441\u043e\s+\u0432\u0435\u0448\u0442\u0430\u0447\u043a\u0430)(.+)$/i.test(v)) {
+        v = v.replace(/^\u0418\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435\s+/i, '\u0418. ');
+      } else if (/^\u0422\u0435\u0440\u0435\u043d\s+(?!\u0432\u043e\s)(.+)$/i.test(v)) {
+        v = v.replace(/^\u0422\u0435\u0440\u0435\u043d\s+/i, '\u0422. ');
+      } else if (/^\u0424\u0443\u0434\u0431\u0430\u043b\u0441\u043a\u0438 \u0442\u0435\u0440\u0435\u043d\s+\u0432\u043e\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0424\u0443\u0434\u0431\u0430\u043b\u0441\u043a\u0438 \u0442\u0435\u0440\u0435\u043d\s+/i, '\u0422\u0435\u0440\u0435\u043d ');
+      }
+    } else if (l === 'es') {
+      if (/^Estadio Municipal\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Estadio Municipal\s+/i, 'E.M. ');
+      } else if (/^Centro de entrenamiento\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Centro de entrenamiento\s+/i, 'C.E. ');
+      } else if (/^Campo de f\u00fatbol de c\u00e9sped artificial\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Campo de f\u00fatbol de c\u00e9sped artificial\s+/i, 'C. ');
+      } else if (/^Campo de f\u00fatbol de c\u00e9sped artificial$/i.test(v)) {
+        v = 'Campo de c\u00e9sped artificial';
+      } else if (/^Campo de f\u00fatbol municipal$/i.test(v)) {
+        v = 'Campo municipal';
+      } else if (/^Campo de f\u00fatbol\s+AMS$/i.test(v)) {
+        v = 'Campo AMS';
+      } else if (/^Campo de f\u00fatbol\s+en\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Campo de f\u00fatbol\s+/i, 'Campo ');
+      } else if (/^Campo de f\u00fatbol\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Campo de f\u00fatbol\s+/i, 'C. ');
+      } else if (/^Estadio\s+(?!Municipal\b|en\s)(.+)$/i.test(v)) {
+        v = v.replace(/^Estadio\s+/i, 'E. ');
+      }
+    } else if (l === 'sq') {
+      if (/^Stadiumi i qytetit\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Stadiumi i qytetit\s+/i, 'S.Q. ');
+      } else if (/^Qendra st\u00ebrvitore\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Qendra st\u00ebrvitore\s+/i, 'Q.S. ');
+      } else if (/^Fusha e futbollit me bar artificial\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Fusha e futbollit me bar artificial\s+/i, 'F. ');
+      } else if (/^Fusha e futbollit me bar artificial$/i.test(v)) {
+        v = 'Fusha me bar artificial';
+      } else if (/^Fusha e futbollit e qytetit$/i.test(v)) {
+        v = 'Fusha e qytetit';
+      } else if (/^Fusha e futbollit e AMS-s\u00eb$/i.test(v)) {
+        v = 'Fusha e AMS-s\u00eb';
+      } else if (/^Fusha e futbollit\s+n\u00eb\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Fusha e futbollit\s+/i, 'Fusha ');
+      } else if (/^Fusha e futbollit\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Fusha e futbollit\s+/i, 'F. ');
+      } else if (/^Stadiumi\s+(?!i qytetit\b|n\u00eb\s)(?:i\s+)?(.+)$/i.test(v)) {
+        v = v.replace(/^Stadiumi\s+(?:i\s+)?/i, 'S. ');
+      }
+    } else if (l === 'en') {
+      if (/^(.+?)\s+City Stadium$/i.test(v)) {
+        v = v.replace(/\s+City Stadium$/i, ' City St.');
+      } else if (/^(.+?)\s+Training Centre$/i.test(v)) {
+        v = v.replace(/\s+Training Centre$/i, ' T.C.');
+      } else if (/^Artificial Turf Football Pitch\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Artificial Turf Football Pitch\s+/i, '') + ' Pitch';
+      } else if (/^Artificial Turf Football Pitch$/i.test(v)) {
+        v = 'Artificial Turf Pitch';
+      } else if (/^Football Pitch\s+in\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Football Pitch\s+/i, 'Pitch ');
+      } else if (/^(.+?)\s+Football Pitch$/i.test(v)) {
+        v = v.replace(/\s+Football Pitch$/i, ' Pitch');
+      } else if (/^(.+?)\s+Stadium$/i.test(v) && v.length > 22) {
+        v = v.replace(/\s+Stadium$/i, ' St.');
+      }
+    }
+
+    return { line1: v.trim(), line2: locationRaw.trim() };
+}
+
+function drawNextRoundSnapshot(ctx, W, H, data) {
+    var s = W / 4000;
+    var theme = data.theme || {};
+    var OUTER = theme.outer || '#1bc242';
+    var INNER = theme.inner || '#339a25';
+    var CARD = theme.card || '#c2ff9d';
+    var ACCENT = theme.accent || '#fbe84d';
+    var TEXT = theme.text || '#000000';
+    var lang = data.lang || 'mk';
+
+    ctx.fillStyle = OUTER;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = INNER;
+    roundRect(ctx, 254 * s, 319 * s, 3492 * s, 4362 * s, 100 * s);
+    ctx.fill();
+
+    snapshotText(ctx, data.title || '', 2000 * s, 560 * s, 3260 * s, 367 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var subtitle = [data.comp, data.round, data.season, data.part].filter(Boolean).join(' | ');
+    snapshotText(ctx, subtitle, 2000 * s, 813 * s, 3360 * s, 113.5 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var matches = data.matches || [];
+    var n = matches.length;
+    var cardH = 543;
+    var gap = 145.5;
+    var y0 = 1059;
+
+    if (n === 5) {
+      cardH = 543; gap = 145.5; y0 = 1059;
+    } else if (n === 4) {
+      cardH = 543; gap = 212.5; y0 = 1283;
+    } else if (n >= 1 && n <= 3) {
+      cardH = 543; gap = 215;
+      var blockH = n * cardH + (n - 1) * gap;
+      y0 = Math.round(2700 - blockH / 2);
+    } else if (n === 6) {
+      cardH = 490; gap = 102; y0 = 980;
+    } else if (n > 6) {
+      var availH = 3470;
+      gap = 72;
+      cardH = (availH - (n - 1) * gap) / n;
+      y0 = 975;
+    }
+
+    var cf = cardH / 543;
+    var cardX = 487 * s;
+    var cardW = 3026 * s;
+    var cardR = 75 * cf * s;
+    var crestSize = 424 * cf * s;
+    var crestR = 46 * cf * s;
+    var padX = 121 * cf * s;
+    var homeCrestX = cardX + padX;
+    var awayCrestX = cardX + cardW - padX - crestSize;
+    var nameGap = 36 * cf * s;
+    var homeNameX = homeCrestX + crestSize + nameGap;
+    var awayNameX = awayCrestX - nameGap;
+    var supportsTracking = typeof ctx.letterSpacing === 'string';
+
+    var measureTrack = function (str, weight, sizePx, trackEm) {
+      snapshotFont(ctx, weight, sizePx);
+      if (supportsTracking) ctx.letterSpacing = (trackEm * sizePx).toFixed(2) + 'px';
+      var w = ctx.measureText(str).width;
+      if (supportsTracking) ctx.letterSpacing = '0px';
+      return w;
+    };
+
+    var drawClubSide = function (name, xAnchor, cy, maxW, align) {
+      var text = String(name || '').trim();
+      if (!text) return;
+      var baseFs = 108 * cf * s;
+      var tokens = text.split(/\s+/);
+      var singleW = measureTrack(text, '600', baseFs, -0.02);
+
+      // Prefer 1 line when it fits naturally, or when a short prefix/year makes 1 line cleaner
+      var hasShortToken = tokens.length === 2 && (tokens[0].length <= 4 || tokens[1].length <= 4);
+      var useSingle = tokens.length === 1 || singleW <= maxW;
+      var chosenFs = baseFs;
+      var chosenTrack = -0.02;
+
+      if (!useSingle && hasShortToken) {
+        var tightTrack = -0.02;
+        var tightW = singleW;
+        while (tightW > maxW && tightTrack > -0.055) {
+          tightTrack -= 0.01;
+          tightW = measureTrack(text, '600', baseFs, tightTrack);
+        }
+        if (tightW <= maxW) {
+          useSingle = true;
+          chosenTrack = tightTrack;
+        } else {
+          var scaledFs = baseFs * (maxW / tightW);
+          if (scaledFs >= baseFs * 0.86) {
+            useSingle = true;
+            chosenFs = scaledFs;
+            chosenTrack = tightTrack;
+          }
+        }
+      }
+
+      ctx.fillStyle = TEXT;
+      ctx.textAlign = align;
+      ctx.textBaseline = 'middle';
+
+      if (useSingle) {
+        var fs = chosenFs;
+        var tr = chosenTrack;
+        while (measureTrack(text, '600', fs, tr) > maxW && tr > -0.065) {
+          tr -= 0.01;
+        }
+        while (measureTrack(text, '600', fs, tr) > maxW && fs > 14) {
+          fs -= 1.5;
+        }
+        snapshotFont(ctx, '600', fs);
+        if (supportsTracking) ctx.letterSpacing = (tr * fs).toFixed(2) + 'px';
+        ctx.fillText(text, xAnchor, cy);
+        if (supportsTracking) ctx.letterSpacing = '0px';
+        return;
+      }
+
+      // Split into 2 balanced lines
+      var bestSplit = 1;
+      var bestMax = Infinity;
+      for (var sp = 1; sp < tokens.length; sp++) {
+        var l1 = tokens.slice(0, sp).join(' ');
+        var l2 = tokens.slice(sp).join(' ');
+        var mw = Math.max(measureTrack(l1, '600', baseFs, -0.02), measureTrack(l2, '600', baseFs, -0.02));
+        if (mw < bestMax) {
+          bestMax = mw;
+          bestSplit = sp;
+        }
+      }
+      var lineA = tokens.slice(0, bestSplit).join(' ');
+      var lineB = tokens.slice(bestSplit).join(' ');
+      var fs2 = baseFs;
+      var tr2 = -0.02;
+      while (Math.max(measureTrack(lineA, '600', fs2, tr2), measureTrack(lineB, '600', fs2, tr2)) > maxW && tr2 > -0.055) {
+        tr2 -= 0.01;
+      }
+      while (Math.max(measureTrack(lineA, '600', fs2, tr2), measureTrack(lineB, '600', fs2, tr2)) > maxW && fs2 > 14) {
+        fs2 -= 1.5;
+      }
+      var lineGap = fs2 * 1.15;
+      snapshotFont(ctx, '600', fs2);
+      if (supportsTracking) ctx.letterSpacing = (tr2 * fs2).toFixed(2) + 'px';
+      ctx.fillText(lineA, xAnchor, cy - lineGap / 2);
+      ctx.fillText(lineB, xAnchor, cy + lineGap / 2);
+      if (supportsTracking) ctx.letterSpacing = '0px';
+    };
+
+    var infoMaxW = 840 * s;
+    var infoFsBase = 58.7 * cf * s;
+    var infoLineH = 71 * cf * s;
+
+    for (var i = 0; i < n; i++) {
+      var m = matches[i];
+      var cyCard = (y0 + i * (cardH + gap)) * s;
+      var ch = cardH * s;
+      var midY = cyCard + ch / 2;
+
+      ctx.fillStyle = CARD;
+      roundRect(ctx, cardX, cyCard, cardW, ch, cardR);
+      ctx.fill();
+
+      // White crest squares
+      var crestY = cyCard + (ch - crestSize) / 2;
+      var drawCrest = function (xBox, img) {
+        ctx.fillStyle = '#ffffff';
+        roundRect(ctx, xBox, crestY, crestSize, crestSize, crestR);
+        ctx.fill();
+        if (img) {
+          var box = crestSize * 0.92;
+          var ratio = Math.min(box / img.width, box / img.height);
+          var dw = img.width * ratio;
+          var dh = img.height * ratio;
+          ctx.drawImage(img, xBox + (crestSize - dw) / 2, crestY + (crestSize - dh) / 2, dw, dh);
+        }
+      };
+      drawCrest(homeCrestX, m.homeImg);
+      drawCrest(awayCrestX, m.awayImg);
+
+      // Build center info stack (date, time, shortened stadium, location)
+      var infoLines = [];
+      if (m.cancelledLabel) {
+        infoLines.push(m.cancelledLabel);
+      } else {
+        var dateLine = m.dateLine != null ? m.dateLine : formatNextRoundDate(m.date, lang);
+        var timeLine = m.timeLine != null ? m.timeLine : formatNextRoundTime(m.time, lang);
+        var stadObj = (m.stadiumLine1 != null || m.stadiumLine2 != null)
+          ? { line1: m.stadiumLine1 || '', line2: m.stadiumLine2 || '' }
+          : formatNextRoundStadium(m.stadium, lang);
+        if (dateLine) infoLines.push(dateLine);
+        if (timeLine) infoLines.push(timeLine);
+        if (stadObj.line1) infoLines.push(stadObj.line1);
+        if (stadObj.line2) infoLines.push(stadObj.line2);
+      }
+
+      // Measure actual info width so club names get exact safe room without ever touching
+      var actualInfoW = 0;
+      if (infoLines.length > 0) {
+        for (var li = 0; li < infoLines.length; li++) {
+          var lw = measureTrack(infoLines[li], '400', infoFsBase, -0.01);
+          if (lw > actualInfoW) actualInfoW = lw;
+        }
+        actualInfoW = Math.min(actualInfoW, infoMaxW);
+      } else {
+        actualInfoW = 140 * s;
+      }
+
+      var halfInfo = Math.max(actualInfoW / 2, 260 * s);
+      var gutter = 58 * cf * s;
+      var availTeamW = Math.max(440 * s, Math.min(565 * cf * s, (2000 * s - halfInfo - gutter) - homeNameX));
+
+      // Draw home and away club names
+      drawClubSide(m.homeName, homeNameX, midY, availTeamW, 'left');
+      drawClubSide(m.awayName, awayNameX, midY, availTeamW, 'right');
+
+      // Draw center info lines vertically centered
+      if (infoLines.length === 0) {
+        snapshotText(ctx, 'vs', 2000 * s, midY, 200 * s, 72 * cf * s, '600', withAlpha(TEXT, 0.45), 'center', 'middle', 0);
+      } else {
+        var totalInfoH = (infoLines.length - 1) * infoLineH;
+        var startY = midY - totalInfoH / 2;
+        for (var k = 0; k < infoLines.length; k++) {
+          snapshotText(ctx, infoLines[k], 2000 * s, startY + k * infoLineH, infoMaxW, infoFsBase, '400', TEXT, 'center', 'middle', -0.01);
+        }
+      }
+    }
+
+    snapshotText(ctx, data.footer || '@zfudbalmk', 2000 * s, 4574.5 * s, 3000 * s, 84.4 * s, '600', ACCENT, 'center', 'middle', -0.02);
+}
 // >>> SCORERS_SNAPSHOT_RENDER_END
 
 function loadRankingSnapshotLogo(url) {
@@ -6919,6 +7344,7 @@ function initializeCompetitionHub() {
         return val[currentLang] || val.mk || val.en || fallback || '';
       };
       const defaultResultsByLang = { mk: '\u0420\u0435\u0437\u0443\u043b\u0442\u0430\u0442\u0438', sq: 'Rezultatet', es: 'Resultados', en: 'Results' };
+      const defaultNextByLang = { mk: '\u0421\u043b\u0435\u0434\u043d\u043e \u043a\u043e\u043b\u043e', sq: 'Raundi i ardhsh\u00ebm', es: 'Pr\u00f3xima jornada', en: 'Next round' };
       const defaultOgByLang = { mk: '(\u0410\u0413)', sq: '(AG)', es: '(AG)', en: '(OG)' };
       const ogLabel = resolveTr(tr.own_goal, defaultOgByLang[currentLang] || '(OG)');
 
@@ -6946,61 +7372,108 @@ function initializeCompetitionHub() {
         });
       });
 
-      const partidos = roundData.partidos.slice(0, 10);
+      const allPartidos = roundData.partidos || [];
+      const nonCancelled = allPartidos.filter((p) => !(!!p.es_cancelado && !p.es_resultado_oficial));
+      const isUpcomingRound = nonCancelled.length > 0 && nonCancelled.every((p) => (
+        !!p.es_programado || !/^\d+\s*[-:]\s*\d+/.test(String(p.resultado || '').trim())
+      ));
+      const partidos = isUpcomingRound ? allPartidos : allPartidos.slice(0, 10);
       const logos = await Promise.all(partidos.map((p) => Promise.all([
         loadLogo(p.local_logo_path),
         loadLogo(p.visitante_logo_path)
       ])));
 
       const seasonLabel = extractCurrentLangText(tr.season || '', currentLang).toLowerCase();
-      const season = hubData.comp_temporada ? (seasonLabel ? seasonLabel + ' ' : '') + hubData.comp_temporada : '';
+      const rawTemp = String(hubData.comp_temporada || '').trim();
+      const seasonDisplay = rawTemp.replace(/^(\d{2})\/(\d{2})$/, '20$1-$2');
+      const season = rawTemp ? (seasonLabel ? seasonLabel + ' ' : '') + (isUpcomingRound ? seasonDisplay : rawTemp) : '';
       const compText = (extractCurrentLangText(hubData.comp_name_base || '', currentLang) || '').trim()
         || extractCurrentLangText(hubData.comp_name || '', currentLang);
-
-      const matches = partidos.map((p, i) => {
-        const toGroup = (list) => (list || []).map((g) => ({ player: g.nombre, minute: g.minuto, is_autogol: g.is_autogol }));
-        const isCancelledNoResult = !!p.es_cancelado && !p.es_resultado_oficial;
-        const isScheduledMatch = !!p.es_programado;
-        const rawResultado = String(p.resultado || '').trim();
-        const scoreText = isCancelledNoResult
-          ? extractCurrentLangText(tr.match_cancelled || '', currentLang)
-          : (isScheduledMatch ? (/\d/.test(rawResultado) ? rawResultado : '-') : rawResultado.replace(/\s*-\s*/g, ':'));
-        return {
-          homeName: extractCurrentLangText(p.local_lang || '', currentLang),
-          awayName: extractCurrentLangText(p.visitante_lang || '', currentLang),
-          scoreText: scoreText,
-          homeScorers: (isCancelledNoResult || isScheduledMatch) ? [] : buildScorerGroups(toGroup(p.goles_local), (h) => extractCurrentLangText(h, currentLang), ogLabel),
-          awayScorers: (isCancelledNoResult || isScheduledMatch) ? [] : buildScorerGroups(toGroup(p.goles_visitante), (h) => extractCurrentLangText(h, currentLang), ogLabel),
-          homeImg: logos[i][0],
-          awayImg: logos[i][1]
-        };
-      });
-
-      const titleText = resolveTr(tr.results_title, defaultResultsByLang[currentLang] || 'Results').toUpperCase();
       const roundText = extractCurrentLangText(roundData.jornada_label || roundData.jornada_nombre || '', currentLang).trim();
-      const chunks = snapshotChunkMatches(matches, 6);
       const slugBase = (hubData.comp_slug || 'competition') + '_' + String(roundData.jornada_id_raw || 'round');
 
-      for (let ci = 0; ci < chunks.length; ci++) {
-        drawRoundSnapshot(ctx, W, H, {
-          title: titleText,
-          comp: compText,
-          round: roundText,
-          season: season,
-          footer: '@zfudbalmk',
-          theme: hubData.theme || null,
-          part: chunks.length > 1 ? (ci + 1) + '/' + chunks.length : '',
-          matches: chunks[ci]
+      if (isUpcomingRound) {
+        const nextMatches = partidos.map((p, i) => {
+          const isCancelledNoResult = !!p.es_cancelado && !p.es_resultado_oficial;
+          return {
+            homeName: extractCurrentLangText(p.local_lang || '', currentLang),
+            awayName: extractCurrentLangText(p.visitante_lang || '', currentLang),
+            date: p.fecha || '',
+            time: p.hora || '',
+            stadium: extractCurrentLangText(p.lugar_lang || '', currentLang),
+            cancelledLabel: isCancelledNoResult ? extractCurrentLangText(tr.match_cancelled || '', currentLang) : '',
+            homeImg: logos[i][0],
+            awayImg: logos[i][1]
+          };
         });
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = slugBase + (chunks.length > 1 ? '_' + (ci + 1) : '') + '.png';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        const nextTitle = resolveTr(tr.next_round_title, defaultNextByLang[currentLang] || 'Next round').toUpperCase();
+        const chunks = snapshotChunkMatches(nextMatches, 6);
+        for (let ci = 0; ci < chunks.length; ci++) {
+          drawNextRoundSnapshot(ctx, W, H, {
+            title: nextTitle,
+            comp: compText,
+            round: roundText,
+            season: season,
+            lang: currentLang,
+            footer: '@zfudbalmk',
+            theme: hubData.next_theme || null,
+            part: chunks.length > 1 ? (ci + 1) + '/' + chunks.length : '',
+            matches: chunks[ci]
+          });
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = slugBase + '_proxima' + (chunks.length > 1 ? '_' + (ci + 1) : '') + '.png';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
+      } else {
+        const matches = partidos.map((p, i) => {
+          const toGroup = (list) => (list || []).map((g) => ({ player: g.nombre, minute: g.minuto, is_autogol: g.is_autogol }));
+          const isCancelledNoResult = !!p.es_cancelado && !p.es_resultado_oficial;
+          const isScheduledMatch = !!p.es_programado;
+          const rawResultado = String(p.resultado || '').trim();
+          const scoreText = isCancelledNoResult
+            ? extractCurrentLangText(tr.match_cancelled || '', currentLang)
+            : (isScheduledMatch ? (/\d/.test(rawResultado) ? rawResultado : '-') : rawResultado.replace(/\s*-\s*/g, ':'));
+          return {
+            homeName: extractCurrentLangText(p.local_lang || '', currentLang),
+            awayName: extractCurrentLangText(p.visitante_lang || '', currentLang),
+            scoreText: scoreText,
+            homeScorers: (isCancelledNoResult || isScheduledMatch) ? [] : buildScorerGroups(toGroup(p.goles_local), (h) => extractCurrentLangText(h, currentLang), ogLabel),
+            awayScorers: (isCancelledNoResult || isScheduledMatch) ? [] : buildScorerGroups(toGroup(p.goles_visitante), (h) => extractCurrentLangText(h, currentLang), ogLabel),
+            homeImg: logos[i][0],
+            awayImg: logos[i][1]
+          };
+        });
+
+        const titleText = resolveTr(tr.results_title, defaultResultsByLang[currentLang] || 'Results').toUpperCase();
+        const chunks = snapshotChunkMatches(matches, 6);
+
+        for (let ci = 0; ci < chunks.length; ci++) {
+          drawRoundSnapshot(ctx, W, H, {
+            title: titleText,
+            comp: compText,
+            round: roundText,
+            season: season,
+            footer: '@zfudbalmk',
+            theme: hubData.theme || null,
+            part: chunks.length > 1 ? (ci + 1) + '/' + chunks.length : '',
+            matches: chunks[ci]
+          });
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = slugBase + (chunks.length > 1 ? '_' + (ci + 1) : '') + '.png';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
       }
 
       if (shareBtn) {

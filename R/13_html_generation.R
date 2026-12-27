@@ -2401,6 +2401,7 @@ if (hubo_cambios) {
             comp_slug = generar_id_seguro(comp_info$competicion_nombre),
             category_key = comp_category_key_hub,
             theme = tema_tarjeta_partido(comp_info$competicion_nombre),
+            next_theme = tema_tarjeta_proxima(comp_info$competicion_nombre),
             links = list(
               goleadoras = nombre_archivo_goleadoras,
               tarjetas = nombre_archivo_sanciones,
@@ -2418,6 +2419,7 @@ if (hubo_cambios) {
               share_round = as.character(t_html("share_round")),
               h2h_label = as.character(t_html("team_tab_h2h")),
               results_title = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["match_header_results"]] %||% "Results"), IDIOMAS_SOPORTADOS),
+              next_round_title = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["next_round_title"]] %||% "Next round"), IDIOMAS_SOPORTADOS),
               own_goal = setNames(lapply(IDIOMAS_SOPORTADOS, function(l) textos[[l]][["own_goal_label"]] %||% "(OG)"), IDIOMAS_SOPORTADOS),
               season = as.character(t_html("player_season"))
             )

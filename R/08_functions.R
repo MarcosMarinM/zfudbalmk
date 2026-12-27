@@ -193,6 +193,20 @@ tema_tarjeta_clasificacion <- function(competicion_nombre) {
   }
 }
 
+#' @title Color palette for exported next-round snapshot cards (from proxima.psd).
+#' @param competicion_nombre Competition name in Macedonian.
+#' @return A named list with `outer`, `inner`, `card`, `accent`, and `text` hex colors.
+tema_tarjeta_proxima <- function(competicion_nombre) {
+  nombre <- tolower(as.character(competicion_nombre %||% ""))
+  if (grepl("\u0432\u0442\u043e\u0440\u0430", nombre)) {
+    list(outer = "#6cc681", inner = "#529d48", card = "#e3fed2", accent = "#fbe84d", text = "#000000")
+  } else if (grepl("\u043a\u0430\u0434\u0435\u0442\u0441\u043a\u0430|\u043c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0430|\u043f\u0438\u043e\u043d\u0435\u0440|\u043f\u0435\u0442\u043b\u0438", nombre)) {
+    list(outer = "#8cb895", inner = "#689265", card = "#ebf5e6", accent = "#fbe84d", text = "#000000")
+  } else {
+    list(outer = "#1bc242", inner = "#339a25", card = "#c2ff9d", accent = "#fbe84d", text = "#000000")
+  }
+}
+
 #' @title Get the ISO 3166-1 alpha-2 code for a national team.
 #' @param team_name_mk Team name in Macedonian.
 #' @return The ISO code (e.g., "mk", "gb") or NA if it's not a known national team.
