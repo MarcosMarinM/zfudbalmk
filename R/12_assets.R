@@ -2906,6 +2906,31 @@ a.sp-entity-chip:hover { border-color: var(--accent-strong); color: var(--accent
 .sp-current-club-lbl { color: var(--text-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
 .sp-current-club-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text-primary); text-decoration: none; }
 .sp-current-club-link:hover { color: var(--accent-strong); text-decoration: underline; }
+.person-cross-links {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 8px;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+.sp-header .person-cross-links { justify-content: center; margin-top: 10px; }
+.person-cross-label {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.person-cross-link {
+  color: var(--accent-strong);
+  font-weight: 600;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+.person-cross-link:hover { text-decoration: underline; }
+.person-cross-sep { color: var(--text-muted); }
 .subpage-header-row {
   display: flex;
   align-items: center;

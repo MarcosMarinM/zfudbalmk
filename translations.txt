@@ -361,3 +361,4 @@ snapshot_gk_mins_hdr,одиграни|минути,minuta të|luajtura,minutos|j
 snapshot_gk_footnote,* Само целосните натпревари се броат во списокот со чисти мрежи,* Vetëm ndeshjet e plota numërohen për porta të paprekura,* Solo los partidos completos cuentan para las porterías imbatidas,* Only full matches count towards clean sheets
 club_formerly_label,Порано,Më parë,Antes,Previously
 club_until_season,до,deri,hasta,until
+person_also_as,Исто така,Gjithashtu,También,Also

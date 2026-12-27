@@ -315,6 +315,32 @@ if (file.exists(ruta_club_continuity)) {
   message("club_continuity.txt not found. Continuing without club continuity rules.")
 }
 
+# 9.3.bis. Load optional cross-role person link exclusions (person_links_exclude.txt)
+ruta_person_links_exclude <- if (file.exists("person_links_exclude.txt")) "person_links_exclude.txt" else "dictionaries/person_links_exclude.txt"
+person_links_exclude_df <- tibble(nombre = character(), pair_type = character())
+if (file.exists(ruta_person_links_exclude)) {
+  tryCatch({
+    raw_excl_lines <- readLines(ruta_person_links_exclude, warn = FALSE, encoding = "UTF-8")
+    raw_excl_lines <- trimws(raw_excl_lines)
+    raw_excl_lines <- raw_excl_lines[nzchar(raw_excl_lines) & !startsWith(raw_excl_lines, "#")]
+    if (length(raw_excl_lines) > 0L) {
+      person_links_exclude_df <- map_dfr(raw_excl_lines, function(ln) {
+        parts <- trimws(str_split(ln, ",", simplify = TRUE))
+        nm <- gsub('^"|"$', "", parts[1])
+        pt <- if (ncol(parts) >= 2L && nzchar(parts[2])) tolower(gsub('^"|"$', "", parts[2])) else "all"
+        if (nzchar(nm) && !(tolower(nm) %in% c("nombre", "name", "nombre_mk"))) {
+          tibble(nombre = nm, pair_type = pt)
+        } else {
+          NULL
+        }
+      }) %>% distinct()
+      message(paste("   > Loaded", nrow(person_links_exclude_df), "cross-role person link exclusions from", ruta_person_links_exclude))
+    }
+  }, error = function(e) {
+    warning(paste("Error loading person_links_exclude.txt:", e$message))
+  })
+}
+
 
 ### 9.4. Load Dynamic Name Translations and Corrections
 message("Loading dynamic name translations/corrections...")

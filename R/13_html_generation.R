@@ -3486,25 +3486,120 @@ normalize_team_name <- function(x) {
           }, future.seed = TRUE, future.packages = pkgs_paralelos)
         })
       }
+    }
 
-      # Limpiar páginas obsoletas de nombres antiguos de club (ahora unificados en la ficha canónica)
-      if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0L) {
-        old_alias_names <- unique(club_continuity_df$old_name)
-        for (old_nm in old_alias_names) {
-          canon_nm <- resolver_club_canonico(old_nm)
-          if (!is.na(old_nm) && nzchar(old_nm) && old_nm != canon_nm) {
-            stale_slug <- generar_id_seguro(old_nm)
-            canon_slug <- generar_slug_club(canon_nm)
-            if (stale_slug != canon_slug) {
-              stale_path <- file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$timovi, paste0(stale_slug, ".html"))
-              if (file.exists(stale_path)) {
-                unlink(stale_path)
-                message(paste("   > Removed stale alias team profile:", basename(stale_path)))
-              }
-            }
-          }
-        }
+    # --- Índice de enlaces cruzados entre roles (jugadora <-> cuerpo técnico <-> árbitro) ---
+    person_cross_links_ctx <- {
+      excl_df <- if (exists("person_links_exclude_df") && !is.null(person_links_exclude_df) && nrow(person_links_exclude_df) > 0L) {
+        person_links_exclude_df
+      } else {
+        tibble(nombre = character(), pair_type = character())
       }
+
+      p_skip <- if (exists("player_ids_to_skip")) player_ids_to_skip else character(0)
+      p_valid <- if (exists("jugadoras_stats_df") && nrow(jugadoras_stats_df) > 0L) {
+        jugadoras_stats_df %>%
+          filter(!(id %in% p_skip), !is.na(PlayerName_mk), nzchar(trimws(PlayerName_mk))) %>%
+          group_by(PlayerName_mk) %>%
+          filter(n_distinct(id) == 1L) %>%
+          slice(1L) %>%
+          ungroup() %>%
+          transmute(nombre = PlayerName_mk, slug = as.character(id), matches = as.integer(coalesce(Played, 0L)))
+      } else {
+        tibble(nombre = character(), slug = character(), matches = integer())
+      }
+
+      s_skip <- if (exists("staff_names_to_skip") && length(staff_names_to_skip) > 0L) generar_id_seguro(staff_names_to_skip) else character(0)
+      s_valid <- if (exists("staff_df") && nrow(staff_df) > 0L) {
+        staff_df %>%
+          filter(!is.na(nombre), nzchar(trimws(nombre))) %>%
+          inner_join(valid_partidos_df %>% filter(!(es_programado %in% TRUE)) %>% select(id_partido), by = "id_partido") %>%
+          group_by(nombre) %>%
+          summarise(matches = n_distinct(id_partido), .groups = "drop") %>%
+          mutate(slug = generar_id_seguro(nombre)) %>%
+          filter(!(slug %in% s_skip), matches > 0L) %>%
+          select(nombre, slug, matches)
+      } else {
+        tibble(nombre = character(), slug = character(), matches = integer())
+      }
+
+      r_skip <- if (exists("referee_ids_to_skip")) referee_ids_to_skip else character(0)
+      r_valid <- if (exists("arbitros_df") && nrow(arbitros_df) > 0L) {
+        arbitros_df %>%
+          filter(!is.na(ime), nzchar(trimws(ime))) %>%
+          inner_join(valid_partidos_df %>% filter(!(es_programado %in% TRUE)) %>% select(id_partido), by = "id_partido") %>%
+          group_by(nombre = ime) %>%
+          summarise(matches = n_distinct(id_partido), .groups = "drop") %>%
+          mutate(slug = generar_id_seguro(nombre)) %>%
+          filter(!(slug %in% r_skip), matches > 0L) %>%
+          select(nombre, slug, matches)
+      } else {
+        tibble(nombre = character(), slug = character(), matches = integer())
+      }
+
+      list(
+        player = stats::setNames(lapply(seq_len(nrow(p_valid)), function(k) list(slug = p_valid$slug[k], matches = p_valid$matches[k])), p_valid$nombre),
+        staff  = stats::setNames(lapply(seq_len(nrow(s_valid)), function(k) list(slug = s_valid$slug[k], matches = s_valid$matches[k])), s_valid$nombre),
+        referee = stats::setNames(lapply(seq_len(nrow(r_valid)), function(k) list(slug = r_valid$slug[k], matches = r_valid$matches[k])), r_valid$nombre),
+        exclude = excl_df
+      )
+    }
+
+    render_person_role_links <- function(person_mk, current_role, path_to_root = "..") {
+      if (is.null(person_mk) || is.na(person_mk) || !nzchar(trimws(person_mk))) return(NULL)
+      nm <- trimws(as.character(person_mk))
+      excl_df <- person_cross_links_ctx$exclude
+      is_pair_excluded <- function(r1, r2) {
+        if (nrow(excl_df) == 0L) return(FALSE)
+        sub_e <- excl_df[excl_df$nombre == nm, , drop = FALSE]
+        if (nrow(sub_e) == 0L) return(FALSE)
+        pair_k <- paste(sort(c(r1, r2)), collapse = "_")
+        any(sub_e$pair_type %in% c("all", pair_k))
+      }
+
+      role_specs <- list(
+        player  = list(dir = nombres_carpetas_relativos$jugadoras, label_key = "player_type"),
+        staff   = list(dir = nombres_carpetas_relativos$staff,     label_key = "staff_type"),
+        referee = list(dir = nombres_carpetas_relativos$arbitros,  label_key = "referee_type")
+      )
+
+      link_parts <- character(0)
+      for (target_role in setdiff(c("player", "staff", "referee"), current_role)) {
+        info <- person_cross_links_ctx[[target_role]][[nm]]
+        if (is.null(info) || is_pair_excluded(current_role, target_role)) next
+        spec <- role_specs[[target_role]]
+        href <- file.path(path_to_root, spec$dir, paste0(info$slug, ".html"))
+        lbl_html <- gsub("\r?\n", "", as.character(t_html(spec$label_key)))
+        link_parts <- c(
+          link_parts,
+          paste0('<a class="person-cross-link" href="', href, '">', lbl_html, ' \u2192</a>')
+        )
+      }
+
+      if (length(link_parts) == 0L) return(NULL)
+      also_html <- gsub("\r?\n", "", as.character(t_html("person_also_as")))
+      tags$div(
+        class = "person-cross-links",
+        HTML(paste0(
+          '<span class="person-cross-label">', also_html, ':</span> ',
+          paste(link_parts, collapse = ' <span class="person-cross-sep" aria-hidden="true">\u00b7</span> ')
+        ))
+      )
+    }
+
+    ordenar_nombres_club_cronologico <- function(names_used, canon_mk) {
+      u <- unique(as.character(names_used))
+      u <- u[!is.na(u) & nzchar(trimws(u))]
+      if (length(u) <= 1L) return(if (length(u) == 1L) u else as.character(canon_mk)[1])
+      hist_df <- obtener_historial_nombres_club(canon_mk)
+      chrono_order <- c(rev(hist_df$old_name), as.character(canon_mk)[1])
+      c(intersect(chrono_order, u), setdiff(u, chrono_order))
+    }
+
+    render_club_spans_unificados <- function(names_ordered) {
+      if (length(names_ordered) <= 1L) return(entity_name_spans(names_ordered[1]))
+      parts <- vapply(names_ordered, function(nm) gsub("\r?\n", "", as.character(entity_name_spans(nm))), character(1))
+      HTML(paste(parts, collapse = " / "))
     }
 
 
@@ -3885,16 +3980,21 @@ normalize_team_name <- function(x) {
                   filter(!(es_partido_seleccion %in% TRUE), !(coalesce(es_canc_m, FALSE) & !coalesce(es_ofic_m, FALSE))) %>%
                   mutate(
                     scorer_team = coalesce(equipo_ap, equipo_jugadora, equipo_acreditado),
-                    opponent = case_when(
+                    opponent_raw = case_when(
                       scorer_team == local ~ visitante,
                       scorer_team == visitante ~ local,
                       TRUE ~ NA_character_
                     ),
-                    opponent = resolver_club_canonico(opponent)
+                    opponent = resolver_club_canonico(opponent_raw)
                   ) %>%
                   filter(!is.na(opponent), nzchar(trimws(opponent))) %>%
                   group_by(opponent) %>%
-                  summarise(Goals = n(), Matches = n_distinct(id_partido), .groups = "drop") %>%
+                  summarise(
+                    Goals = n(),
+                    Matches = n_distinct(id_partido),
+                    names_used = list(unique(opponent_raw)),
+                    .groups = "drop"
+                  ) %>%
                   arrange(desc(Goals), desc(Matches), opponent) %>%
                   head(8L)
                 if (nrow(g_opp) >= 2L) {
@@ -3906,16 +4006,18 @@ normalize_team_name <- function(x) {
                       map(seq_len(nrow(g_opp)), function(oi) {
                         orow <- g_opp[oi, ]
                         opp_mk <- orow$opponent
+                        opp_names_ord <- ordenar_nombres_club_cronologico(orow$names_used[[1]], opp_mk)
+                        opp_logo_mk <- tail(opp_names_ord, 1L)
                         is_nt_opp <- !is.na(get_national_team_iso(opp_mk))
                         opp_href <- if (!is_nt_opp) file.path("..", nombres_carpetas_relativos$timovi, paste0(generar_slug_club(opp_mk), ".html")) else NULL
                         opp_name_el <- if (!is.null(opp_href)) {
-                          tags$a(href = opp_href, class = "player-rival-name", entity_name_spans(opp_mk))
+                          tags$a(href = opp_href, class = "player-rival-name", render_club_spans_unificados(opp_names_ord))
                         } else {
-                          tags$span(class = "player-rival-name", entity_name_spans(opp_mk))
+                          tags$span(class = "player-rival-name", render_club_spans_unificados(opp_names_ord))
                         }
                         tags$div(
                           class = "player-rival-row",
-                          tags$span(class = "player-rival-left", get_logo_tag(opp_mk, css_class = "mini-logo", size = "sm", width = 18L, height = 18L), opp_name_el),
+                          tags$span(class = "player-rival-left", get_logo_tag(opp_logo_mk, css_class = "mini-logo", size = "sm", width = 18L, height = 18L), opp_name_el),
                           tags$span(class = "player-rival-val", orow$Goals)
                         )
                       })
@@ -4223,7 +4325,15 @@ normalize_team_name <- function(x) {
                 list(label = t_html("menu_players"), href = paste0("../", nombres_archivos_traducidos$players, ".html")),
                 list(label = player_name_spans(id_j), href = NULL)
               )),
-              tags$div(class = "player-profile-header-new", tags$div(class = "player-name-container", tags$h2(class = "player-name-new", player_name_spans(id_j))), if (length(info_items) > 0) tags$div(class = "player-bio", info_items)),
+              tags$div(
+                class = "player-profile-header-new",
+                tags$div(
+                  class = "player-name-container",
+                  tags$h2(class = "player-name-new", player_name_spans(id_j)),
+                  render_person_role_links(jugadora$PlayerName_mk, "player", path_to_root = "..")
+                ),
+                if (length(info_items) > 0) tags$div(class = "player-bio", info_items)
+              ),
               stats_summary_card_html,
               career_summary_table_html,
               top_opponents_html,
@@ -4240,25 +4350,6 @@ normalize_team_name <- function(x) {
             p_jugadoras()
           }, future.seed = TRUE, future.packages = pkgs_paralelos)
         })
-      }
-
-      # Limpiar páginas obsoletas de nombres antiguos de club (ahora unificados en la ficha canónica)
-      if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0L) {
-        old_alias_names <- unique(club_continuity_df$old_name)
-        for (old_nm in old_alias_names) {
-          canon_nm <- resolver_club_canonico(old_nm)
-          if (!is.na(old_nm) && nzchar(old_nm) && old_nm != canon_nm) {
-            stale_slug <- generar_id_seguro(old_nm)
-            canon_slug <- generar_slug_club(canon_nm)
-            if (stale_slug != canon_slug) {
-              stale_path <- file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$timovi, paste0(stale_slug, ".html"))
-              if (file.exists(stale_path)) {
-                unlink(stale_path)
-                message(paste("   > Removed stale alias team profile:", basename(stale_path)))
-              }
-            }
-          }
-        }
       }
     }
     # ============================================================================
@@ -5540,7 +5631,7 @@ normalize_team_name <- function(x) {
               )),
               tags$div(
                 class = "sp-container",
-                tags$div(class = "sp-header", titulo_perfil_arbitra),
+                tags$div(class = "sp-header", titulo_perfil_arbitra, render_person_role_links(arb_mk, "referee", path_to_root = "..")),
                 arb_summary_strip,
                 tags$section(
                   class = "sp-history-section",
@@ -5568,25 +5659,6 @@ normalize_team_name <- function(x) {
             p_arbitros()
           }, future.seed = TRUE, future.packages = pkgs_paralelos)
         })
-      }
-
-      # Limpiar páginas obsoletas de nombres antiguos de club (ahora unificados en la ficha canónica)
-      if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0L) {
-        old_alias_names <- unique(club_continuity_df$old_name)
-        for (old_nm in old_alias_names) {
-          canon_nm <- resolver_club_canonico(old_nm)
-          if (!is.na(old_nm) && nzchar(old_nm) && old_nm != canon_nm) {
-            stale_slug <- generar_id_seguro(old_nm)
-            canon_slug <- generar_slug_club(canon_nm)
-            if (stale_slug != canon_slug) {
-              stale_path <- file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$timovi, paste0(stale_slug, ".html"))
-              if (file.exists(stale_path)) {
-                unlink(stale_path)
-                message(paste("   > Removed stale alias team profile:", basename(stale_path)))
-              }
-            }
-          }
-        }
       }
     }
 
@@ -5721,8 +5793,14 @@ normalize_team_name <- function(x) {
             est_total_seasons <- nrow(temporadas_estadio)
             est_home_teams <- historial %>%
               filter(!is.na(local), nzchar(trimws(local))) %>%
-              mutate(local = resolver_club_canonico(local)) %>%
-              count(local, sort = TRUE) %>%
+              mutate(local_raw = local, local_canon = resolver_club_canonico(local)) %>%
+              group_by(local = local_canon) %>%
+              summarise(
+                n = n_distinct(id_partido),
+                names_used = list(unique(local_raw)),
+                .groups = "drop"
+              ) %>%
+              arrange(desc(n), local) %>%
               filter(vapply(local, function(x) is.na(get_national_team_iso(x)) && !(x %in% team_names_to_skip_mk), logical(1))) %>%
               head(6L)
 
@@ -5742,11 +5820,13 @@ normalize_team_name <- function(x) {
                       class = "sp-summary-chips",
                       map(seq_len(nrow(est_home_teams)), function(ti) {
                         trow <- est_home_teams[ti, ]
+                        t_names_ord <- ordenar_nombres_club_cronologico(trow$names_used[[1]], trow$local)
+                        t_logo_mk <- tail(t_names_ord, 1L)
                         tags$a(
                           href = file.path("..", nombres_carpetas_relativos$timovi, paste0(generar_slug_club(trow$local), ".html")),
                           class = "sp-entity-chip",
-                          get_logo_tag(trow$local, css_class = "mini-logo", size = "sm", width = 16L, height = 16L),
-                          entity_name_spans(trow$local),
+                          get_logo_tag(t_logo_mk, css_class = "mini-logo", size = "sm", width = 16L, height = 16L),
+                          render_club_spans_unificados(t_names_ord),
                           tags$span(class = "sp-chip-count", paste0("(", trow$n, ")"))
                         )
                       })
@@ -5796,25 +5876,6 @@ normalize_team_name <- function(x) {
             p_estadios()
           }, future.seed = TRUE, future.packages = pkgs_paralelos)
         })
-      }
-
-      # Limpiar páginas obsoletas de nombres antiguos de club (ahora unificados en la ficha canónica)
-      if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0L) {
-        old_alias_names <- unique(club_continuity_df$old_name)
-        for (old_nm in old_alias_names) {
-          canon_nm <- resolver_club_canonico(old_nm)
-          if (!is.na(old_nm) && nzchar(old_nm) && old_nm != canon_nm) {
-            stale_slug <- generar_id_seguro(old_nm)
-            canon_slug <- generar_slug_club(canon_nm)
-            if (stale_slug != canon_slug) {
-              stale_path <- file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$timovi, paste0(stale_slug, ".html"))
-              if (file.exists(stale_path)) {
-                unlink(stale_path)
-                message(paste("   > Removed stale alias team profile:", basename(stale_path)))
-              }
-            }
-          }
-        }
       }
     }
 
@@ -5957,8 +6018,14 @@ normalize_team_name <- function(x) {
               count(rol, sort = TRUE)
             staff_clubs_df <- staff_hist_valid %>%
               filter(!is.na(equipo), nzchar(trimws(equipo))) %>%
-              mutate(equipo = resolver_club_canonico(equipo)) %>%
-              count(equipo, sort = TRUE) %>%
+              mutate(equipo_raw = equipo, equipo_canon = resolver_club_canonico(equipo)) %>%
+              group_by(equipo = equipo_canon) %>%
+              summarise(
+                n = n_distinct(id_partido),
+                names_used = list(unique(equipo_raw)),
+                .groups = "drop"
+              ) %>%
+              arrange(desc(n), equipo) %>%
               head(8L)
             staff_hc_df <- staff_hist_valid %>%
               filter(
@@ -6021,10 +6088,12 @@ normalize_team_name <- function(x) {
                       class = "sp-summary-chips",
                       map(seq_len(nrow(staff_clubs_df)), function(ci) {
                         crow <- staff_clubs_df[ci, ]
+                        c_names_ord <- ordenar_nombres_club_cronologico(crow$names_used[[1]], crow$equipo)
+                        c_logo_mk <- tail(c_names_ord, 1L)
                         is_club_link <- is.na(get_national_team_iso(crow$equipo)) && !(crow$equipo %in% team_names_to_skip_mk)
                         chip_inner <- tagList(
-                          get_logo_tag(crow$equipo, css_class = "mini-logo", size = "sm", width = 16L, height = 16L),
-                          entity_name_spans(crow$equipo),
+                          get_logo_tag(c_logo_mk, css_class = "mini-logo", size = "sm", width = 16L, height = 16L),
+                          render_club_spans_unificados(c_names_ord),
                           tags$span(class = "sp-chip-count", paste0("(", crow$n, ")"))
                         )
                         if (is_club_link) {
@@ -6084,7 +6153,7 @@ normalize_team_name <- function(x) {
               )),
               tags$div(
                 class = "sp-container",
-                tags$div(class = "sp-header", tags$h2(staff_name_spans), staff_current_club_el),
+                tags$div(class = "sp-header", tags$h2(staff_name_spans), staff_current_club_el, render_person_role_links(staff_mk, "staff", path_to_root = "..")),
                 staff_summary_strip,
                 tags$section(
                   class = "sp-history-section",
@@ -6118,22 +6187,18 @@ normalize_team_name <- function(x) {
         })
       }
 
-      # Limpiar páginas obsoletas de nombres antiguos de club (ahora unificados en la ficha canónica)
-      if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0L) {
-        old_alias_names <- unique(club_continuity_df$old_name)
-        for (old_nm in old_alias_names) {
-          canon_nm <- resolver_club_canonico(old_nm)
-          if (!is.na(old_nm) && nzchar(old_nm) && old_nm != canon_nm) {
-            stale_slug <- generar_id_seguro(old_nm)
-            canon_slug <- generar_slug_club(canon_nm)
-            if (stale_slug != canon_slug) {
-              stale_path <- file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$timovi, paste0(stale_slug, ".html"))
-              if (file.exists(stale_path)) {
-                unlink(stale_path)
-                message(paste("   > Removed stale alias team profile:", basename(stale_path)))
-              }
-            }
+      # Limpiar páginas obsoletas de staff cuyo nombre invertido fue unificado
+      if (exists("staff_reversed_stale_slugs") && length(staff_reversed_stale_slugs) > 0L) {
+        n_removed_staff <- 0L
+        for (stale_st_slug in staff_reversed_stale_slugs) {
+          stale_st_path <- file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$staff, paste0(stale_st_slug, ".html"))
+          if (file.exists(stale_st_path)) {
+            unlink(stale_st_path)
+            n_removed_staff <- n_removed_staff + 1L
           }
+        }
+        if (n_removed_staff > 0L) {
+          message(paste("   > Removed", n_removed_staff, "stale reversed-name staff profile(s)."))
         }
       }
     }

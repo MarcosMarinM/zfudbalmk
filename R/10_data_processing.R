@@ -1967,6 +1967,132 @@ if (exists("jugadoras_bio_raw_df") && !is.null(jugadoras_bio_raw_df) && nrow(jug
   message("   > No player bio data available. Bio fields will remain empty.")
 }
 
+### 10.4.5. Normalize reversed-order staff names (First Last vs. Last First)
+staff_reversed_stale_slugs <- character(0)
+if (exists("staff_df") && !is.null(staff_df) && nrow(staff_df) > 0) {
+  message("Step 10.4.5: Cleaning reversed-order duplicate names in staff_df...")
+  rev_two_words <- function(x) {
+    vapply(x, function(s) {
+      p <- strsplit(trimws(as.character(s)), "\\s+")[[1]]
+      if (length(p) == 2L) paste(p[2], p[1]) else as.character(s)
+    }, character(1), USE.NAMES = FALSE)
+  }
+  is_mk_surname_token <- function(w) {
+    grepl("(ски|ска|оски|оска|ески|еска|евски|евска|овски|овска|иќ|евиќ|овиќ|ов|ова|ев|ева)$", w, ignore.case = TRUE) &
+      !(w %in% c("\u0409\u0443\u0431\u043e\u0432", "\u0408\u0430\u043a\u043e\u0432"))
+  }
+
+  ref_fl_names <- unique(c(
+    if (exists("apariciones_df") && nrow(apariciones_df) > 0) apariciones_df$nombre else character(0),
+    if (exists("arbitros_df") && nrow(arbitros_df) > 0) arbitros_df$ime else character(0),
+    if (exists("mapa_nombres_jugadoras_long") && !is.null(mapa_nombres_jugadoras_long) && nrow(mapa_nombres_jugadoras_long) > 0) mapa_nombres_jugadoras_long$original_mk else character(0)
+  ))
+  ref_fl_names <- ref_fl_names[!is.na(ref_fl_names) & nzchar(trimws(ref_fl_names))]
+  ref_fl_2w <- ref_fl_names[lengths(strsplit(trimws(ref_fl_names), "\\s+")) == 2L]
+  known_first_st <- unique(vapply(strsplit(trimws(ref_fl_2w), "\\s+"), `[`, character(1), 1L))
+  known_last_st  <- unique(vapply(strsplit(trimws(ref_fl_2w), "\\s+"), `[`, character(1), 2L))
+
+  st_counts_norm <- staff_df %>%
+    group_by(nombre) %>%
+    summarise(
+      n_total = n(),
+      n_reliable_role = sum(rol %in% c("head_coach", "assistant_coach", "goalkeeping_coach", "fitness_coach", "doctor", "physiotherapist")),
+      n_admin_role = sum(rol %in% c("administrator", "club_representative", "security_commissioner")),
+      .groups = "drop"
+    )
+
+  s_all_names <- st_counts_norm$nombre
+  s_2w_names <- s_all_names[lengths(strsplit(trimws(s_all_names), "\\s+")) == 2L]
+  s_pair_names <- s_2w_names[rev_two_words(s_2w_names) %in% s_2w_names & rev_two_words(s_2w_names) != s_2w_names]
+
+  hc_clean_names <- st_counts_norm %>%
+    filter(!(nombre %in% s_pair_names), n_reliable_role >= 3L, n_admin_role == 0L) %>%
+    pull(nombre)
+  hc_clean_2w <- hc_clean_names[lengths(strsplit(trimws(hc_clean_names), "\\s+")) == 2L]
+  if (length(hc_clean_2w) > 0L) {
+    known_first_st <- unique(c(known_first_st, vapply(strsplit(trimws(hc_clean_2w), "\\s+"), `[`, character(1), 1L)))
+    known_last_st  <- unique(c(known_last_st,  vapply(strsplit(trimws(hc_clean_2w), "\\s+"), `[`, character(1), 2L)))
+  }
+
+  score_staff_first_last <- function(nm) {
+    p <- strsplit(trimws(nm), "\\s+")[[1]]
+    if (length(p) != 2L) return(0)
+    w1 <- p[1]; w2 <- p[2]
+    sc <- 0
+    if (nm %in% ref_fl_names) sc <- sc + 100
+    if (is_mk_surname_token(w2)) sc <- sc + 10
+    if (is_mk_surname_token(w1)) sc <- sc - 10
+    if (w1 %in% known_first_st) sc <- sc + 4
+    if (w2 %in% known_last_st)  sc <- sc + 4
+    if (w1 %in% known_last_st && !(w1 %in% known_first_st)) sc <- sc - 3
+    if (w2 %in% known_first_st && !(w2 %in% known_last_st)) sc <- sc - 3
+    sc
+  }
+
+  staff_rename_map <- character(0)
+
+  # 1. Resolve all reversed pairs inside staff_df
+  if (length(s_pair_names) > 0L) {
+    pairs_norm_df <- tibble(a = sort(s_pair_names)) %>%
+      mutate(b = rev_two_words(a)) %>%
+      filter(a < b) %>%
+      left_join(st_counts_norm, by = c("a" = "nombre")) %>%
+      left_join(st_counts_norm, by = c("b" = "nombre"), suffix = c("_a", "_b")) %>%
+      rowwise() %>%
+      mutate(
+        sc_a = score_staff_first_last(a),
+        sc_b = score_staff_first_last(b),
+        chosen = case_when(
+          sc_a > sc_b ~ a,
+          sc_b > sc_a ~ b,
+          n_reliable_role_a > n_reliable_role_b ~ a,
+          n_reliable_role_b > n_reliable_role_a ~ b,
+          n_total_a >= n_total_b ~ a,
+          TRUE ~ b
+        ),
+        dropped = if_else(chosen == a, b, a)
+      ) %>%
+      ungroup()
+    if (nrow(pairs_norm_df) > 0L) {
+      staff_rename_map <- c(staff_rename_map, stats::setNames(pairs_norm_df$chosen, pairs_norm_df$dropped))
+    }
+  }
+
+  # 2. Singletons whose reversed form matches a known First-Last player or referee
+  s_single_names <- setdiff(s_2w_names, s_pair_names)
+  if (length(s_single_names) > 0L) {
+    s_single_rev <- rev_two_words(s_single_names)
+    idx_ref_flip <- !(s_single_names %in% ref_fl_names) & (s_single_rev %in% ref_fl_names)
+    if (any(idx_ref_flip)) {
+      staff_rename_map <- c(staff_rename_map, stats::setNames(s_single_rev[idx_ref_flip], s_single_names[idx_ref_flip]))
+    }
+
+    # 3. Remaining singletons with an unmistakable Macedonian surname in first position
+    rem_singles <- s_single_names[!idx_ref_flip]
+    if (length(rem_singles) > 0L) {
+      split_rem <- strsplit(trimws(rem_singles), "\\s+")
+      w1_rem <- vapply(split_rem, `[`, character(1), 1L)
+      w2_rem <- vapply(split_rem, `[`, character(1), 2L)
+      idx_mk_flip <- is_mk_surname_token(w1_rem) & !is_mk_surname_token(w2_rem)
+      if (any(idx_mk_flip)) {
+        staff_rename_map <- c(staff_rename_map, stats::setNames(rev_two_words(rem_singles[idx_mk_flip]), rem_singles[idx_mk_flip]))
+      }
+    }
+  }
+
+  if (length(staff_rename_map) > 0L) {
+    staff_rename_map <- staff_rename_map[!duplicated(names(staff_rename_map))]
+    staff_reversed_stale_slugs <- unique(setdiff(
+      generar_id_seguro(names(staff_rename_map)),
+      generar_id_seguro(unname(staff_rename_map))
+    ))
+    staff_df <- staff_df %>%
+      mutate(nombre = if_else(nombre %in% names(staff_rename_map), unname(staff_rename_map[nombre]), nombre)) %>%
+      distinct(id_partido, nombre, rol, equipo, .keep_all = TRUE)
+    message(paste0("   > Normalized ", length(staff_rename_map), " reversed staff name(s) (", length(s_pair_names) / 2L, " duplicate pair(s) merged)."))
+  }
+}
+
 ### 10.5. Create Master Translation and Entity Dataframes
 message("Step 10.5: Creating master translation and entity dataframes...")
 nombres_equipos_cont <- if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0) {
@@ -2607,7 +2733,33 @@ if (hubo_cambios) {
     if (nrow(estadios_afectados_df) > 0) affected_stadium_ids <- unique(c(affected_stadium_ids, generar_id_seguro(na.omit(estadios_afectados_df$estadio))))
     if (exists("staff_df") && nrow(staff_df) > 0) {
       staff_afectados <- staff_df %>% filter(id_partido %in% affected_match_ids)
-      if (nrow(staff_afectados) > 0) affected_staff_ids <- unique(generar_id_seguro(na.omit(staff_afectados$nombre)))
+      if (nrow(staff_afectados) > 0) affected_staff_ids <- unique(c(affected_staff_ids, generar_id_seguro(na.omit(staff_afectados$nombre))))
+    }
+
+    # Propagate incremental rebuilds across linked person roles (player <-> staff <-> referee)
+    affected_person_names_mk <- unique(na.omit(c(
+      if (exists("jugadoras_afectadas_df") && nrow(jugadoras_afectadas_df) > 0) jugadoras_afectadas_df$nombre else character(0),
+      if (exists("arbitros_afectados_df") && nrow(arbitros_afectados_df) > 0) arbitros_afectados_df$ime else character(0),
+      if (exists("staff_afectados") && nrow(staff_afectados) > 0) staff_afectados$nombre else character(0)
+    )))
+    if (length(affected_person_names_mk) > 0L) {
+      if (exists("apariciones_df") && nrow(apariciones_df) > 0) {
+        linked_p_ids <- apariciones_df %>%
+          filter(nombre %in% affected_person_names_mk) %>%
+          distinct(id, nombre) %>%
+          group_by(nombre) %>%
+          filter(n_distinct(id) == 1L) %>%
+          pull(id)
+        if (length(linked_p_ids) > 0L) affected_player_ids <- unique(c(affected_player_ids, linked_p_ids))
+      }
+      if (exists("staff_df") && nrow(staff_df) > 0) {
+        linked_s_names <- unique(staff_df$nombre[staff_df$nombre %in% affected_person_names_mk])
+        if (length(linked_s_names) > 0L) affected_staff_ids <- unique(c(affected_staff_ids, generar_id_seguro(linked_s_names)))
+      }
+      if (exists("arbitros_df") && nrow(arbitros_df) > 0) {
+        linked_r_names <- unique(arbitros_df$ime[arbitros_df$ime %in% affected_person_names_mk])
+        if (length(linked_r_names) > 0L) affected_referee_ids <- unique(c(affected_referee_ids, generar_id_seguro(linked_r_names)))
+      }
     }
   }
   # Forzar la actualizaci\u00f3n si hay competiciones enteras que son nuevas
