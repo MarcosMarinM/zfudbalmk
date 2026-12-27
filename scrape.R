@@ -294,7 +294,7 @@ extraer_eventos <- function(columna_nodo) {
 # ============================================================================
 # PARSEO DEL INFORME (IZVESTAJ)
 # ============================================================================
-parsear_informe_web <- function(url, id_partido, competicion_info, ss_token = NULL) {
+parsear_informe_web <- function(url, id_partido, competicion_info, ss_token = NULL, delegacion_precargada = NULL, delegiranje_ya_consultado = FALSE) {
   message(paste0("   -> Scrapeando izvestaj: ", url))
   doc <- read_html(url)
 
@@ -324,8 +324,16 @@ parsear_informe_web <- function(url, id_partido, competicion_info, ss_token = NU
   hora <- str_extract(str_subset(info_text, "\\d{2}:\\d{2}"), "\\d{2}:\\d{2}")
   estadio_raw <- str_remove(str_subset(info_text, "(?i)Стадион:"), "(?i)Стадион:\\s*")
 
-  # Árbitros (Intentar delegiranje AJAX primero por ser más completo)
-  delegacion_oficiales <- get_delegiranje_data(id_partido, ss_token)
+  # Árbitros: reutilizar la respuesta de delegiranje obtenida en najava si ya se consultó
+  delegacion_oficiales <- if (isTRUE(delegiranje_ya_consultado)) {
+    if (!is.null(delegacion_precargada) && is.data.frame(delegacion_precargada)) {
+      delegacion_precargada
+    } else {
+      tibble(rol = character(), nombre = character())
+    }
+  } else {
+    get_delegiranje_data(id_partido, ss_token)
+  }
 
   arbitros_raw <- doc %>%
     html_element(".ffm-match-meta__refs") %>%
@@ -1406,14 +1414,17 @@ parsear_najava <- function(url, id_partido, ss_token = NULL, consultar_delegiran
         (ya_inicio_ajax || dentro_ventana_ajax || tiene_bloque_oficiales_html)
 
       delegacion_oficiales <- tibble(rol = character(), nombre = character())
+      delegiranje_consultado_flag <- FALSE
       if (debe_consultar_ajax) {
         es_futuro_ajax <- is.na(fecha_hora_partido) || ahora < fecha_hora_partido
+        es_pasado_ajax <- !is.na(fecha_hora_partido) && ahora >= (fecha_hora_partido + minutes(120))
         del_res <- get_delegiranje_data(
           id_partido,
           ss_token,
-          priorizar_scheduled = TRUE,
+          priorizar_scheduled = !es_pasado_ajax,
           solo_scheduled = es_futuro_ajax
         )
+        delegiranje_consultado_flag <- !is.null(del_res)
         if (!is.null(del_res) && is.data.frame(del_res)) {
           delegacion_oficiales <- del_res
         }
@@ -1504,7 +1515,8 @@ parsear_najava <- function(url, id_partido, ss_token = NULL, consultar_delegiran
     estadio = estadio_najava,
     jornada = jornada_najava,
     competicion_completa = competicion_najava_raw,
-    oficiales_delegacion = delegacion_oficiales
+    oficiales_delegacion = delegacion_oficiales,
+    delegiranje_consultado = exists("delegiranje_consultado_flag", inherits = FALSE) && isTRUE(delegiranje_consultado_flag)
   )
 }
 
@@ -1782,7 +1794,47 @@ main <- function() {
   partidos_skipped <- 0
   ids_modificados_sesion <- character(0)
 
+  # Límite blando de tiempo (en minutos) para salir limpiamente y guardar caché en CI
+  scrape_max_minutes_raw <- suppressWarnings(as.numeric(Sys.getenv("SCRAPE_MAX_MINUTES", unset = "")))
+  scrape_max_minutes <- if (!is.na(scrape_max_minutes_raw) && scrape_max_minutes_raw > 0) scrape_max_minutes_raw else Inf
+  t_inicio_scrape <- Sys.time()
+  limite_tiempo_alcanzado <- FALSE
+
+  # Guardado en bloques (cada 25 cambios o al cerrar cada competición) para evitar
+  # recomprimir actas_cache.rds en cada único partido
+  CHECKPOINT_EVERY <- 25L
+  cambios_desde_checkpoint <- 0L
+  cache_dirty <- FALSE
+  tracking_dirty <- FALSE
+
+  guardar_checkpoint <- function(forzar = FALSE) {
+    if (!forzar && cambios_desde_checkpoint < CHECKPOINT_EVERY) return(invisible(NULL))
+    if (cache_dirty) {
+      saveRDS(cache, ruta_cache)
+      cache_dirty <<- FALSE
+    }
+    if (tracking_dirty) {
+      guardar_tracking(tracking, "tracking.rds")
+      tracking_dirty <<- FALSE
+    }
+    cambios_desde_checkpoint <<- 0L
+  }
+
+  marcar_checkpoint <- function(cache_mod = FALSE, tracking_mod = FALSE) {
+    if (cache_mod) cache_dirty <<- TRUE
+    if (tracking_mod) tracking_dirty <<- TRUE
+    if (cache_mod || tracking_mod) {
+      cambios_desde_checkpoint <<- cambios_desde_checkpoint + 1L
+      guardar_checkpoint(forzar = FALSE)
+    }
+  }
+
+  if (is.finite(scrape_max_minutes)) {
+    message(sprintf("Límite blando de scraping activo: %.0f minutos (checkpoint cada %d IDs).", scrape_max_minutes, CHECKPOINT_EVERY))
+  }
+
   for (comp_idx in seq_along(competiciones_rangos)) {
+    if (limite_tiempo_alcanzado) break
     comp <- competiciones_rangos[[comp_idx]]
     message(sprintf(
       "\n=== Competición %d/%d: %s (%d IDs) ===",
@@ -1818,11 +1870,34 @@ main <- function() {
         force_schedule_check = force_schedule_check
       )
 
+      if (accion != "skip" && is.finite(scrape_max_minutes)) {
+        mins_transcurridos <- as.numeric(difftime(Sys.time(), t_inicio_scrape, units = "mins"))
+        if (mins_transcurridos >= scrape_max_minutes) {
+          message(sprintf(
+            "\n>>> Límite blando de tiempo alcanzado (%.1f/%.0f min). Guardando caché y tracking limpiamente para continuar en la siguiente ejecución.",
+            mins_transcurridos, scrape_max_minutes
+          ))
+          limite_tiempo_alcanzado <- TRUE
+          break
+        }
+      }
+
       if (accion == "skip") {
         # Modo backfill: si está en caché (ya jugado) pero sin los datos de oficiales
         if (id_chr %in% names(cache) &&
             is.null(cache[[id_chr]]$oficiales_delegacion) &&
             !leer_flag_partido(cache[[id_chr]]$partido_info, "es_programado")) {
+          if (is.finite(scrape_max_minutes)) {
+            mins_transcurridos <- as.numeric(difftime(Sys.time(), t_inicio_scrape, units = "mins"))
+            if (mins_transcurridos >= scrape_max_minutes) {
+              message(sprintf(
+                "\n>>> Límite blando de tiempo alcanzado en backfill (%.1f/%.0f min). Guardando progreso limpiamente.",
+                mins_transcurridos, scrape_max_minutes
+              ))
+              limite_tiempo_alcanzado <- TRUE
+              break
+            }
+          }
           message(sprintf("  [%s] ID %s -> backfill delegiranje (AJAX quirúrgico)", comp$label, id_chr))
           del_data <- get_delegiranje_data(id_chr, ss_token_sesion)
 
@@ -1842,9 +1917,9 @@ main <- function() {
             cache[[id_chr]]$oficiales_delegacion <- del_data
             partidos_procesados <- partidos_procesados + 1
             ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
-            saveRDS(cache, ruta_cache)
+            marcar_checkpoint(cache_mod = TRUE)
           }
-          Sys.sleep(runif(1, 0.8, 2.0))
+          Sys.sleep(runif(1, 0.35, 0.75))
           next
         }
         consecutivos_vacios <- 0
@@ -1880,7 +1955,7 @@ main <- function() {
       if (accion == "scrape_najava_only") {
         message(sprintf("  [%s] ID %s -> scrape_najava_only (partido excluido)", comp$label, id_chr))
         url_najava <- sprintf("https://ffm.mk/najava/%s/", id_chr)
-        Sys.sleep(runif(1, 1.5, 3))
+        Sys.sleep(runif(1, 0.35, 0.75))
 
         najava_excl <- tryCatch(
           parsear_najava(url_najava, id_chr, ss_token_sesion, ahora = ahora),
@@ -1921,7 +1996,7 @@ main <- function() {
             )
             message(sprintf("   ID %s: najava vacía (intento %d/3) → Live_Post para reintentar.", id_chr, nuevos_intentos_excl))
           }
-          guardar_tracking(tracking, "tracking.rds")
+          marcar_checkpoint(tracking_mod = TRUE)
 
           if (consecutivos_vacios >= 7) {
             message(sprintf("   >>> Salida anticipada: 7 IDs vacíos consecutivos en %s.", comp$label))
@@ -2029,8 +2104,7 @@ main <- function() {
 
         message(sprintf("   OK ID %s: Archived (excluido - %s)", id_chr, if (is_official) "resultado oficial" else "cancelado"))
 
-        saveRDS(cache, ruta_cache)
-        guardar_tracking(tracking, "tracking.rds")
+        marcar_checkpoint(cache_mod = TRUE, tracking_mod = TRUE)
         next
       }
 
@@ -2048,7 +2122,7 @@ main <- function() {
 
       # --- PASO 1: Consulta de najava (programación, estadio y delegiranje) ---
       if (accion %in% c("scrape_ambos", "scrape_programacion")) {
-        Sys.sleep(runif(1, 1.5, 3))
+        Sys.sleep(runif(1, 0.35, 0.75))
         consultar_del_flag <- (accion == "scrape_ambos") || (consecutivos_no_programados < 6)
         najava <- tryCatch(
           parsear_najava(
@@ -2088,7 +2162,7 @@ main <- function() {
             )
             message(sprintf("   ID %s: najava vacía (intento %d/3) → Live_Post para reintentar.", id_chr, nuevos_intentos_naj))
           }
-          guardar_tracking(tracking, "tracking.rds")
+          marcar_checkpoint(tracking_mod = TRUE)
 
           if (consecutivos_vacios >= 7) {
             message(sprintf("   >>> Salida anticipada: 7 IDs vacíos consecutivos en %s. Saltando competición.", comp$label))
@@ -2179,8 +2253,7 @@ main <- function() {
               estadio = estadio_naj, jornada = jornada_naj
             )
 
-            saveRDS(cache, ruta_cache)
-            guardar_tracking(tracking, "tracking.rds")
+            marcar_checkpoint(cache_mod = TRUE, tracking_mod = TRUE)
             next
           }
         }
@@ -2217,7 +2290,7 @@ main <- function() {
               cache_ids <- unique(c(cache_ids, id_chr))
               partidos_procesados <- partidos_procesados + 1
               ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
-              saveRDS(cache, ruta_cache)
+              cache_dirty <- TRUE
               message(sprintf(
                 "   OK ID %s: programación %s (%s %s | %s)",
                 id_chr,
@@ -2253,7 +2326,7 @@ main <- function() {
               }
             }
 
-            guardar_tracking(tracking, "tracking.rds")
+            marcar_checkpoint(tracking_mod = TRUE)
             consecutivos_no_programados <- 0
             next
           }
@@ -2269,7 +2342,7 @@ main <- function() {
               cache_ids <- unique(c(cache_ids, id_chr))
               partidos_procesados <- partidos_procesados + 1
               ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
-              saveRDS(cache, ruta_cache)
+              cache_dirty <- TRUE
             }
           }
 
@@ -2282,7 +2355,7 @@ main <- function() {
             fecha_str = NA_character_, hora_str = NA_character_,
             estadio = estadio_naj, jornada = jornada_naj
           )
-          guardar_tracking(tracking, "tracking.rds")
+          marcar_checkpoint(tracking_mod = TRUE)
 
           # En precarga inicial de temporada actual no cortamos en 12 para cargar todo el calendario
           if (era_nuevo_en_cache && en_temporada_actual) {
@@ -2345,9 +2418,13 @@ main <- function() {
           fecha_p_prev
         }
 
-        Sys.sleep(runif(1, 1.5, 3))
+        Sys.sleep(runif(1, 0.35, 0.75))
         resultado <- tryCatch(
-          parsear_informe_web(url_izvestaj, id_chr, competicion_info, ss_token_sesion),
+          parsear_informe_web(
+            url_izvestaj, id_chr, competicion_info, ss_token_sesion,
+            delegacion_precargada = if (!is.null(najava)) najava$oficiales_delegacion else NULL,
+            delegiranje_ya_consultado = !is.null(najava) && isTRUE(najava$delegiranje_consultado)
+          ),
           error = function(e) {
             message(sprintf("   Izvestaj %s fallo: %s", id_chr, e$message))
             NULL
@@ -2398,7 +2475,7 @@ main <- function() {
                 estadio = if (!is.null(najava)) najava$estadio else NA_character_,
                 jornada = if (!is.null(najava) && length(najava$jornada) > 0) najava$jornada[1] else NA_character_
               )
-              guardar_tracking(tracking, "tracking.rds")
+              marcar_checkpoint(tracking_mod = TRUE)
               next
             }
             # Conservar programación sin sobrescribir entradas definitivas
@@ -2414,6 +2491,7 @@ main <- function() {
                 cache_ids <- unique(c(cache_ids, id_chr))
                 partidos_procesados <- partidos_procesados + 1
                 ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
+                cache_dirty <- TRUE
               }
             }
 
@@ -2432,8 +2510,7 @@ main <- function() {
               estadio = if (!is.null(najava)) najava$estadio else NA_character_,
               jornada = if (!is.null(najava) && length(najava$jornada) > 0) najava$jornada[1] else NA_character_
             )
-            saveRDS(cache, ruta_cache)
-            guardar_tracking(tracking, "tracking.rds")
+            marcar_checkpoint(tracking_mod = TRUE)
 
             consecutivos_sin_acta <- consecutivos_sin_acta + 1
             if (consecutivos_sin_acta >= 8) {
@@ -2459,7 +2536,7 @@ main <- function() {
               estadio = if (!is.null(najava)) najava$estadio else NA_character_,
               jornada = if (!is.null(najava) && length(najava$jornada) > 0) najava$jornada[1] else NA_character_
             )
-            guardar_tracking(tracking, "tracking.rds")
+            marcar_checkpoint(tracking_mod = TRUE)
             next
           }
           # Actualizar programación sin sobrescribir entradas definitivas
@@ -2475,6 +2552,7 @@ main <- function() {
               cache_ids <- unique(c(cache_ids, id_chr))
               partidos_procesados <- partidos_procesados + 1
               ids_modificados_sesion <- unique(c(ids_modificados_sesion, id_chr))
+              cache_dirty <- TRUE
             }
           }
 
@@ -2493,8 +2571,7 @@ main <- function() {
               estadio = if (!is.null(najava)) najava$estadio else NA_character_,
               jornada = if (!is.null(najava) && length(najava$jornada) > 0) najava$jornada[1] else NA_character_
             )
-            saveRDS(cache, ruta_cache)
-            guardar_tracking(tracking, "tracking.rds")
+            marcar_checkpoint(tracking_mod = TRUE)
             consecutivos_no_programados <- consecutivos_no_programados + 1
             if (consecutivos_no_programados >= MAX_CONSECUTIVOS_NO_PROGRAMADOS) {
               message(sprintf(
@@ -2521,8 +2598,7 @@ main <- function() {
             estadio = if (!is.null(najava)) najava$estadio else NA_character_,
             jornada = if (!is.null(najava) && length(najava$jornada) > 0) najava$jornada[1] else NA_character_
           )
-          saveRDS(cache, ruta_cache)
-          guardar_tracking(tracking, "tracking.rds")
+          marcar_checkpoint(tracking_mod = TRUE)
 
           consecutivos_sin_acta <- consecutivos_sin_acta + 1
           if (consecutivos_sin_acta >= 8) {
@@ -2532,10 +2608,12 @@ main <- function() {
           next
         }
       }
-      # Guardado automático después de cada ID procesado para evitar pérdida de datos
-      saveRDS(cache, ruta_cache)
-      guardar_tracking(tracking, "tracking.rds")
+      # Checkpoint agrupado (cada 25 cambios) para evitar compresión en cada iteración
+      marcar_checkpoint(cache_mod = TRUE, tracking_mod = TRUE)
     } # fin del bucle de IDs
+
+    # Guardar progreso al cerrar cada competición
+    guardar_checkpoint(forzar = TRUE)
 
     # Promover partidos hermanos de jornadas que ya tienen al menos un partido programado
     if (length(pendientes_ronda) > 0 && length(rondas_programadas_comp) > 0) {

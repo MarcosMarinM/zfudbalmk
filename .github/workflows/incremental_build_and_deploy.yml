@@ -150,6 +150,8 @@ jobs:
           echo "checksum=$checksum" >> "$GITHUB_OUTPUT"
 
       - name: Scrape
+        env:
+          SCRAPE_MAX_MINUTES: "120"
         run: Rscript scrape.R
 
       # Early exit: si no se scrapeó ningún acta nueva, paramos aquí
@@ -210,7 +212,7 @@ jobs:
 
       - name: Check if RDS files need saving
         id: rds-after
-        if: (success() || failure()) && steps.rds-before.outcome == 'success'
+        if: always() && steps.rds-before.outcome == 'success'
         env:
           BEFORE_CHECKSUM: ${{ steps.rds-before.outputs.checksum }}
           CACHE_MATCHED_KEY: ${{ steps.cache-rds.outputs.cache-matched-key }}
@@ -242,7 +244,7 @@ jobs:
 
       # Guardar RDS después del build para incluir build_log.rds y competition_log.rds actualizados
       - name: Save RDS to cache
-        if: (success() || failure()) && steps.rds-after.outputs.should_save == 'true'
+        if: always() && steps.rds-after.outputs.should_save == 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -250,7 +252,7 @@ jobs:
           key: rds-cache-v4-${{ runner.os }}-${{ steps.rds-commit.outputs.hash }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload RDS to release (single rotating asset)
-        if: (success() || failure()) && steps.rds-after.outputs.should_save == 'true'
+        if: always() && steps.rds-after.outputs.should_save == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
