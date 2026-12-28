@@ -11,6 +11,7 @@
 !*.R
 !*.txt
 !*.xlsx
+!*.toml
 !README.md
 !favicon.png
 !/firebase.json
@@ -20,12 +21,26 @@
 !/.github/
 !/Logos/**
 !/tools/**
+!/src/**
+!/tests/**
+!/scripts/**
+!/templates/**
+!/assets/**
+!/admin/**
+!/overrides/**
 
 # 5. Blacklist (ignore under all circumstances)
 /docs/
 /golden/
+/data/
+/.venv/
 /preview/
 /only_test_psd/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
 /.rlib/
 /.commandcode/
 /.freebuff/

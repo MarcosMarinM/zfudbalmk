@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zfudbalmk"
+version = "0.1.0"
+description = "Macedonian women's football scraper, data pipeline and static site generator"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "lxml>=5.2",
+    "cssselect>=1.2",
+    "jinja2>=3.1",
+    "openpyxl>=3.1",
+    "pydantic>=2.7",
+    "rcssmin>=1.1",
+    "rjsmin>=1.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2",
+    "pytest-xdist>=3.6",
+    "hypothesis>=6.100",
+    "rdata>=0.11",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+zfudbalmk = "zfudbalmk.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+zfudbalmk = ["db/*.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "parity: parity checks against R golden snapshot",
+    "slow: slow integration checks",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
