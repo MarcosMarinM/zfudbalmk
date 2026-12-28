@@ -12,13 +12,19 @@ from datetime import datetime
 from pathlib import Path
 
 from .clock import Clock
-from .db import Database, create_db_snapshot, restore_db_snapshot
+from .db import (
+    Database,
+    check_cached_db,
+    create_db_snapshot,
+    migrate_from_rds_python,
+    restore_db_snapshot,
+)
 from .db.repo import SKOPJE_TZ
 from .overrides import export_json_schemas, validate_project
 from .parity import compare_docs_trees, write_parity_report_html
 from .scraper.runner import ScrapeOptions, run_scrape
 from .scraper.state_machine import IdRange
-from .site import BuildOptions, build_site
+from .site import BuildOptions, build_site, inject_cdn_search_url
 
 
 def migrate_from_jsonl(
@@ -101,6 +107,9 @@ def _cmd_migrate(args: argparse.Namespace) -> int:
     if args.from_jsonl:
         m_path, t_path = Path(args.from_jsonl[0]), Path(args.from_jsonl[1])
         res = migrate_from_jsonl(m_path, t_path, Path(args.out), source_label=f"{m_path.name}+{t_path.name}")
+    elif args.from_rds_py:
+        actas_rds, tracking_rds = Path(args.from_rds_py[0]), Path(args.from_rds_py[1])
+        res = migrate_from_rds_python(actas_rds, tracking_rds, Path(args.out))
     elif args.from_rds:
         actas_rds, tracking_rds = Path(args.from_rds[0]), Path(args.from_rds[1])
         exporter = Path(args.r_exporter)
@@ -116,7 +125,9 @@ def _cmd_migrate(args: argparse.Namespace) -> int:
                 source_label=f"{actas_rds.name}+{tracking_rds.name}",
             )
     else:
-        raise SystemExit("Provide either --from-rds ACTAS TRACKING or --from-jsonl MATCHES TRACKING")
+        raise SystemExit(
+            "Provide --from-rds ACTAS TRACKING, --from-rds-py ACTAS TRACKING, or --from-jsonl MATCHES TRACKING"
+        )
 
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
@@ -129,11 +140,19 @@ def _cmd_export_jsonl(args: argparse.Namespace) -> int:
 
 
 def _cmd_db_snapshot(args: argparse.Namespace) -> int:
+    extra: dict[str, str] = {}
+    if args.site_fingerprint:
+        extra["site_fingerprint"] = args.site_fingerprint
+    if args.search_data_sha256:
+        extra["search_data_sha256"] = args.search_data_sha256
+    if args.cdn_hash:
+        extra["cdn_hash"] = args.cdn_hash
     meta = create_db_snapshot(
         Path(args.db),
         Path(args.out),
         meta_out=Path(args.meta) if args.meta else None,
         run_id=args.run_id,
+        extra_meta=extra or None,
     )
     print(json.dumps(meta, ensure_ascii=False, indent=2))
     return 0
@@ -143,10 +162,47 @@ def _cmd_db_restore(args: argparse.Namespace) -> int:
     res = restore_db_snapshot(
         Path(args.archive),
         Path(args.out),
-        expected_sha256=args.sha256,
+        expected_sha256=args.sha256 or None,
         min_generation=args.min_generation,
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_db_check_cache(args: argparse.Namespace) -> int:
+    res = check_cached_db(
+        Path(args.db),
+        release_meta_path=Path(args.release_meta) if args.release_meta else None,
+    )
+    if args.github_output:
+        gh_out = Path(args.github_output)
+        with gh_out.open("a", encoding="utf-8") as f:
+            for k, v in res.items():
+                val = "true" if v is True else ("false" if v is False else str(v))
+                f.write(f"{k}={val}\n")
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_db_meta(args: argparse.Namespace) -> int:
+    db_path = Path(args.db)
+    if args.set:
+        with Database(db_path) as db, db.conn:
+            for item in args.set:
+                if "=" not in item:
+                    raise SystemExit(f"Invalid --set entry (expected KEY=VALUE): {item!r}")
+                k, v = item.split("=", 1)
+                db.set_meta(k.strip(), v)
+            if args.bump_generation:
+                db.bump_generation()
+    with Database(db_path, read_only=True) as db:
+        if args.get:
+            val = db.get_meta(args.get)
+            print("" if val is None else val)
+            return 0
+        rows = db.conn.execute("SELECT key, value FROM meta ORDER BY key").fetchall()
+        data = {str(r[0]): str(r[1]) for r in rows}
+    print(json.dumps(data, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -226,10 +282,21 @@ def _cmd_build(args: argparse.Namespace) -> int:
         fix_broken_links=not args.keep_legacy_404s,
     )
     report = build_site(opts)
-    print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    payload = report.to_dict()
+    if args.manifest_out:
+        mp = Path(args.manifest_out)
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        mp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
     if report.linkcheck is not None and not report.linkcheck.ok:
         return 1
     return 0
+
+
+def _cmd_inject_cdn(args: argparse.Namespace) -> int:
+    replaced = inject_cdn_search_url(Path(args.script), args.url)
+    print(json.dumps({"script": str(args.script), "url": args.url, "replaced": replaced}, indent=2))
+    return 0 if replaced else 1
 
 
 def _cmd_parity(args: argparse.Namespace) -> int:
@@ -291,6 +358,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_mig = sub.add_parser("migrate", help="Migrate actas_cache.rds + tracking.rds into SQLite")
     p_mig.add_argument("--from-rds", nargs=2, metavar=("ACTAS_RDS", "TRACKING_RDS"))
+    p_mig.add_argument(
+        "--from-rds-py",
+        nargs=2,
+        metavar=("ACTAS_RDS", "TRACKING_RDS"),
+        help="Pure-Python RDS import via rdata (no R installation required)",
+    )
     p_mig.add_argument("--from-jsonl", nargs=2, metavar=("MATCHES_JSONL", "TRACKING_JSONL"))
     p_mig.add_argument("--r-exporter", default="tools/r_export/export_cache.R")
     p_mig.add_argument("--out", default="data/zfudbalmk.sqlite")
@@ -306,6 +379,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_snap.add_argument("--out", default="data/db-cache.tar.gz")
     p_snap.add_argument("--meta", default="data/db-cache.meta.json")
     p_snap.add_argument("--run-id", default=None)
+    p_snap.add_argument("--site-fingerprint", default=None)
+    p_snap.add_argument("--search-data-sha256", default=None)
+    p_snap.add_argument("--cdn-hash", default=None)
     p_snap.set_defaults(func=_cmd_db_snapshot)
 
     p_rest = sub.add_parser("db-restore", help="Restore SQLite DB from tar.gz snapshot")
@@ -314,6 +390,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_rest.add_argument("--sha256", default=None)
     p_rest.add_argument("--min-generation", type=int, default=None)
     p_rest.set_defaults(func=_cmd_db_restore)
+
+    p_chk = sub.add_parser("db-check-cache", help="Compare cached SQLite DB against release meta.json")
+    p_chk.add_argument("--db", default="data/zfudbalmk.sqlite")
+    p_chk.add_argument("--release-meta", default=None)
+    p_chk.add_argument("--github-output", default=None)
+    p_chk.set_defaults(func=_cmd_db_check_cache)
+
+    p_meta = sub.add_parser("db-meta", help="Read or update SQLite meta key-value entries")
+    p_meta.add_argument("--db", default="data/zfudbalmk.sqlite")
+    p_meta.add_argument("--get", default=None)
+    p_meta.add_argument("--set", action="append", default=None, metavar="KEY=VALUE")
+    p_meta.add_argument("--bump-generation", action="store_true")
+    p_meta.set_defaults(func=_cmd_db_meta)
 
     p_stats = sub.add_parser("db-stats", help="Print SQLite row counts and integrity check")
     p_stats.add_argument("--db", default="data/zfudbalmk.sqlite")
@@ -354,7 +443,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_bld.add_argument("--legacy-inline-ts", action="store_true")
     p_bld.add_argument("--keep-legacy-404s", action="store_true")
     p_bld.add_argument("--workers", type=int, default=4)
+    p_bld.add_argument("--manifest-out", default=None, help="Write BuildReport JSON to path")
     p_bld.set_defaults(func=_cmd_build)
+
+    p_cdn = sub.add_parser("inject-cdn", help="Replace __CDN_SEARCH_DATA_URL__ in built script.js")
+    p_cdn.add_argument("--script", default="docs/assets/script.js")
+    p_cdn.add_argument("--url", required=True)
+    p_cdn.set_defaults(func=_cmd_inject_cdn)
 
     p_par = sub.add_parser("parity", help="Compare generated docs/ against R golden/docs/")
     p_par.add_argument("--golden", default="golden/docs")

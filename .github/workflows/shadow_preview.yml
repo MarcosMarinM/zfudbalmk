@@ -1,0 +1,164 @@
+name: Shadow build, parity check and preview deploy
+
+on:
+  push:
+    branches:
+      - refactor/python-sqlite
+  workflow_dispatch:
+    inputs:
+      deploy_preview:
+        description: 'Deploy generated site to Firebase Hosting preview channel'
+        type: boolean
+        default: true
+      compare_with_r:
+        description: 'Compare generated docs/ against R docs-cache.tar.gz and upload parity report'
+        type: boolean
+        default: true
+      channel_id:
+        description: 'Firebase Hosting preview channelId (must not be live)'
+        type: string
+        default: 'python-preview'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zfudbalmk-shadow-preview
+  cancel-in-progress: true
+
+jobs:
+  shadow-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PREVIEW_CHANNEL: ${{ inputs.channel_id || 'python-preview' }}
+      FIREBASE_SA_SET: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - name: Guard preview channel isolation
+        run: |
+          if [ "$PREVIEW_CHANNEL" = "live" ]; then
+            echo "::error::shadow_preview.yml must never deploy to live channel."
+            exit 1
+          fi
+          echo "Shadow preview target channel: ${PREVIEW_CHANNEL}"
+
+      - name: Checkout refactor/python-sqlite
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: 'pyproject.toml'
+
+      - name: Install zfudbalmk with dev and rds extras
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python -e ".[dev,rds]"
+
+      - name: Lint and run fast unit tests
+        run: |
+          .venv/bin/ruff check src tests scripts
+          .venv/bin/pytest tests/unit -m "not parity and not slow" -q
+
+      - name: Import SQLite read-only from R actas-cache release (no FFM scrape)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/r-rds data
+          if gh release download actas-cache -p "rds-cache.tar.gz" --dir /tmp/r-rds --clobber 2>/dev/null; then
+            tar xzf /tmp/r-rds/rds-cache.tar.gz -C /tmp/r-rds
+            .venv/bin/zfudbalmk migrate \
+              --from-rds-py /tmp/r-rds/actas_cache.rds /tmp/r-rds/tracking.rds \
+              --out data/zfudbalmk.sqlite
+            rm -rf /tmp/r-rds
+          elif gh release download db-cache-shadow -p "db-cache.tar.gz" --dir /tmp/r-rds --clobber 2>/dev/null; then
+            .venv/bin/zfudbalmk db-restore \
+              --archive /tmp/r-rds/db-cache.tar.gz \
+              --out data/zfudbalmk.sqlite
+            rm -rf /tmp/r-rds
+          else
+            echo "::error::Neither actas-cache/rds-cache.tar.gz nor db-cache-shadow/db-cache.tar.gz is available."
+            exit 1
+          fi
+
+      - name: Validate overrides, dictionaries and DB
+        run: |
+          .venv/bin/zfudbalmk validate --root . --db data/zfudbalmk.sqlite
+
+      - name: Build static site for preview (relative search_data.json)
+        run: |
+          .venv/bin/zfudbalmk build \
+            --root . \
+            --db data/zfudbalmk.sqlite \
+            --out docs \
+            --workers 4 \
+            --manifest-out /tmp/build_manifest.json
+
+      - name: Compare against R docs-cache.tar.gz (read-only)
+        id: parity-check
+        if: inputs.compare_with_r != false
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/r-docs reports
+          if ! gh release download actas-cache -p "docs-cache.tar.gz" --dir /tmp/r-docs --clobber 2>/dev/null; then
+            echo "docs-cache.tar.gz not found in actas-cache — skipping R parity diff."
+            exit 0
+          fi
+          tar xzf /tmp/r-docs/docs-cache.tar.gz -C /tmp/r-docs
+          .venv/bin/zfudbalmk parity \
+            --golden /tmp/r-docs/docs \
+            --docs docs \
+            --out reports/parity.html \
+            --workers 4
+          rm -rf /tmp/r-docs
+
+      - name: Upload shadow build manifest and parity report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-preview-reports-${{ github.run_id }}
+          path: |
+            /tmp/build_manifest.json
+            reports/parity.html
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Deploy to Firebase Hosting preview channel (expires 7d)
+        if: inputs.deploy_preview != false && env.FIREBASE_SA_SET == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: '${{ secrets.GITHUB_TOKEN }}'
+          firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
+          channelId: ${{ env.PREVIEW_CHANNEL }}
+          expires: 7d
+          projectId: zfudbalmk-mmm
+
+      - name: Save shadow SQLite snapshot to separate db-cache-shadow release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/shadow-snap
+          .venv/bin/zfudbalmk db-snapshot \
+            --db data/zfudbalmk.sqlite \
+            --out /tmp/shadow-snap/db-cache.tar.gz \
+            --meta /tmp/shadow-snap/db-cache.meta.json \
+            --run-id "${{ github.run_id }}"
+          if gh release view db-cache-shadow &>/dev/null; then
+            gh release upload db-cache-shadow \
+              /tmp/shadow-snap/db-cache.tar.gz \
+              /tmp/shadow-snap/db-cache.meta.json \
+              --clobber
+          else
+            gh release create db-cache-shadow \
+              /tmp/shadow-snap/db-cache.tar.gz \
+              /tmp/shadow-snap/db-cache.meta.json \
+              --title "db-cache-shadow" \
+              --notes "Isolated SQLite snapshots for refactor/python-sqlite shadow runs"
+          fi
+          rm -rf /tmp/shadow-snap

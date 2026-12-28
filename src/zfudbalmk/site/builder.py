@@ -16,6 +16,7 @@ from ..stats import run_stats
 from .assets import export_static_assets, write_search_data
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import compact_html_whitespace
+from .fingerprint import compute_site_fingerprint
 from .linkcheck import LinkCheckReport, check_site_links
 from .pages_competitions import render_all_competition_pages
 from .pages_matches import list_matches_to_generate, render_match_page
@@ -117,6 +118,9 @@ class BuildReport:
     timings_s: dict[str, float] = field(default_factory=dict)
     counts: dict[str, int] = field(default_factory=dict)
     total_html: int = 0
+    site_fingerprint: str = ""
+    search_data_sha256: str | None = None
+    fingerprinted_files: int = 0
     linkcheck: LinkCheckReport | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -125,6 +129,9 @@ class BuildReport:
             "timings_s": {k: round(v, 3) for k, v in self.timings_s.items()},
             "counts": dict(sorted(self.counts.items())),
             "total_html": self.total_html,
+            "site_fingerprint": self.site_fingerprint,
+            "search_data_sha256": self.search_data_sha256,
+            "fingerprinted_files": self.fingerprinted_files,
             "linkcheck": self.linkcheck.to_dict() if self.linkcheck is not None else None,
         }
 
@@ -266,7 +273,15 @@ def build_site(opts: BuildOptions) -> BuildReport:
     report.total_html = sum(report.counts.values())
     report.timings_s["render"] = time.perf_counter() - t0
 
-    # 6. Zero-404 link check + firebase.json redirects audit
+    # 6. Deterministic site fingerprint (excludes assets/build-meta.js per Decision D1)
+    t0 = time.perf_counter()
+    fp = compute_site_fingerprint(out_dir)
+    report.site_fingerprint = fp.site_fingerprint
+    report.search_data_sha256 = fp.search_data_sha256
+    report.fingerprinted_files = fp.file_count
+    report.timings_s["fingerprint"] = time.perf_counter() - t0
+
+    # 7. Zero-404 link check + firebase.json redirects audit
     if opts.run_linkcheck:
         t0 = time.perf_counter()
         fb_path = opts.repo_root / "firebase.json"

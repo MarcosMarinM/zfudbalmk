@@ -1,0 +1,333 @@
+name: Scrape, build and deploy (Python + SQLite)
+
+on:
+  schedule:
+    # --- Temporada alta (feb-may / ago-nov) ---
+    # Viernes, sábado y domingo: cada 10 minutos (10:00-19:50 UTC)
+    - cron: '*/10 10-19 * 2-5,8-11 0,5,6'
+    # Lunes a jueves: tres veces al día (06:09, 15:09 y 21:09 UTC)
+    - cron: '9 6,15,21 * 2-5,8-11 1-4'
+    # --- Períodos de descanso (ene, jun, jul, dic) ---
+    - cron: '9 9,21 * 1,6,7,12 *'
+
+  push:
+    branches:
+      - main
+    paths:
+      - 'overrides/**'
+      - '*.txt'
+      - '*.xlsx'
+      - 'src/**'
+      - 'templates/**'
+      - 'assets/**'
+      - 'Logos/**'
+      - 'pyproject.toml'
+      - 'firebase.json'
+
+  workflow_dispatch:
+    inputs:
+      scrape_minutes:
+        description: 'Soft time budget for FFM scraper in minutes'
+        type: string
+        default: '2'
+      force_deploy:
+        description: 'Force CDN/Firebase deploy even if site_fingerprint is unchanged'
+        type: boolean
+        default: false
+      skip_scrape:
+        description: 'Skip scraping FFM and rebuild directly from cached SQLite'
+        type: boolean
+        default: false
+      channel_id:
+        description: 'Firebase Hosting channelId (live or preview channel name)'
+        type: string
+        default: 'live'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zfudbalmk-build-and-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TARGET_CHANNEL: ${{ inputs.channel_id || 'live' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: 'pyproject.toml'
+
+      - name: Install zfudbalmk package
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python -e .
+
+      - name: Restore SQLite DB from actions/cache
+        id: cache-db
+        uses: actions/cache/restore@v4
+        with:
+          path: data/zfudbalmk.sqlite
+          key: db-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            db-v1-${{ runner.os }}-
+
+      - name: Check cached DB against actas-cache release metadata
+        id: db-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/release-meta
+          gh release download actas-cache -p "db-cache.meta.json" --dir /tmp/release-meta --clobber 2>/dev/null || true
+          .venv/bin/zfudbalmk db-check-cache \
+            --db data/zfudbalmk.sqlite \
+            --release-meta /tmp/release-meta/db-cache.meta.json \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Download and verify SQLite DB from actas-cache release
+        if: steps.db-check.outputs.needs_release_download == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ steps.db-check.outputs.expected_sha256 }}
+          MIN_GEN: ${{ steps.db-check.outputs.min_generation }}
+        run: |
+          mkdir -p /tmp/release-db
+          if ! gh release download actas-cache -p "db-cache.tar.gz" --dir /tmp/release-db --clobber; then
+            echo "::error::db-cache.tar.gz not found in actas-cache release and no valid cached SQLite DB exists."
+            exit 1
+          fi
+          RESTORE_ARGS=(--archive /tmp/release-db/db-cache.tar.gz --out data/zfudbalmk.sqlite)
+          if [ -n "$EXPECTED_SHA" ]; then
+            RESTORE_ARGS+=(--sha256 "$EXPECTED_SHA")
+          fi
+          if [ -n "$MIN_GEN" ] && [ "$MIN_GEN" -gt 0 ]; then
+            RESTORE_ARGS+=(--min-generation "$MIN_GEN")
+          fi
+          .venv/bin/zfudbalmk db-restore "${RESTORE_ARGS[@]}"
+          rm -rf /tmp/release-db
+
+      - name: Record DB generation before scrape
+        id: db-before
+        run: |
+          BEFORE_GEN=$(.venv/bin/zfudbalmk db-meta --db data/zfudbalmk.sqlite --get db_generation)
+          BEFORE_GEN="${BEFORE_GEN:-0}"
+          echo "generation=${BEFORE_GEN}" >> "$GITHUB_OUTPUT"
+          echo "DB generation before scrape: ${BEFORE_GEN}"
+
+      - name: Scrape FFM
+        if: inputs.skip_scrape != true && github.event_name != 'push'
+        env:
+          SCRAPE_MINUTES: ${{ inputs.scrape_minutes || '2' }}
+        run: |
+          .venv/bin/zfudbalmk scrape \
+            --db data/zfudbalmk.sqlite \
+            --max-minutes "$SCRAPE_MINUTES" \
+            --trigger "${{ github.event_name }}"
+
+      - name: Validate overrides, dictionaries and DB
+        run: |
+          .venv/bin/zfudbalmk validate --root . --db data/zfudbalmk.sqlite
+
+      - name: Build static site (full deterministic rebuild)
+        id: build-site
+        run: |
+          .venv/bin/zfudbalmk build \
+            --root . \
+            --db data/zfudbalmk.sqlite \
+            --out docs \
+            --workers 4 \
+            --manifest-out /tmp/build_manifest.json
+
+      - name: Evaluate site fingerprint and CDN delta
+        id: deploy-check
+        env:
+          PREV_SITE_FP: ${{ steps.db-check.outputs.last_site_fingerprint }}
+          PREV_SEARCH_SHA: ${{ steps.db-check.outputs.last_search_data_sha256 }}
+          PREV_CDN_HASH: ${{ steps.db-check.outputs.last_cdn_hash }}
+          FORCE_DEPLOY: ${{ inputs.force_deploy || false }}
+        run: |
+          .venv/bin/python - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          manifest = json.loads(Path("/tmp/build_manifest.json").read_text(encoding="utf-8"))
+          site_fp = manifest.get("site_fingerprint") or ""
+          search_sha = manifest.get("search_data_sha256") or ""
+          prev_fp = os.environ.get("PREV_SITE_FP", "").strip()
+          prev_search = os.environ.get("PREV_SEARCH_SHA", "").strip()
+          prev_cdn = os.environ.get("PREV_CDN_HASH", "").strip()
+          force = os.environ.get("FORCE_DEPLOY", "false").lower() == "true"
+          target_ch = os.environ.get("TARGET_CHANNEL", "live").strip() or "live"
+
+          should_deploy = force or (target_ch != "live") or (site_fp != prev_fp)
+          should_push_cdn = (
+              should_deploy
+              and target_ch == "live"
+              and bool(search_sha)
+              and (search_sha != prev_search or not prev_cdn)
+          )
+
+          out = Path(os.environ["GITHUB_OUTPUT"])
+          with out.open("a", encoding="utf-8") as f:
+              f.write(f"site_fingerprint={site_fp}\n")
+              f.write(f"search_data_sha256={search_sha}\n")
+              f.write(f"should_deploy={'true' if should_deploy else 'false'}\n")
+              f.write(f"should_push_cdn={'true' if should_push_cdn else 'false'}\n")
+              f.write(f"effective_cdn_hash={prev_cdn}\n")
+
+          print(
+              f"fingerprint={site_fp[:12]} prev={prev_fp[:12]} "
+              f"should_deploy={should_deploy} should_push_cdn={should_push_cdn} channel={target_ch}"
+          )
+          PY
+
+      - name: Push search_data.json to data-cdn orphan branch (only when changed)
+        id: cdn-push
+        if: steps.deploy-check.outputs.should_push_cdn == 'true'
+        run: |
+          if [ ! -f docs/assets/search_data.json ]; then
+            echo "::error::docs/assets/search_data.json not found."
+            exit 1
+          fi
+          rm -rf /tmp/cdn-push
+          mkdir -p /tmp/cdn-push
+          cp docs/assets/search_data.json /tmp/cdn-push/search_data.json
+          cd /tmp/cdn-push
+
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b data-cdn
+          git add search_data.json
+          git commit -m "CDN Data Update"
+
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/MarcosMarinM/zfudbalmk.git"
+          git push origin data-cdn --force
+
+          CDN_HASH=$(git ls-remote origin data-cdn | awk '{print $1}')
+          echo "cdn_hash=${CDN_HASH}" >> "$GITHUB_OUTPUT"
+          echo "Pushed docs/assets/search_data.json to data-cdn (${CDN_HASH})"
+
+      - name: Inject jsDelivr CDN URL into docs/assets/script.js
+        if: steps.deploy-check.outputs.should_deploy == 'true' && env.TARGET_CHANNEL == 'live'
+        env:
+          NEW_CDN_HASH: ${{ steps.cdn-push.outputs.cdn_hash }}
+          PREV_CDN_HASH: ${{ steps.deploy-check.outputs.effective_cdn_hash }}
+        run: |
+          CDN_HASH="${NEW_CDN_HASH:-$PREV_CDN_HASH}"
+          if [ -z "$CDN_HASH" ]; then
+            echo "::warning::No CDN_HASH available; keeping relative assets/search_data.json fallback."
+            exit 0
+          fi
+          CDN_URL="https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@${CDN_HASH}/search_data.json"
+          .venv/bin/zfudbalmk inject-cdn --script docs/assets/script.js --url "$CDN_URL"
+
+      - name: Deploy to Firebase Hosting
+        id: firebase-deploy
+        if: steps.deploy-check.outputs.should_deploy == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: '${{ secrets.GITHUB_TOKEN }}'
+          firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
+          channelId: ${{ env.TARGET_CHANNEL }}
+          projectId: zfudbalmk-mmm
+
+      - name: Persist DB metadata and check if snapshot upload is needed
+        id: db-after
+        if: always() && steps.db-before.outcome == 'success'
+        env:
+          BEFORE_GEN: ${{ steps.db-before.outputs.generation }}
+          RELEASE_GEN: ${{ steps.db-check.outputs.release_generation }}
+          CACHE_MATCHED_KEY: ${{ steps.cache-db.outputs.cache-matched-key }}
+          DEPLOY_OUTCOME: ${{ steps.firebase-deploy.outcome }}
+          SHOULD_DEPLOY: ${{ steps.deploy-check.outputs.should_deploy }}
+          SITE_FP: ${{ steps.deploy-check.outputs.site_fingerprint }}
+          SEARCH_SHA: ${{ steps.deploy-check.outputs.search_data_sha256 }}
+          NEW_CDN_HASH: ${{ steps.cdn-push.outputs.cdn_hash }}
+          PREV_CDN_HASH: ${{ steps.deploy-check.outputs.effective_cdn_hash }}
+        run: |
+          META_CHANGED=false
+          if [ "$TARGET_CHANNEL" = "live" ] && [ "$SHOULD_DEPLOY" = "true" ] && [ "$DEPLOY_OUTCOME" = "success" ]; then
+            FINAL_CDN="${NEW_CDN_HASH:-$PREV_CDN_HASH}"
+            SET_ARGS=()
+            [ -n "$SITE_FP" ] && SET_ARGS+=(--set "last_site_fingerprint=${SITE_FP}")
+            [ -n "$SEARCH_SHA" ] && SET_ARGS+=(--set "last_search_data_sha256=${SEARCH_SHA}")
+            [ -n "$FINAL_CDN" ] && SET_ARGS+=(--set "last_cdn_hash=${FINAL_CDN}")
+            if [ ${#SET_ARGS[@]} -gt 0 ]; then
+              .venv/bin/zfudbalmk db-meta --db data/zfudbalmk.sqlite "${SET_ARGS[@]}" >/dev/null
+              META_CHANGED=true
+            fi
+          fi
+
+          AFTER_GEN=$(.venv/bin/zfudbalmk db-meta --db data/zfudbalmk.sqlite --get db_generation)
+          AFTER_GEN="${AFTER_GEN:-0}"
+          RELEASE_GEN="${RELEASE_GEN:-0}"
+          if [ "$META_CHANGED" = "true" ] && [ "$AFTER_GEN" -le "$BEFORE_GEN" ]; then
+            .venv/bin/zfudbalmk db-meta --db data/zfudbalmk.sqlite --set "last_deploy_run_id=${{ github.run_id }}" --bump-generation >/dev/null
+            AFTER_GEN=$(.venv/bin/zfudbalmk db-meta --db data/zfudbalmk.sqlite --get db_generation)
+          fi
+
+          if [ "$AFTER_GEN" -lt "$RELEASE_GEN" ]; then
+            echo "::error::Refusing to upload stale DB generation ${AFTER_GEN} < release ${RELEASE_GEN}."
+            exit 1
+          fi
+
+          SHOULD_SAVE=false
+          if [ "$AFTER_GEN" -gt "$BEFORE_GEN" ] || [ -z "$CACHE_MATCHED_KEY" ]; then
+            SHOULD_SAVE=true
+          fi
+          echo "generation=${AFTER_GEN}" >> "$GITHUB_OUTPUT"
+          echo "should_save=${SHOULD_SAVE}" >> "$GITHUB_OUTPUT"
+          echo "DB generation before=${BEFORE_GEN}, after=${AFTER_GEN}, should_save=${SHOULD_SAVE}"
+
+      - name: Upload atomic SQLite snapshot to actas-cache release
+        if: always() && steps.db-after.outputs.should_save == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/db-snap
+          .venv/bin/zfudbalmk db-snapshot \
+            --db data/zfudbalmk.sqlite \
+            --out /tmp/db-snap/db-cache.next.tar.gz \
+            --meta /tmp/db-snap/db-cache.meta.json \
+            --run-id "${{ github.run_id }}"
+
+          if ! gh release view actas-cache &>/dev/null; then
+            cp /tmp/db-snap/db-cache.next.tar.gz /tmp/db-snap/db-cache.tar.gz
+            gh release create actas-cache \
+              /tmp/db-snap/db-cache.tar.gz \
+              /tmp/db-snap/db-cache.meta.json \
+              --title "actas-cache" \
+              --notes "Auto-updated SQLite cache snapshot"
+          else
+            # Preserve previous snapshot as db-cache.prev.tar.gz before rotating
+            if gh release download actas-cache -p "db-cache.tar.gz" --dir /tmp/db-snap/prev --clobber 2>/dev/null; then
+              mv /tmp/db-snap/prev/db-cache.tar.gz /tmp/db-snap/db-cache.prev.tar.gz
+              gh release upload actas-cache /tmp/db-snap/db-cache.prev.tar.gz --clobber
+            fi
+            # Stage .next, then publish verified archive and meta.json last
+            gh release upload actas-cache /tmp/db-snap/db-cache.next.tar.gz --clobber
+            cp /tmp/db-snap/db-cache.next.tar.gz /tmp/db-snap/db-cache.tar.gz
+            gh release upload actas-cache /tmp/db-snap/db-cache.tar.gz --clobber
+            gh release upload actas-cache /tmp/db-snap/db-cache.meta.json --clobber
+            gh release delete-asset actas-cache db-cache.next.tar.gz --yes 2>/dev/null || true
+          fi
+          rm -rf /tmp/db-snap
+
+      - name: Save SQLite DB to actions/cache
+        if: always() && steps.db-after.outputs.should_save == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: data/zfudbalmk.sqlite
+          key: db-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}

@@ -64,6 +64,15 @@
         ]
       },
       {
+        "source": "/assets/build-meta.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=300, must-revalidate"
+          }
+        ]
+      },
+      {
         "source": "/favicon.png",
         "headers": [
           {
