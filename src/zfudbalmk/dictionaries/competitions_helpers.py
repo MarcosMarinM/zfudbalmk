@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterable
 from datetime import datetime
 
+from ..text.collation import uca_root_sort_key
 from ..text.names import str_squish
 
 # Category normalization regexes (R/08_functions.R:1286-1315)
@@ -226,8 +227,8 @@ def ordenar_partidos_jornada(rows: list[dict]) -> list[dict]:
             id_sort = float(id_raw) if id_raw else math.inf
         except ValueError:
             id_sort = math.inf
-        local_sort = str(row.get("local") or "")
-        visit_sort = str(row.get("visitante") or "")
+        local_sort = uca_root_sort_key(str(row.get("local") or ""))
+        visit_sort = uca_root_sort_key(str(row.get("visitante") or ""))
         return (bucket, fecha_sort, hora_sort, id_sort, local_sort, visit_sort)
 
     return sorted(rows, key=_key)

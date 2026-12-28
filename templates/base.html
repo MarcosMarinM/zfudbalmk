@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="{{ html_lang }}">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>{{ resolved_title }}</title>
+<link rel="icon" type="image/png" href="{{ favicon_href }}"/>
+<script>{{ anti_fouc_script }}</script>
+<link rel="stylesheet" href="{{ style_href }}"/>
+</head>
+<body{% if page_title_attr is not none %} data-page-title="{{ page_title_attr }}"{% endif %} data-search-results-title="{{ search_results_attr }}" data-no-search-results-msg="{{ no_search_results_attr }}" data-search-prompt-msg="{{ search_prompt_attr }}" data-search-close-label="{{ search_close_attr }}">
+<div class="container">
+{{ utility_bar_html }}
+<div class="header-main">
+<h1><a href="{{ index_href }}" class="site-brand-link">{{ site_title }}</a></h1>
+{{ navbar_html }}
+</div>
+<div class="search-container">
+<form action="#" onsubmit="showSearchResults(); return false;">
+<input type="text" id="search-input" class="search-input" autocomplete="off" placeholder="{{ search_placeholder }}"/>
+<button type="submit" class="search-button">{{ search_button_html }}</button>
+</form>
+<div id="search-suggestions" role="listbox"></div>
+</div>
+<div id="search-results-panel" style="display: none;"></div>
+<div id="main-content">
+{{ main_content_html }}
+</div>
+{{ footer_html }}
+</div>
+{% if build_meta_href %}<script defer src="{{ build_meta_href }}"></script>
+{% endif %}<script defer src="{{ script_href }}"></script>{% if body_extra_html %}
+{{ body_extra_html }}{% endif %}
+</body>
+</html>

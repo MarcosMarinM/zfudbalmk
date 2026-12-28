@@ -1,0 +1,894 @@
+"""Generator for individual player profile pages (igracki/<id>.html).
+
+Matches R/13_html_generation.R lines 4280-5035.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from collections import defaultdict
+from typing import Any
+
+from ..dictionaries import resolver_club_canonico
+from ..text.collation import uca_root_sort_key
+from .context import ARCHIVOS, CARPETAS, SiteContext
+from .escape import escape_html_attr, escape_html_text
+from .helpers import (
+    comp_name_spans,
+    crear_migas_pan,
+    crear_pagina_html,
+    entity_name_spans,
+    fmt_int,
+    get_logo_tag,
+    get_national_team_iso,
+    ordenar_nombres_club_cronologico,
+    pjoin,
+    player_name_spans,
+    render_club_spans_unificados,
+    render_person_role_links,
+    t_html,
+    t_text,
+    title_map_for_player,
+)
+
+_RE_DMY = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
+_RE_EXCLUDE_CURRENT_COMP = re.compile(r"\u041f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438|\u0411\u0430\u0440\u0430\u0436")
+_RE_NON_ALNUM = re.compile(r"[^a-z0-9]")
+
+_GLOBE_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="24" height="24">'
+    '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L8.35 12H11v7.93zM13 19.93V12h2.65l4.14 2.21c-.43 3.32-3.26 5.95-6.79 6.72zM13 4.07V10h2.65l4.14-2.21C19.37 4.56 16.54 2 13 2.07zM11 4.07c3.53 0 6.37 2.49 6.79 5.72L13 10H11V4.07zM4.26 8.21C4.08 7.43 4 6.64 4 5.86c0-1.03.24-2 .66-2.87l4.14 2.22H4.26zm.43 7.58c.2.6.46 1.17.78 1.7L9.61 14H4.69z"/></svg>'
+)
+_POS_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="24" height="24">'
+    '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>'
+)
+_DOB_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="24" height="24">'
+    '<path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z"/></svg>'
+)
+_PLACE_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="24" height="24">'
+    '<path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>'
+)
+_STAT_APPS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
+_STAT_STARTER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'
+_STAT_SUBON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>'
+_STAT_GOALS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><circle cx="12" cy="12" r="2"></circle><path d="M16.24 7.76l-2.12 2.12M12 2v2M7.76 7.76l2.12 2.12M2 12h2M7.76 16.24l2.12-2.12M12 22v-2M16.24 16.24l-2.12-2.12M22 12h-2"></path></svg>'
+_STAT_GA_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>'
+_STAT_CS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>'
+
+
+def _parse_dmy(val: Any) -> dt.date | None:
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not _RE_DMY.match(s):
+        return None
+    try:
+        return dt.datetime.strptime(s, "%d.%m.%Y").date()
+    except ValueError:
+        return None
+
+
+def _date_desc_key(d: dt.date | None) -> tuple[int, int]:
+    return (1, 0) if d is None else (0, -d.toordinal())
+
+
+def _season_start_int(s: str) -> int | None:
+    try:
+        return int(s[:2])
+    except ValueError:
+        return None
+
+
+def list_players_to_generate(ctx: SiteContext) -> list[dict[str, Any]]:
+    """Return list of player rows from jugadoras_stats_df (deduped by id, last-wins like R)."""
+    skip_ids = set(ctx.stats.player_ids_to_skip)
+    by_id: dict[str, dict[str, Any]] = {}
+    for pl in ctx.stats.jugadoras_stats_df:
+        pid = str(pl.get("id") or "")
+        if not pid or pid in skip_ids:
+            continue
+        by_id[pid] = pl
+    return list(by_id.values())
+
+
+def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
+    """Render docs/igracki/<id>.html."""
+    id_j = str(jugadora["id"])
+    dicts = ctx.pipe.dictionaries
+    langs = dicts.idiomas_soportados
+    textos = dicts.textos
+    temp_actual = ctx.temporada_actual
+    skip_teams = set(ctx.stats.team_names_to_skip_mk)
+
+    ap_rows = ctx.apariciones_by_player_id.get(id_j, [])
+
+    # --- 1. BIO HEADER ITEMS ---
+    info_items: list[str] = []
+
+    # Current club (ONLY if played club matches in current season)
+    curr_cands: list[tuple[dt.date | None, float, str]] = []
+    for ap in ap_rows:
+        eq = ap.get("equipo")
+        if not eq or not str(eq).strip() or eq == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430":
+            continue
+        mid = ap.get("id_partido")
+        p = ctx.partidos_by_id.get(str(mid)) if mid is not None else None
+        temp_eff = (p.get("competicion_temporada") if p and p.get("competicion_temporada") is not None else ap.get("competicion_temporada"))
+        if str(temp_eff or "") != temp_actual:
+            continue
+        if p is not None and bool(p.get("es_partido_seleccion")):
+            continue
+        if str(eq) in skip_teams:
+            continue
+        f_dt = _parse_dmy(p.get("fecha") if p else None)
+        try:
+            id_num = float(mid) if mid is not None else float("-inf")
+        except (TypeError, ValueError):
+            id_num = float("-inf")
+        curr_cands.append((f_dt, id_num, str(eq)))
+
+    if curr_cands:
+        curr_cands.sort(key=lambda t: (_date_desc_key(t[0]), -t[1]))
+        curr_club_mk = curr_cands[0][2]
+        club_href = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(curr_club_mk)}.html")
+        info_items.append(
+            '<div class="bio-item">'
+            f'<div class="bio-icon">{get_logo_tag(ctx, curr_club_mk, css_class="player-bio-club-logo", size="sm", width=24, height=24)}</div>'
+            '<div class="bio-text">'
+            f'<span class="bio-label">{t_html(ctx, "team_type")} ({escape_html_text(temp_actual)})</span>'
+            f'<span class="bio-value"><a href="{escape_html_attr(club_href)}" class="player-bio-club-link">{entity_name_spans(ctx, curr_club_mk)}</a></span>'
+            "</div></div>"
+        )
+
+    # Nationality
+    nac = jugadora.get("nacionalidad")
+    if nac is not None and str(nac):
+        nac_s = str(nac)
+        iso = jugadora.get("codigo_iso")
+        has_iso = iso is not None and bool(str(iso))
+        if has_iso:
+            icon_nac = f'<img src="https://kapowaz.github.io/square-flags/flags/{escape_html_attr(str(iso))}.svg" width="24" height="24" style="border-radius:2px;" loading="lazy"/>'
+        else:
+            icon_nac = _GLOBE_SVG
+
+        lookup_key = str(iso).lower() if has_iso else nac_s
+        p_row_match: dict[str, str | None] | None = None
+        for pr in dicts.mapa_traducciones_paises:
+            if pr.get("key") == lookup_key or pr.get("mk") == lookup_key:
+                p_row_match = pr
+                break
+        nac_spans = []
+        for lg in langs:
+            val = p_row_match.get(lg) if p_row_match else None
+            txt = str(val) if (val is not None and str(val)) else nac_s
+            nac_spans.append(f'<span class="lang-{lg}">{escape_html_text(txt)}</span>')
+        info_items.append(
+            '<div class="bio-item">'
+            f'<div class="bio-icon">{icon_nac}</div>'
+            '<div class="bio-text">'
+            f'<span class="bio-label">{t_html(ctx, "player_nationality")}</span>'
+            f'<span class="bio-value">{"".join(nac_spans)}</span>'
+            "</div></div>"
+        )
+
+    # Position
+    pos_val = jugadora.get("posicion_final_unificada")
+    if pos_val is not None and str(pos_val):
+        pos_s = str(pos_val)
+        pos_key = f"position_{pos_s}"
+        pos_spans = "".join(
+            f'<span class="lang-{lg}">{escape_html_text(textos.get(lg, {}).get(pos_key) or pos_s)}</span>'
+            for lg in langs
+        )
+        info_items.append(
+            '<div class="bio-item">'
+            f'<div class="bio-icon">{_POS_SVG}</div>'
+            '<div class="bio-text">'
+            f'<span class="bio-label">{t_html(ctx, "player_position")}</span>'
+            f'<span class="bio-value">{pos_spans}</span>'
+            "</div></div>"
+        )
+
+    # Date of birth & age
+    dob = jugadora.get("fecha_nacimiento")
+    if dob is not None:
+        if isinstance(dob, (dt.datetime, dt.date)):
+            dob_str = dob.strftime("%d.%m.%Y")
+        else:
+            try:
+                dob_str = dt.date.fromisoformat(str(dob)[:10]).strftime("%d.%m.%Y")
+            except ValueError:
+                dob_str = str(dob)
+        edad = jugadora.get("edad")
+        edad_html = ""
+        if edad is not None:
+            e_spans = "".join(
+                f'<span class="lang-{lg}">({fmt_int(edad)} {escape_html_text(textos.get(lg, {}).get("player_age_suffix") or "\u0433\u043e\u0434.")})</span>'
+                for lg in langs
+            )
+            edad_html = f" {e_spans}"
+        info_items.append(
+            '<div class="bio-item">'
+            f'<div class="bio-icon">{_DOB_SVG}</div>'
+            '<div class="bio-text">'
+            f'<span class="bio-label">{t_html(ctx, "player_birth_date")}</span>'
+            f'<span class="bio-value">{escape_html_text(dob_str)}{edad_html}</span>'
+            "</div></div>"
+        )
+
+    # Birth city
+    ciudad = jugadora.get("ciudad_nacimiento")
+    if ciudad is not None and str(ciudad):
+        ciudad_s = str(ciudad)
+        city_map = ctx.ciudades_by_mk_lang.get(ciudad_s, {})
+        c_spans = []
+        for lg in langs:
+            txt = ciudad_s if lg == "mk" else city_map.get(lg, ciudad_s)
+            c_spans.append(f'<span class="lang-{lg}">{escape_html_text(txt)}</span>')
+        info_items.append(
+            '<div class="bio-item">'
+            f'<div class="bio-icon">{_PLACE_SVG}</div>'
+            '<div class="bio-text">'
+            f'<span class="bio-label">{t_html(ctx, "player_birth_place")}</span>'
+            f'<span class="bio-value">{"".join(c_spans)}</span>'
+            "</div></div>"
+        )
+
+    # --- 2. CURRENT SEASON SUMMARY CARD ---
+    player_career = ctx.career_by_player_id.get(id_j, [])
+    gk_player_comp = ctx.gk_stats_by_player_id.get(id_j, [])
+    use_gk_metrics = str(pos_val or "") == "goalkeeper" and len(gk_player_comp) > 0
+
+    stats_summary_card_html = ""
+    if player_career:
+        cur_rows = [
+            r
+            for r in player_career
+            if str(r.get("competicion_temporada") or "") == temp_actual
+            and str(r.get("equipo") or "") != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
+            and not _RE_EXCLUDE_CURRENT_COMP.search(str(r.get("competicion_nombre") or ""))
+        ]
+        if cur_rows:
+            p_sum = sum(int(r.get("Played") or 0) for r in cur_rows)
+            st_sum = sum(int(r.get("Starter") or 0) for r in cur_rows)
+            g_sum = sum(int(r.get("Goals") or 0) for r in cur_rows)
+            y_sum = sum(int(r.get("Yellows") or 0) for r in cur_rows)
+            r_sum = sum(int(r.get("Reds") or 0) for r in cur_rows)
+            p_sum = max(p_sum, st_sum)
+            sub_on = max(0, p_sum - st_sum)
+
+            gk_cur = (
+                [
+                    r
+                    for r in gk_player_comp
+                    if str(r.get("competicion_temporada") or "") == temp_actual
+                    and not _RE_EXCLUDE_CURRENT_COMP.search(str(r.get("competicion_nombre") or ""))
+                ]
+                if use_gk_metrics
+                else []
+            )
+            show_gk_card = use_gk_metrics and len(gk_cur) > 0
+            if p_sum > 0:
+                if show_gk_card:
+                    ga_sum = sum(int(r.get("GA") or 0) for r in gk_cur)
+                    cs_sum = sum(int(r.get("CS") or 0) for r in gk_cur)
+                    mid_two = (
+                        f'<div class="stat-item">{_STAT_GA_SVG}<span class="stat-value">{ga_sum}</span><span class="stat-label">{t_html(ctx, "gk_goals_conceded")}</span></div>'
+                        f'<div class="stat-item">{_STAT_CS_SVG}<span class="stat-value">{cs_sum}</span><span class="stat-label">{t_html(ctx, "gk_clean_sheets_short")}</span></div>'
+                    )
+                else:
+                    mid_two = (
+                        f'<div class="stat-item">{_STAT_SUBON_SVG}<span class="stat-value">{sub_on}</span><span class="stat-label">{t_html(ctx, "player_sub_on")}</span></div>'
+                        f'<div class="stat-item">{_STAT_GOALS_SVG}<span class="stat-value">{g_sum}</span><span class="stat-label">{t_html(ctx, "player_goals")}</span></div>'
+                    )
+                stats_summary_card_html = (
+                    '<div class="stats-summary-card">'
+                    f'<div class="season-tag">{escape_html_text(temp_actual)}</div>'
+                    '<div class="stats-grid">'
+                    f'<div class="stat-item">{_STAT_APPS_SVG}<span class="stat-value">{p_sum}</span><span class="stat-label">{t_html(ctx, "player_apps")}</span></div>'
+                    f'<div class="stat-item">{_STAT_STARTER_SVG}<span class="stat-value">{st_sum}</span><span class="stat-label">{t_html(ctx, "player_starter")}</span></div>'
+                    f"{mid_two}"
+                    f'<div class="stat-item"><div class="stat-icon card-icon yellow"></div><span class="stat-value">{y_sum}</span><span class="stat-label">{t_html(ctx, "player_yellow_cards_short")}</span></div>'
+                    f'<div class="stat-item"><div class="stat-icon card-icon red"></div><span class="stat-value">{r_sum}</span><span class="stat-label">{t_html(ctx, "player_red_cards_short")}</span></div>'
+                    "</div></div>"
+                )
+
+    # --- 2b. COMPACT CAREER SUMMARY TABLE BY SEASON ---
+    def _small_logo(tm: str) -> str:
+        return get_logo_tag(ctx, tm, css_class="team-logo-small")
+
+    club_grp: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in player_career:
+        eq = str(r.get("equipo") or "")
+        ct = str(r.get("competicion_temporada") or "")
+        if eq == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" or not ct or not eq.strip():
+            continue
+        k = (ct, eq)
+        if k not in club_grp:
+            club_grp[k] = {
+                "competicion_temporada": ct,
+                "equipo": eq,
+                "Played": 0,
+                "Starter": 0,
+                "Minutes": 0.0,
+                "Goals": 0,
+                "Yellows": 0,
+                "Reds": 0,
+                "start_year": _season_start_int(ct),
+            }
+        g = club_grp[k]
+        g["Played"] += int(r.get("Played") or 0)
+        g["Starter"] += int(r.get("Starter") or 0)
+        g["Minutes"] += float(r.get("Minutes") or 0)
+        g["Goals"] += int(r.get("Goals") or 0)
+        g["Yellows"] += int(r.get("Yellows") or 0)
+        g["Reds"] += int(r.get("Reds") or 0)
+
+    club_career_rows = sorted(
+        club_grp.values(),
+        key=lambda r: (
+            (1, 0) if r["start_year"] is None else (0, -r["start_year"]),
+            -r["Played"],
+            r["equipo"],
+        ),
+    )
+
+    career_summary_table_html = ""
+    if club_career_rows:
+        if use_gk_metrics:
+            gk_st: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])
+            gk_s: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+            for gkr in gk_player_comp:
+                ct = str(gkr.get("competicion_temporada") or "")
+                tn = str(gkr.get("TeamNames_mk") or "")
+                ga_v = int(gkr.get("GA") or 0)
+                cs_v = int(gkr.get("CS") or 0)
+                gk_st[(ct, tn)][0] += ga_v
+                gk_st[(ct, tn)][1] += cs_v
+                gk_s[ct][0] += ga_v
+                gk_s[ct][1] += cs_v
+            clubs_per_season: dict[str, int] = defaultdict(int)
+            for cr in club_career_rows:
+                clubs_per_season[cr["competicion_temporada"]] += 1
+
+            gk_has_goals = sum(cr["Goals"] for cr in club_career_rows) > 0
+            hdr_cells = [
+                t_html(ctx, "player_season"),
+                t_html(ctx, "team_type"),
+                t_html(ctx, "player_apps"),
+                t_html(ctx, "player_starter"),
+                t_html(ctx, "player_mins"),
+                t_html(ctx, "gk_ga"),
+                t_html(ctx, "gk_cs"),
+            ]
+            if gk_has_goals:
+                hdr_cells.append(t_html(ctx, "player_goals"))
+            hdr_cells.extend(
+                [
+                    '<span class="card-icon-header yellow"></span>',
+                    '<span class="card-icon-header red"></span>',
+                ]
+            )
+            body_trs: list[str] = []
+            for cr in club_career_rows:
+                ct = cr["competicion_temporada"]
+                eq = cr["equipo"]
+                if (ct, eq) in gk_st:
+                    ga_val: int | None = gk_st[(ct, eq)][0]
+                    cs_val: int | None = gk_st[(ct, eq)][1]
+                elif clubs_per_season[ct] == 1 and ct in gk_s:
+                    ga_val = gk_s[ct][0]
+                    cs_val = gk_s[ct][1]
+                else:
+                    ga_val = None
+                    cs_val = None
+                t_url = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(eq)}.html")
+                goals_td = f'<td>{cr["Goals"]}</td>' if gk_has_goals else ""
+                body_trs.append(
+                    "<tr>"
+                    f'<td class="career-season-cell">{escape_html_text(ct)}</td>'
+                    f'<td class="team-cell-with-logo">{_small_logo(eq)}<a href="{escape_html_attr(t_url)}">{entity_name_spans(ctx, eq)}</a></td>'
+                    f'<td>{cr["Played"]}</td><td>{cr["Starter"]}</td><td>{fmt_int(cr["Minutes"])}</td>'
+                    f'<td>{"-" if ga_val is None else ga_val}</td>'
+                    f'<td>{"-" if cs_val is None else cs_val}</td>'
+                    f'{goals_td}<td>{cr["Yellows"]}</td><td>{cr["Reds"]}</td>'
+                    "</tr>"
+                )
+            tfoot_html = ""
+            if len(club_career_rows) >= 2:
+                tot_ga = sum(int(r.get("GA") or 0) for r in gk_player_comp)
+                tot_cs = sum(int(r.get("CS") or 0) for r in gk_player_comp)
+                tot_goals_td = f'<td>{sum(r["Goals"] for r in club_career_rows)}</td>' if gk_has_goals else ""
+                tfoot_html = (
+                    "<tfoot><tr>"
+                    f'<td colspan="2">{t_html(ctx, "player_career_total")}</td>'
+                    f'<td>{sum(r["Played"] for r in club_career_rows)}</td>'
+                    f'<td>{sum(r["Starter"] for r in club_career_rows)}</td>'
+                    f'<td>{fmt_int(sum(r["Minutes"] for r in club_career_rows))}</td>'
+                    f"<td>{tot_ga}</td><td>{tot_cs}</td>{tot_goals_td}"
+                    f'<td>{sum(r["Yellows"] for r in club_career_rows)}</td>'
+                    f'<td>{sum(r["Reds"] for r in club_career_rows)}</td>'
+                    "</tr></tfoot>"
+                )
+        else:
+            hdr_cells = [
+                t_html(ctx, "player_season"),
+                t_html(ctx, "team_type"),
+                t_html(ctx, "player_apps"),
+                t_html(ctx, "player_starter"),
+                t_html(ctx, "player_mins"),
+                t_html(ctx, "player_goals"),
+                '<span class="card-icon-header yellow"></span>',
+                '<span class="card-icon-header red"></span>',
+            ]
+            body_trs = []
+            for cr in club_career_rows:
+                eq = cr["equipo"]
+                t_url = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(eq)}.html")
+                body_trs.append(
+                    "<tr>"
+                    f'<td class="career-season-cell">{escape_html_text(cr["competicion_temporada"])}</td>'
+                    f'<td class="team-cell-with-logo">{_small_logo(eq)}<a href="{escape_html_attr(t_url)}">{entity_name_spans(ctx, eq)}</a></td>'
+                    f'<td>{cr["Played"]}</td><td>{cr["Starter"]}</td><td>{fmt_int(cr["Minutes"])}</td>'
+                    f'<td>{cr["Goals"]}</td><td>{cr["Yellows"]}</td><td>{cr["Reds"]}</td>'
+                    "</tr>"
+                )
+            tfoot_html = ""
+            if len(club_career_rows) >= 2:
+                tfoot_html = (
+                    "<tfoot><tr>"
+                    f'<td colspan="2">{t_html(ctx, "player_career_total")}</td>'
+                    f'<td>{sum(r["Played"] for r in club_career_rows)}</td>'
+                    f'<td>{sum(r["Starter"] for r in club_career_rows)}</td>'
+                    f'<td>{fmt_int(sum(r["Minutes"] for r in club_career_rows))}</td>'
+                    f'<td>{sum(r["Goals"] for r in club_career_rows)}</td>'
+                    f'<td>{sum(r["Yellows"] for r in club_career_rows)}</td>'
+                    f'<td>{sum(r["Reds"] for r in club_career_rows)}</td>'
+                    "</tr></tfoot>"
+                )
+
+        ths = "".join(f"<th>{c}</th>" for c in hdr_cells)
+        career_summary_table_html = (
+            '<section class="career-summary-section">'
+            f'<h3 class="career-summary-title">{t_html(ctx, "player_career_summary")}</h3>'
+            '<div class="table-scroll-wrapper">'
+            '<table class="stats-table-season career-summary-table">'
+            f'<thead><tr>{ths}</tr></thead><tbody>{"".join(body_trs)}</tbody>{tfoot_html}'
+            "</table></div></section>"
+        )
+
+    # --- 2c. TOP SCORED RIVALS ---
+    top_opponents_html = ""
+    if not use_gk_metrics:
+        g_player = [
+            g
+            for g in ctx.goles_by_player_id.get(id_j, ())
+            if g.get("tipo") == "Normal" and not bool(g.get("es_cancelado"))
+        ]
+        if len(g_player) >= 3:
+            ap_team_map: dict[str, str] = {}
+            for ap in ap_rows:
+                if ap.get("id_partido") is not None and ap.get("equipo") is not None:
+                    mid_s = str(ap["id_partido"])
+                    if mid_s not in ap_team_map:
+                        ap_team_map[mid_s] = str(ap["equipo"])
+
+            continuity = dicts.club_continuity
+            opp_goals: dict[str, int] = defaultdict(int)
+            opp_matches: dict[str, set[str]] = defaultdict(set)
+            opp_names: dict[str, list[str]] = defaultdict(list)
+
+            for g in g_player:
+                mid = g.get("id_partido")
+                if mid is None:
+                    continue
+                mid_s = str(mid)
+                p = ctx.partidos_by_id.get(mid_s)
+                if p is None:
+                    continue
+                if bool(p.get("es_partido_seleccion")):
+                    continue
+                if bool(p.get("es_cancelado")) and not bool(p.get("es_resultado_oficial")):
+                    continue
+                sc_team = ap_team_map.get(mid_s) or g.get("equipo_jugadora") or g.get("equipo_acreditado")
+                loc = p.get("local")
+                vis = p.get("visitante")
+                if sc_team == loc:
+                    opp_raw = vis
+                elif sc_team == vis:
+                    opp_raw = loc
+                else:
+                    opp_raw = None
+                if not opp_raw or not str(opp_raw).strip():
+                    continue
+                opp_raw_s = str(opp_raw)
+                opp_canon = resolver_club_canonico(opp_raw_s, continuity) or opp_raw_s
+                opp_goals[opp_canon] += 1
+                opp_matches[opp_canon].add(mid_s)
+                if opp_raw_s not in opp_names[opp_canon]:
+                    opp_names[opp_canon].append(opp_raw_s)
+
+            opp_list = sorted(
+                [(c, opp_goals[c], len(opp_matches[c]), opp_names[c]) for c in opp_goals],
+                key=lambda t: (-t[1], -t[2], t[0]),
+            )[:8]
+
+            if len(opp_list) >= 2:
+                r_rows: list[str] = []
+                for opp_mk, g_cnt, _, names_used in opp_list:
+                    names_ord = ordenar_nombres_club_cronologico(ctx, names_used, opp_mk)
+                    logo_mk = names_ord[-1]
+                    if get_national_team_iso(ctx, opp_mk) is None:
+                        opp_href = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(opp_mk)}.html")
+                        name_el = f'<a href="{escape_html_attr(opp_href)}" class="player-rival-name">{render_club_spans_unificados(ctx, names_ord)}</a>'
+                    else:
+                        name_el = f'<span class="player-rival-name">{render_club_spans_unificados(ctx, names_ord)}</span>'
+                    r_rows.append(
+                        '<div class="player-rival-row">'
+                        f'<span class="player-rival-left">{get_logo_tag(ctx, logo_mk, css_class="mini-logo", size="sm", width=18, height=18)}{name_el}</span>'
+                        f'<span class="player-rival-val">{g_cnt}</span>'
+                        "</div>"
+                    )
+                top_opponents_html = (
+                    '<details class="player-rivals-details">'
+                    f'<summary class="player-rivals-summary">{t_html(ctx, "player_top_opponents")}</summary>'
+                    f'<div class="player-rivals-grid">{"".join(r_rows)}</div>'
+                    "</details>"
+                )
+
+    # --- 3. SEASON ACCORDION ---
+    career_accordion_html = ""
+    if player_career:
+        # Enrich apariciones with match details
+        partidos_det: list[dict[str, Any]] = []
+        for ap in ap_rows:
+            mid = ap.get("id_partido")
+            mid_s = str(mid) if mid is not None else None
+            p = ctx.partidos_by_id.get(mid_s) if mid_s is not None else None
+            cn = (p.get("competicion_nombre") if p and p.get("competicion_nombre") is not None else ap.get("competicion_nombre"))
+            ct = (p.get("competicion_temporada") if p and p.get("competicion_temporada") is not None else ap.get("competicion_temporada"))
+            comp_ref = ctx.comp_by_name_season.get((str(cn or ""), str(ct or "")))
+            partidos_det.append(
+                {
+                    "id_partido": mid_s,
+                    "equipo": ap.get("equipo"),
+                    "minutos_jugados": ap.get("minutos_jugados"),
+                    "local": p.get("local") if p else None,
+                    "visitante": p.get("visitante") if p else None,
+                    "goles_local": p.get("goles_local") if p else None,
+                    "goles_visitante": p.get("goles_visitante") if p else None,
+                    "penales_local": p.get("penales_local") if p else None,
+                    "penales_visitante": p.get("penales_visitante") if p else None,
+                    "fecha": p.get("fecha") if p else None,
+                    "fecha_date": _parse_dmy(p.get("fecha") if p else None),
+                    "es_partido_seleccion": bool(p.get("es_partido_seleccion")) if p else False,
+                    "categoria": p.get("categoria") if p else None,
+                    "es_cancelado": bool(p.get("es_cancelado")) if p else False,
+                    "es_resultado_oficial": bool(p.get("es_resultado_oficial")) if p else False,
+                    "competicion_nombre": str(cn or ""),
+                    "competicion_temporada": str(ct or ""),
+                    "comp_ref": comp_ref,
+                }
+            )
+
+        nt_career = ctx.nt_career_by_player_id.get(id_j, [])
+
+        # Distinct club seasons preserving order from player_career
+        seasons_list: list[tuple[str, str, int]] = []
+        if nt_career:
+            seasons_list.append((t_html(ctx, "competition_reprezentacija"), "national", 999))
+        seen_club_s: set[str] = set()
+        for r in player_career:
+            eq = str(r.get("equipo") or "")
+            ct = str(r.get("competicion_temporada") or "")
+            if eq != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" and ct and ct not in seen_club_s:
+                seen_club_s.add(ct)
+                seasons_list.append((ct, "club", _season_start_int(ct) or 0))
+        seasons_list.sort(key=lambda t: -t[2])
+
+        default_open_idx = 1
+        for idx_s, (_, stype, _) in enumerate(seasons_list, start=1):
+            if stype == "club":
+                default_open_idx = idx_s
+                break
+
+        def _render_match_row(row_m: dict[str, Any], *, is_nt: bool) -> str:
+            mid_s = row_m["id_partido"]
+            g_pl = ctx.goles_by_match_player.get((mid_s, id_j), ()) if mid_s else ()
+            t_pl = ctx.tarjetas_by_match_player.get((mid_s, id_j), ()) if mid_s else ()
+
+            is_canc = row_m["es_cancelado"] and not row_m["es_resultado_oficial"]
+            has_link = bool(mid_s) and not is_canc
+            if ctx.fix_broken_links and has_link and mid_s not in ctx.generated_match_ids:
+                has_link = False
+            row_cls = "match-list-row cancelled" if is_canc else ("match-list-row clickable-row" if has_link else "match-list-row")
+
+            score_suf = "*" if row_m["es_resultado_oficial"] else ""
+            pen_suf = (
+                f" ({fmt_int(row_m['penales_local'])}-{fmt_int(row_m['penales_visitante'])})"
+                if row_m["penales_local"] is not None and row_m["penales_visitante"] is not None
+                else ""
+            )
+            if is_canc:
+                score_html = t_html(ctx, "match_cancelled")
+            else:
+                gl_s = fmt_int(row_m["goles_local"])
+                gv_s = fmt_int(row_m["goles_visitante"])
+                score_html = f"<span>{escape_html_text(f'{gl_s}-{gv_s}{pen_suf}{score_suf}')}</span>"
+
+            cards_html = ""
+            if t_pl:
+                has_da = any(
+                    tj.get("tipo") == "Roja" and str(tj.get("motivo") or "") == "Doble amarilla"
+                    for tj in t_pl
+                )
+                has_dr = any(
+                    tj.get("tipo") == "Roja" and str(tj.get("motivo") or "") != "Doble amarilla"
+                    for tj in t_pl
+                )
+                has_y_only = not has_da and any(tj.get("tipo") == "Amarilla" for tj in t_pl)
+                c_parts = []
+                if has_y_only:
+                    c_parts.append('<span class="card-icon-table yellow"></span>')
+                if has_da:
+                    c_parts.append('<span class="card-icon-table yellow-red"></span>')
+                if has_dr:
+                    c_parts.append('<span class="card-icon-table red"></span>')
+                cards_html = "".join(c_parts)
+
+            cat_cell = (
+                f'<div class="cell-competition">{t_html(ctx, str(row_m["categoria"] or ""))}</div>'
+                if is_nt
+                else ""
+            )
+            mins_txt = "0" if row_m["minutos_jugados"] is None else fmt_int(row_m["minutos_jugados"])
+            inner = (
+                f'<div class="cell-date">{escape_html_text(str(row_m["fecha"] or ""))}</div>'
+                '<div class="cell-match">'
+                f'<span class="team-home">{entity_name_spans(ctx, row_m["local"])}{_small_logo(str(row_m["local"] or ""))}</span>'
+                f'<span class="match-score">{score_html}</span>'
+                f'<span class="team-away">{_small_logo(str(row_m["visitante"] or ""))}{entity_name_spans(ctx, row_m["visitante"])}</span>'
+                "</div>"
+                f"{cat_cell}"
+                f'<div class="cell-goals">{len(g_pl)}</div>'
+                f'<div class="cell-cards">{cards_html}</div>'
+                f'<div class="cell-minutes">{escape_html_text(mins_txt)}</div>'
+            )
+            if has_link and mid_s:
+                href = pjoin("..", CARPETAS["partidos"], f"{mid_s}.html")
+                return f'<a class="{row_cls}" href="{escape_html_attr(href)}">{inner}</a>'
+            return f'<div class="{row_cls}">{inner}</div>'
+
+        gk_by_comp_temp: dict[tuple[str, str], dict[str, Any]] = {}
+        for gkr in gk_player_comp:
+            k_gk = (str(gkr.get("competicion_nombre") or ""), str(gkr.get("competicion_temporada") or ""))
+            if k_gk not in gk_by_comp_temp:
+                gk_by_comp_temp[k_gk] = gkr
+
+        acc_items: list[str] = []
+        for s_idx, (s_name, s_type, _) in enumerate(seasons_list, start=1):
+            is_open = s_idx == default_open_idx
+            season_id_safe = f"{_RE_NON_ALNUM.sub('-', s_name.lower())}-{s_idx}"
+
+            if s_type == "national":
+                nt_trs = "".join(
+                    "<tr>"
+                    f'<td>{escape_html_text(str(st.get("categoria") or ""))}</td>'
+                    f'<td>{fmt_int(st.get("Played"))}</td>'
+                    f'<td>{fmt_int(st.get("Starter"))}</td>'
+                    f'<td>{fmt_int(st.get("Goals"))}</td>'
+                    f'<td>{fmt_int(st.get("Yellows"))}</td>'
+                    f'<td>{fmt_int(st.get("Reds"))}</td>'
+                    f'<td>{fmt_int(st.get("Minutes"))}</td>'
+                    "</tr>"
+                    for st in nt_career
+                )
+                stats_tab = (
+                    '<div class="table-scroll-wrapper"><table class="stats-table-season">'
+                    "<thead><tr>"
+                    f'<th>{t_html(ctx, "category_header")}</th><th>{t_html(ctx, "player_apps")}</th>'
+                    f'<th>{t_html(ctx, "player_starter")}</th><th>{t_html(ctx, "player_goals")}</th>'
+                    '<th><span class="card-icon-header yellow"></span></th>'
+                    '<th><span class="card-icon-header red"></span></th>'
+                    f'<th>{t_html(ctx, "player_mins")}</th>'
+                    f"</tr></thead><tbody>{nt_trs}</tbody></table></div>"
+                )
+
+                nt_matches = [
+                    m for m in partidos_det
+                    if m["es_partido_seleccion"] and m["equipo"] == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
+                ]
+                nt_matches.sort(key=lambda m: _date_desc_key(m["fecha_date"]))
+                cats_in_s = sorted(
+                    {str(m["categoria"]) for m in nt_matches if m["categoria"] is not None},
+                    key=uca_root_sort_key,
+                )
+                sub_btns = "".join(
+                    f'<button class="{"sub-tab-button active" if ci == 1 else "sub-tab-button"}"'
+                    f' data-season-id="{escape_html_attr(season_id_safe)}"'
+                    f' data-subtab-target="{escape_html_attr(cat)}">{escape_html_text(cat)}</button>'
+                    for ci, cat in enumerate(cats_in_s, start=1)
+                )
+                sub_panels: list[str] = []
+                for ci, cat in enumerate(cats_in_s, start=1):
+                    m_cat = [m for m in nt_matches if m["categoria"] == cat]
+                    rows_html = "".join(_render_match_row(m, is_nt=True) for m in m_cat)
+                    p_cls = "sub-tab-panel active" if ci == 1 else "sub-tab-panel"
+                    sub_panels.append(
+                        f'<div id="matches-{escape_html_attr(season_id_safe)}-{escape_html_attr(cat)}" class="{p_cls}">'
+                        '<div class="match-list-container match-list--national">'
+                        '<div class="match-list-header">'
+                        f'<div>{t_html(ctx, "team_header_date")}</div><div>{t_html(ctx, "match_header_match")}</div>'
+                        f'<div>{t_html(ctx, "category_header")}</div><div>{t_html(ctx, "player_goals")}</div>'
+                        f'<div>{t_html(ctx, "match_header_card")}</div><div>{t_html(ctx, "player_mins")}</div>'
+                        f"</div>{rows_html}</div></div>"
+                    )
+                matches_tab = f'<div class="sub-tab-nav">{sub_btns}</div>{"".join(sub_panels)}'
+            else:
+                st_season_rows = [
+                    r for r in player_career if str(r.get("competicion_temporada") or "") == s_name
+                ]
+                if use_gk_metrics:
+                    trs_s: list[str] = []
+                    for st in st_season_rows:
+                        cn = str(st.get("competicion_nombre") or "")
+                        eq = str(st.get("equipo") or "")
+                        comp_ref = ctx.comp_by_name_season.get((cn, s_name))
+                        cid = str(comp_ref["competicion_id"]) if comp_ref else ""
+                        comp_url = pjoin("..", CARPETAS["competiciones"], f"{cid}.html")
+                        team_url = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(eq)}.html")
+                        gk_m = gk_by_comp_temp.get((cn, s_name))
+                        ga_s = "-" if (gk_m is None or gk_m.get("GA") is None) else fmt_int(gk_m.get("GA"))
+                        cs_s = "-" if (gk_m is None or gk_m.get("CS") is None) else fmt_int(gk_m.get("CS"))
+                        comp_lbl = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(cn)
+                        trs_s.append(
+                            "<tr>"
+                            f'<td><a href="{escape_html_attr(comp_url)}">{comp_lbl}</a></td>'
+                            f'<td class="team-cell-with-logo">{_small_logo(eq)}<a href="{escape_html_attr(team_url)}">{entity_name_spans(ctx, eq)}</a></td>'
+                            f'<td>{fmt_int(st.get("Played"))}</td><td>{fmt_int(st.get("Starter"))}</td>'
+                            f"<td>{ga_s}</td><td>{cs_s}</td>"
+                            f'<td>{fmt_int(st.get("Yellows"))}</td><td>{fmt_int(st.get("Reds"))}</td>'
+                            f'<td>{fmt_int(st.get("Minutes"))}</td></tr>'
+                        )
+                    stats_tab = (
+                        '<div class="table-scroll-wrapper"><table class="stats-table-season">'
+                        "<thead><tr>"
+                        f'<th>{t_html(ctx, "player_competition")}</th><th>{t_html(ctx, "team_type")}</th>'
+                        f'<th>{t_html(ctx, "player_apps")}</th><th>{t_html(ctx, "player_starter")}</th>'
+                        f'<th>{t_html(ctx, "gk_ga")}</th><th>{t_html(ctx, "gk_cs")}</th>'
+                        '<th><span class="card-icon-header yellow"></span></th>'
+                        '<th><span class="card-icon-header red"></span></th>'
+                        f'<th>{t_html(ctx, "player_mins")}</th>'
+                        f'</tr></thead><tbody>{"".join(trs_s)}</tbody></table></div>'
+                    )
+                else:
+                    trs_s = []
+                    for st in st_season_rows:
+                        cn = str(st.get("competicion_nombre") or "")
+                        eq = str(st.get("equipo") or "")
+                        comp_ref = ctx.comp_by_name_season.get((cn, s_name))
+                        cid = str(comp_ref["competicion_id"]) if comp_ref else ""
+                        comp_url = pjoin("..", CARPETAS["competiciones"], f"{cid}.html")
+                        team_url = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(eq)}.html")
+                        comp_lbl = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(cn)
+                        trs_s.append(
+                            "<tr>"
+                            f'<td><a href="{escape_html_attr(comp_url)}">{comp_lbl}</a></td>'
+                            f'<td class="team-cell-with-logo">{_small_logo(eq)}<a href="{escape_html_attr(team_url)}">{entity_name_spans(ctx, eq)}</a></td>'
+                            f'<td>{fmt_int(st.get("Played"))}</td><td>{fmt_int(st.get("Starter"))}</td>'
+                            f'<td>{fmt_int(st.get("Goals"))}</td>'
+                            f'<td>{fmt_int(st.get("Yellows"))}</td><td>{fmt_int(st.get("Reds"))}</td>'
+                            f'<td>{fmt_int(st.get("Minutes"))}</td></tr>'
+                        )
+                    stats_tab = (
+                        '<div class="table-scroll-wrapper"><table class="stats-table-season">'
+                        "<thead><tr>"
+                        f'<th>{t_html(ctx, "player_competition")}</th><th>{t_html(ctx, "team_type")}</th>'
+                        f'<th>{t_html(ctx, "player_apps")}</th><th>{t_html(ctx, "player_starter")}</th>'
+                        f'<th>{t_html(ctx, "player_goals")}</th>'
+                        '<th><span class="card-icon-header yellow"></span></th>'
+                        '<th><span class="card-icon-header red"></span></th>'
+                        f'<th>{t_html(ctx, "player_mins")}</th>'
+                        f'</tr></thead><tbody>{"".join(trs_s)}</tbody></table></div>'
+                    )
+
+                m_season = [m for m in partidos_det if m["competicion_temporada"] == s_name]
+                comps_in_s: list[tuple[str, dict[str, Any]]] = []
+                seen_cid: set[str] = set()
+                for m in m_season:
+                    cr = m["comp_ref"]
+                    if cr is None:
+                        continue
+                    cid = str(cr["competicion_id"])
+                    if cid and cid not in seen_cid:
+                        seen_cid.add(cid)
+                        comps_in_s.append((cid, cr))
+
+                if comps_in_s:
+                    sub_btns = "".join(
+                        f'<button class="{"sub-tab-button active" if ci == 1 else "sub-tab-button"}"'
+                        f' data-season-id="{escape_html_attr(season_id_safe)}"'
+                        f' data-subtab-target="{escape_html_attr(cid)}">{comp_name_spans(ctx, cr)}</button>'
+                        for ci, (cid, cr) in enumerate(comps_in_s, start=1)
+                    )
+                    sub_panels = []
+                    for ci, (cid, _) in enumerate(comps_in_s, start=1):
+                        m_c = [
+                            m for m in m_season
+                            if m["comp_ref"] is not None and str(m["comp_ref"]["competicion_id"]) == cid
+                        ]
+                        m_c.sort(key=lambda m: _date_desc_key(m["fecha_date"]))
+                        rows_html = "".join(_render_match_row(m, is_nt=False) for m in m_c)
+                        p_cls = "sub-tab-panel active" if ci == 1 else "sub-tab-panel"
+                        sub_panels.append(
+                            f'<div id="matches-{escape_html_attr(season_id_safe)}-{escape_html_attr(cid)}" class="{p_cls}">'
+                            '<div class="match-list-container match-list--club">'
+                            '<div class="match-list-header">'
+                            f'<div>{t_html(ctx, "team_header_date")}</div><div>{t_html(ctx, "match_header_match")}</div>'
+                            f'<div>{t_html(ctx, "player_goals")}</div><div>{t_html(ctx, "match_header_card")}</div>'
+                            f'<div>{t_html(ctx, "player_mins")}</div>'
+                            f"</div>{rows_html}</div></div>"
+                        )
+                    matches_tab = f'<div class="sub-tab-nav">{sub_btns}</div>{"".join(sub_panels)}'
+                else:
+                    matches_tab = f'<p style="text-align:center;">{t_html(ctx, "player_no_matches")}</p>'
+
+            acc_cls = "season-accordion active" if is_open else "season-accordion"
+            c_style = "display: block;" if is_open else "display: none;"
+            # Notice: for national team s_name is HTML (from t_html), for club it's plain season string
+            s_title_html = s_name if s_type == "national" else escape_html_text(s_name)
+            acc_items.append(
+                f'<div class="{acc_cls}">'
+                f'<div class="season-header"><span class="season-header-title">{s_title_html}</span><span class="season-arrow"></span></div>'
+                f'<div class="season-content" style="{c_style}">'
+                '<div class="tab-nav">'
+                f'<button class="tab-button active" data-season-id="{escape_html_attr(season_id_safe)}" data-tab-target="stats">{t_html(ctx, "tab_stats")}</button>'
+                f'<button class="tab-button" data-season-id="{escape_html_attr(season_id_safe)}" data-tab-target="matches">{t_html(ctx, "tab_matches")}</button>'
+                "</div>"
+                f'<div id="stats-{escape_html_attr(season_id_safe)}" class="tab-panel active">{stats_tab}</div>'
+                f'<div id="matches-{escape_html_attr(season_id_safe)}" class="tab-panel">{matches_tab}</div>'
+                "</div></div>"
+            )
+
+        career_accordion_html = (
+            '<div class="season-accordion-container">'
+            f'<h3>{t_html(ctx, "player_stats_by_season")}</h3>'
+            f'{"".join(acc_items)}'
+            "</div>"
+        )
+
+    # --- 4. ASSEMBLE PAGE ---
+    p_spans = player_name_spans(ctx, id_j)
+    migas = crear_migas_pan(
+        [
+            (t_html(ctx, "menu_players"), f"../{ARCHIVOS['players']}.html"),
+            (p_spans, None),
+        ]
+    )
+    bio_html = f'<div class="player-bio">{"".join(info_items)}</div>' if info_items else ""
+    contenido = (
+        f"{migas}"
+        '<div class="player-profile-header-new">'
+        '<div class="player-name-container">'
+        f'<h2 class="player-name-new">{p_spans}</h2>'
+        f'{render_person_role_links(ctx, jugadora.get("PlayerName_mk"), "player", "..")}'
+        "</div>"
+        f"{bio_html}"
+        "</div>"
+        f"{stats_summary_card_html}"
+        f"{career_summary_table_html}"
+        f"{top_opponents_html}"
+        f"{career_accordion_html}"
+    )
+    return crear_pagina_html(
+        ctx,
+        contenido,
+        t_text(ctx, "site_title", "mk"),
+        path_to_assets="..",
+        current_page_id="players",
+        title_by_lang=title_map_for_player(ctx, jugadora),
+    )

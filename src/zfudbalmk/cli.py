@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import functools
+import http.server
 import json
 import subprocess
 import tempfile
@@ -9,11 +11,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .clock import Clock
 from .db import Database, create_db_snapshot, restore_db_snapshot
 from .db.repo import SKOPJE_TZ
 from .overrides import export_json_schemas, validate_project
+from .parity import compare_docs_trees, write_parity_report_html
 from .scraper.runner import ScrapeOptions, run_scrape
 from .scraper.state_machine import IdRange
+from .site import BuildOptions, build_site
 
 
 def migrate_from_jsonl(
@@ -203,6 +208,83 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _cmd_build(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    clk = Clock.fixed(args.now) if args.now else Clock.live()
+    opts = BuildOptions(
+        repo_root=root,
+        db_path=Path(args.db).resolve(),
+        out_dir=Path(args.out).resolve(),
+        clock=clk,
+        cdn_search_data_url=args.cdn_url,
+        minify=not args.no_minify,
+        minify_assets=args.minify_assets,
+        workers=args.workers,
+        clean=not args.no_clean,
+        run_linkcheck=not args.skip_linkcheck,
+        use_build_meta_js=not args.legacy_inline_ts,
+        fix_broken_links=not args.keep_legacy_404s,
+    )
+    report = build_site(opts)
+    print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    if report.linkcheck is not None and not report.linkcheck.ok:
+        return 1
+    return 0
+
+
+def _cmd_parity(args: argparse.Namespace) -> int:
+    sections = set(args.section) if args.section else None
+    report = compare_docs_trees(
+        Path(args.golden),
+        Path(args.docs),
+        sections=sections,
+        workers=args.workers,
+    )
+    print(report.summary_text())
+    if args.out:
+        out_p = Path(args.out)
+        write_parity_report_html(report, out_p)
+        print(f"HTML report written: {out_p}")
+    return 0 if report.ok else 1
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    serve_dir = Path(args.dir).resolve()
+    if not serve_dir.exists():
+        raise SystemExit(f"Directory does not exist: {serve_dir}")
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(serve_dir))
+    server = http.server.ThreadingHTTPServer((args.host, args.port), handler)
+    print(f"Serving {serve_dir} at http://{args.host}:{args.port}/ (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        server.server_close()
+    return 0
+
+
+def _cmd_bench(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    clk = Clock.fixed(args.now) if args.now else Clock.fixed("2026-12-28T12:00:00+01:00")
+    out_dir = Path(args.out).resolve() if args.out else Path(tempfile.mkdtemp(prefix="zfudbalmk_bench_"))
+    opts = BuildOptions(
+        repo_root=root,
+        db_path=Path(args.db).resolve(),
+        out_dir=out_dir,
+        clock=clk,
+        workers=args.workers,
+        minify=True,
+        clean=True,
+        run_linkcheck=True,
+    )
+    report = build_site(opts)
+    data = report.to_dict()
+    data["within_45s_target"] = report.timings_s.get("total", 999.0) <= 45.0
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+    return 0 if data["within_45s_target"] and (report.linkcheck is None or report.linkcheck.ok) else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="zfudbalmk")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -258,6 +340,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("--export-schemas", action="store_true")
     p_val.add_argument("--strict-legacy", action="store_true")
     p_val.set_defaults(func=_cmd_validate)
+
+    p_bld = sub.add_parser("build", help="Generate full static site into docs/")
+    p_bld.add_argument("--root", default=".")
+    p_bld.add_argument("--db", default="data/zfudbalmk.sqlite")
+    p_bld.add_argument("--out", default="docs")
+    p_bld.add_argument("--now", default=None, help="Fixed ISO timestamp (Europe/Skopje)")
+    p_bld.add_argument("--cdn-url", default=None, help="Override search_data.json CDN URL")
+    p_bld.add_argument("--no-minify", action="store_true")
+    p_bld.add_argument("--minify-assets", action="store_true", help="Use rcssmin/rjsmin on CSS/JS")
+    p_bld.add_argument("--no-clean", action="store_true")
+    p_bld.add_argument("--skip-linkcheck", action="store_true")
+    p_bld.add_argument("--legacy-inline-ts", action="store_true")
+    p_bld.add_argument("--keep-legacy-404s", action="store_true")
+    p_bld.add_argument("--workers", type=int, default=4)
+    p_bld.set_defaults(func=_cmd_build)
+
+    p_par = sub.add_parser("parity", help="Compare generated docs/ against R golden/docs/")
+    p_par.add_argument("--golden", default="golden/docs")
+    p_par.add_argument("--docs", default="docs")
+    p_par.add_argument("--out", default=None, help="Write HTML parity report path")
+    p_par.add_argument("--section", action="append", default=None)
+    p_par.add_argument("--workers", type=int, default=4)
+    p_par.set_defaults(func=_cmd_parity)
+
+    p_srv = sub.add_parser("serve", help="Serve generated static site locally")
+    p_srv.add_argument("--dir", default="docs")
+    p_srv.add_argument("--host", default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8000)
+    p_srv.set_defaults(func=_cmd_serve)
+
+    p_bnch = sub.add_parser("bench", help="Benchmark clean full site rebuild against 45s target")
+    p_bnch.add_argument("--root", default=".")
+    p_bnch.add_argument("--db", default="data/zfudbalmk.sqlite")
+    p_bnch.add_argument("--out", default=None)
+    p_bnch.add_argument("--now", default="2026-12-28T12:00:00+01:00")
+    p_bnch.add_argument("--workers", type=int, default=4)
+    p_bnch.set_defaults(func=_cmd_bench)
 
     return ap
 
