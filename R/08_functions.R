@@ -343,8 +343,8 @@ resolver_club_canonico <- function(nombre_vec, continuity_df = NULL) {
   if (length(res) == 0L) return(res)
   cdf <- if (!is.null(continuity_df)) {
     continuity_df
-  } else if (exists("club_continuity_df", inherits = TRUE)) {
-    get("club_continuity_df", inherits = TRUE)
+  } else if (exists("club_continuity_df", inherits = TRUE) && !is.null(club_continuity_df)) {
+    club_continuity_df
   } else {
     NULL
   }
@@ -375,8 +375,8 @@ obtener_aliases_club <- function(canon_name_mk, continuity_df = NULL) {
   if (is.na(canon) || !nzchar(trimws(canon))) return(character(0))
   cdf <- if (!is.null(continuity_df)) {
     continuity_df
-  } else if (exists("club_continuity_df", inherits = TRUE)) {
-    get("club_continuity_df", inherits = TRUE)
+  } else if (exists("club_continuity_df", inherits = TRUE) && !is.null(club_continuity_df)) {
+    club_continuity_df
   } else {
     NULL
   }
@@ -401,8 +401,8 @@ obtener_historial_nombres_club <- function(canon_name_mk, continuity_df = NULL) 
   if (is.na(canon) || !nzchar(trimws(canon))) return(empty_tb)
   cdf <- if (!is.null(continuity_df)) {
     continuity_df
-  } else if (exists("club_continuity_df", inherits = TRUE)) {
-    get("club_continuity_df", inherits = TRUE)
+  } else if (exists("club_continuity_df", inherits = TRUE) && !is.null(club_continuity_df)) {
+    club_continuity_df
   } else {
     NULL
   }
@@ -593,8 +593,8 @@ crear_barra_utilidades <- function() {
 #' @param path_to_assets Relative path to the root docs/ directory.
 #' @return An htmltools `footer` object.
 crear_footer_html <- function(path_to_assets = ".") {
-  iso_ts <- if (exists("BUILD_TIMESTAMP_ISO", inherits = TRUE)) get("BUILD_TIMESTAMP_ISO", inherits = TRUE) else format(Sys.time(), tz = "UTC", format = "%Y-%m-%dT%H:%M:%SZ")
-  display_ts <- if (exists("BUILD_TIMESTAMP_MK", inherits = TRUE)) get("BUILD_TIMESTAMP_MK", inherits = TRUE) else format(Sys.time(), tz = "Europe/Skopje", format = "%Y-%m-%d · %H:%M %Z")
+  iso_ts <- if (exists("BUILD_TIMESTAMP_ISO", inherits = TRUE) && !is.null(BUILD_TIMESTAMP_ISO)) BUILD_TIMESTAMP_ISO else format(Sys.time(), tz = "UTC", format = "%Y-%m-%dT%H:%M:%SZ")
+  display_ts <- if (exists("BUILD_TIMESTAMP_MK", inherits = TRUE) && !is.null(BUILD_TIMESTAMP_MK)) BUILD_TIMESTAMP_MK else format(Sys.time(), tz = "Europe/Skopje", format = "%Y-%m-%d · %H:%M %Z")
 
   tags$footer(
     class = "site-footer",

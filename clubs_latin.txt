@@ -4,3 +4,4 @@
 "Башкими Љуботен","Bashkimi Luboten"
 "Шкупи","Shkupi"
 "Топ Грлс","Top Girls"
+"ССК 1965","SSK 1965"

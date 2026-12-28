@@ -1,6 +1,11 @@
 #### 13. HTML PAGE GENERATION (OPTIMIZED ARCHITECTURE) ####
 
 if (hubo_cambios) {
+  # Garantizar la existencia de club_continuity_df como símbolo global para workers multisession
+  if (!exists("club_continuity_df", inherits = TRUE)) {
+    club_continuity_df <- NULL
+  }
+
   # --- Parallelization and progress bar setup ---
   n_workers <- min(4, max(1, parallel::detectCores() - 1))
   plan(multisession, workers = n_workers)
@@ -5410,20 +5415,31 @@ normalize_team_name <- function(x) {
         })
       }
 
-      # Limpiar páginas obsoletas de nombres antiguos de club (ahora unificados en la ficha canónica)
+      # Generar páginas ligeras de redirección para nombres antiguos de club (evita 404 en local y enlaces antiguos)
       if (exists("club_continuity_df") && !is.null(club_continuity_df) && nrow(club_continuity_df) > 0L) {
         old_alias_names <- unique(club_continuity_df$old_name)
         for (old_nm in old_alias_names) {
           canon_nm <- resolver_club_canonico(old_nm)
           if (!is.na(old_nm) && nzchar(old_nm) && old_nm != canon_nm) {
-            stale_slug <- generar_id_seguro(old_nm)
+            old_slug <- generar_id_seguro(old_nm)
             canon_slug <- generar_slug_club(canon_nm)
-            if (stale_slug != canon_slug) {
-              stale_path <- file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$timovi, paste0(stale_slug, ".html"))
-              if (file.exists(stale_path)) {
-                unlink(stale_path)
-                message(paste("   > Removed stale alias team profile:", basename(stale_path)))
-              }
+            if (old_slug != canon_slug) {
+              redirect_path <- file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$timovi, paste0(old_slug, ".html"))
+              target_file <- paste0(canon_slug, ".html")
+              redirect_html <- paste0(
+                '<!DOCTYPE html>\n<html lang="mk">\n<head>\n',
+                '  <meta charset="UTF-8">\n',
+                '  <meta name="robots" content="noindex">\n',
+                '  <link rel="canonical" href="', target_file, '">\n',
+                '  <meta http-equiv="refresh" content="0; url=', target_file, '">\n',
+                '  <title>Redirecting…</title>\n',
+                '  <script>window.location.replace("', target_file, '" + window.location.search + window.location.hash);</script>\n',
+                '</head>\n<body>\n',
+                '  <p><a href="', target_file, '">', target_file, '</a></p>\n',
+                '</body>\n</html>\n'
+              )
+              writeLines(redirect_html, redirect_path, useBytes = TRUE)
+              message(paste("   > Generated alias redirect:", basename(redirect_path), "->", target_file))
             }
           }
         }

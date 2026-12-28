@@ -7,6 +7,33 @@
       "**/.*",
       "**/node_modules/**"
     ],
+    "redirects": [
+      {
+        "source": "/timovi/dragon.html",
+        "destination": "/timovi/skopje_2014.html",
+        "type": 301
+      },
+      {
+        "source": "/timovi/tiverija.html",
+        "destination": "/timovi/brera_tiverija.html",
+        "type": 301
+      },
+      {
+        "source": "/timovi/tiverija_strumica.html",
+        "destination": "/timovi/brera_tiverija.html",
+        "type": 301
+      },
+      {
+        "source": "/timovi/konzuli.html",
+        "destination": "/timovi/pelister.html",
+        "type": 301
+      },
+      {
+        "source": "/timovi/tetova_2017.html",
+        "destination": "/timovi/shkendija.html",
+        "type": 301
+      }
+    ],
     "headers": [
       {
         "source": "/assets/style.css",
