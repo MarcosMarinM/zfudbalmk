@@ -336,3 +336,37 @@ def test_cancelled_matches_placeholders_odd_league_and_mutual_dedup() -> None:
     assert placeholders[0]["visitante"] == "Тим А"
     assert placeholders[0]["es_cancelado"] is True
     assert placeholders[0]["es_retirado"] is True
+
+
+def test_staff_doctor_titles_reversed_conv_and_empty_stadium() -> None:
+    m = _sample_raw_match("8001")
+    m["estadio"] = ","
+    m["partido_info"]["estadio"] = ","
+    m["staff_local"] = [
+        {"rol": "doctor", "nombre": "Др. Милан Гудев"},
+        {"rol": "doctor", "nombre": "Др.лазе Митев"},
+        {"rol": "doctor", "nombre": "Манасиев Д-Р. Оливер"},
+        {"rol": "security_commissioner", "nombre": "Свр Битола"},
+        {"rol": "club_representative", "nombre": "Злате Ѓоргиевски"},
+    ]
+    m["staff_visitante"] = [
+        {"rol": "doctor", "nombre": "Др. Тодоровдки ?Горан"},
+    ]
+    dicts = _empty_dicts(
+        mapa_conversiones={
+            "ѓоргиевски злате": "Ѓорѓиевски Злате",
+            "тодоровдки горан": "Тодоровски Горан",
+        }
+    )
+    pipe = run_pipeline_from_matches([m], dicts)
+    est = next(e for e in pipe.estadios_df if e["id_partido"] == "8001")
+    assert est["estadio"] is None
+
+    staff_names = {s["nombre"] for s in pipe.staff_df if s["id_partido"] == "8001"}
+    assert staff_names == {
+        "Милан Гудев",
+        "Лазе Митев",
+        "Оливер Манасиев",
+        "Злате Ѓорѓиевски",
+        "Горан Тодоровски",
+    }

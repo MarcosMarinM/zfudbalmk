@@ -152,7 +152,7 @@ mk,sq,es,en
 Прилеп,Prilepi,Prilep,Prilep
 Пробиштип,Probishtipi,Probištip,Probištip
 Пршовце,Përshoci,Pršovce,Pršovce
-Ржаничино,Rzhaniçina,R'žaničino,R'žaničino
+Ржаничино,Rzhaniçina,Ržaničino,Ržaničino
 Радолишта,Radolishti,Radolišta,Radolišta
 Радовиш,Radovishti,Radoviš,Radoviš
 Радово,Radova,Radovo,Radovo

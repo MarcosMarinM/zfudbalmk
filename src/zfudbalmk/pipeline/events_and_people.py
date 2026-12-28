@@ -46,6 +46,29 @@ _RELIABLE_STAFF_ROLES = frozenset(
 )
 _ADMIN_STAFF_ROLES = frozenset({"administrator", "club_representative", "security_commissioner"})
 
+_RE_STAFF_DR_GLUED = re.compile(
+    r"(?<![А-Яа-яЃЅЈЉЊЌЏѓѕјљњќџ])(?:д-р\.?|др[.,])\s*",
+    re.IGNORECASE,
+)
+_RE_STAFF_DR_WORD = re.compile(
+    r"(?:^|\s)(?:д-р\.?|др\.?|д\s+р)(?=\s|$)",
+    re.IGNORECASE,
+)
+_RE_STAFF_STRAY_Q = re.compile(r"^\?+|\s+\?")
+_NON_PERSON_STAFF_KEYS = frozenset({"свр битола", "битола свр"})
+
+
+def _clean_staff_raw_name(name: str) -> str:
+    """Strip stray question marks and doctor prefixes/suffixes (Д-р / Др.) from raw staff names."""
+    s = _RE_STAFF_STRAY_Q.sub(" ", name)
+    s = _RE_STAFF_DR_GLUED.sub(" ", s)
+    s = _RE_STAFF_DR_WORD.sub(" ", s)
+    words = [
+        w[0].upper() + w[1:] if (w and w[0].islower() and any(ch.isalpha() for ch in w)) else w
+        for w in s.split()
+    ]
+    return " ".join(words)
+
 
 def _mapear_clave_uloga(rol_raw: str | None) -> str | None:
     if rol_raw is None or str(rol_raw).strip() == "":
@@ -230,6 +253,8 @@ def build_estadios_df(
             continue
         mid = str(pi.get("id_partido"))
         est = res.get("estadio") if res.get("estadio") is not None else pi.get("estadio")
+        if isinstance(est, str) and not any(ch.isalnum() for ch in est):
+            est = None
         p = partidos_by_id.get(mid)
         loc = p.get("local") if p is not None else None
         vis = p.get("visitante") if p is not None else None
@@ -315,10 +340,21 @@ def build_staff_df(
         if not r["_override_no_reorder"]:
             if is_latin(nm_s):
                 nm_s = latin_to_cyrillic_pipeline(nm_s) or nm_s
-            if conv:
-                k = normalize_for_join(nm_s)
-                if k is not None and k in conv:
+            nm_s = _clean_staff_raw_name(nm_s)
+            if not nm_s:
+                continue
+            k = normalize_for_join(nm_s)
+            if k in _NON_PERSON_STAFF_KEYS:
+                continue
+            if conv and k is not None:
+                if k in conv:
                     nm_s = conv[k]
+                else:
+                    k_parts = k.split()
+                    if len(k_parts) == 2:
+                        k_rev = f"{k_parts[1]} {k_parts[0]}"
+                        if k_rev in conv:
+                            nm_s = conv[k_rev]
             nm_s = reordenar_nombre_idempotente(nm_s) or nm_s
         rol = _STAFF_ROLE_FIX.get(r.get("rol") or "", r.get("rol"))
 

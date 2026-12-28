@@ -40,6 +40,15 @@ def _lat_to_cyr_if_latin(val: Any) -> Any:
     return val
 
 
+def _clean_estadio_val(val: Any) -> Any:
+    if not isinstance(val, str):
+        return val
+    s = val.strip()
+    if not s or not any(ch.isalnum() for ch in s):
+        return None
+    return val
+
+
 def _apply_conv_val(val: Any, conv_map: dict[str, str]) -> Any:
     if not isinstance(val, str) or not conv_map:
         return val
@@ -126,12 +135,14 @@ def normalize_raw_matches(
             pi["local"] = _lat_to_cyr_if_latin(pi.get("local"))
             pi["visitante"] = _lat_to_cyr_if_latin(pi.get("visitante"))
             if pi.get("estadio") is not None:
-                pi["estadio"] = _lat_to_cyr_if_latin(pi.get("estadio"))
+                pi["estadio"] = _clean_estadio_val(_lat_to_cyr_if_latin(pi.get("estadio")))
             res["partido_info"] = pi
 
             for f in _LATIN_TOP_FIELDS:
                 if f in res and res[f] is not None:
                     res[f] = _lat_to_cyr_if_latin(res[f])
+            if "estadio" in res:
+                res["estadio"] = _clean_estadio_val(res["estadio"])
 
             for lkey in ("alineacion_local", "alineacion_visitante"):
                 lst = res.get(lkey)
