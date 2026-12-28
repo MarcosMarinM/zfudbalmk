@@ -100,7 +100,7 @@ jobs:
 
       - name: Compare against R docs-cache.tar.gz (read-only)
         id: parity-check
-        if: inputs.compare_with_r != false
+        if: github.event_name != 'workflow_dispatch' || inputs.compare_with_r == true
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -130,7 +130,7 @@ jobs:
           retention-days: 14
 
       - name: Deploy to Firebase Hosting preview channel (expires 7d)
-        if: inputs.deploy_preview != false && env.FIREBASE_SA_SET == 'true'
+        if: (github.event_name != 'workflow_dispatch' || inputs.deploy_preview == true) && env.FIREBASE_SA_SET == 'true'
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: '${{ secrets.GITHUB_TOKEN }}'

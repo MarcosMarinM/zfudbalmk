@@ -79,6 +79,8 @@ def test_production_workflow_invariants() -> None:
     for line_no, line in enumerate(text.splitlines(), start=1):
         if re.match(r"^\s*if:\s*", line):
             assert "secrets." not in line, f"Line {line_no}: GitHub Actions forbids secrets.* inside if:"
+            # On push/schedule, unset inputs coerce to false in GitHub Actions expressions
+            assert "!= false" not in line, f"Line {line_no}: avoid '!= false' on inputs (fails on push)"
 
     # Triggers: weekend 10-min cron, weekday cron, off-season cron, main push with paths, workflow_dispatch
     assert "*/10 10-19 * 2-5,8-11 0,5,6" in text
@@ -117,6 +119,8 @@ def test_shadow_preview_workflow_isolation_invariants() -> None:
     for line_no, line in enumerate(text.splitlines(), start=1):
         if re.match(r"^\s*if:\s*", line):
             assert "secrets." not in line, f"Line {line_no}: GitHub Actions forbids secrets.* inside if:"
+            # On push/schedule, unset inputs coerce to false in GitHub Actions expressions
+            assert "!= false" not in line, f"Line {line_no}: avoid '!= false' on inputs (fails on push)"
 
     # Must run on refactor/python-sqlite + workflow_dispatch only (no schedule on branch)
     assert "refactor/python-sqlite" in text
