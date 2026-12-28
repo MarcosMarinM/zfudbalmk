@@ -1025,6 +1025,652 @@ if (hubo_cambios) {
       crear_pagina_html(contenido_about, t("site_title"), ".", script_password_lang, "about", title_by_lang = title_map_for_key("about_page_title")),
       file = path_to_about_page
     )
+
+    # --- GENERATE RECORDS & HONOURS PAGE (rekordi.html) ---
+    path_to_records_page <- file.path(RUTA_SALIDA_RAIZ, paste0(nombres_archivos_traducidos$records, ".html"))
+    message("     > Generating: ", basename(path_to_records_page))
+
+    # Precompute base match metadata with categories & canonical clubs
+    rec_skip_players <- if (exists("player_ids_to_skip")) as.character(player_ids_to_skip) else character(0)
+    rec_skip_refs <- if (exists("referee_ids_to_skip")) as.character(referee_ids_to_skip) else character(0)
+    rec_skip_stadiums <- if (exists("stadium_ids_to_skip")) as.character(stadium_ids_to_skip) else character(0)
+    rec_skip_staff <- if (exists("staff_names_to_skip")) as.character(staff_names_to_skip) else character(0)
+
+    rec_comp_lookup <- competiciones_unicas_df %>%
+      filter(competicion_id != "reprezentacija") %>%
+      select(competicion_id, competicion_nombre, competicion_temporada, categoria, starts_with("nombre_completo_")) %>%
+      distinct(competicion_nombre, competicion_temporada, .keep_all = TRUE)
+
+    rec_partidos_base <- partidos_df %>%
+      filter(
+        !is.na(id_partido),
+        nzchar(trimws(as.character(id_partido))),
+        !str_detect(tolower(as.character(competicion_nombre)), "\u043f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438"),
+        !(es_programado %in% TRUE),
+        !is.na(goles_local),
+        !is.na(goles_visitante)
+      ) %>%
+      mutate(
+        es_canc_eff = coalesce(as.logical(es_cancelado), FALSE),
+        es_ofic_eff = coalesce(as.logical(es_resultado_oficial), FALSE),
+        is_official_played = !(es_canc_eff & !es_ofic_eff),
+        is_clean_played = !es_canc_eff & !es_ofic_eff,
+        cat_key = obtener_clave_categoria_partido(categoria, competicion_nombre),
+        is_prva = (competicion_nombre == "\u041f\u0440\u0432\u0430 \u0416\u0424\u041b"),
+        fecha_date = suppressWarnings(as.Date(trimws(as.character(fecha)), format = "%d.%m.%Y")),
+        season_num = coalesce(suppressWarnings(as.integer(substr(as.character(competicion_temporada), 1, 2))), 0L),
+        jornada_int = coalesce(suppressWarnings(as.integer(jornada)), 0L),
+        local_canon = resolver_club_canonico(local),
+        visitante_canon = resolver_club_canonico(visitante)
+      ) %>%
+      filter(is_official_played) %>%
+      left_join(
+        rec_comp_lookup %>% select(competicion_nombre, competicion_temporada, competicion_id, starts_with("nombre_completo_")),
+        by = c("competicion_nombre", "competicion_temporada")
+      )
+
+    # Precompute honours across all finished non-abandoned competitions (excluding friendlies, play-offs, cup elims)
+    rec_honours_raw <- map_dfr(seq_len(nrow(competiciones_archivo)), function(idx) {
+      comp_r <- competiciones_archivo[idx, ]
+      cn_low <- tolower(as.character(comp_r$competicion_nombre[1]))
+      if (str_detect(cn_low, "\u0431\u0430\u0440\u0430\u0436|\u043f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438|\u0435\u043b\u0438\u043c\u0438\u043d\u0430\u0446")) return(NULL)
+      ch <- obtener_campeon_competicion(comp_r)
+      if (is.null(ch) || !is.null(ch$status_key) || is.na(ch$team) || !nzchar(trimws(ch$team))) return(NULL)
+      cat_k <- obtener_clave_categoria_partido(comp_r$categoria[1], comp_r$competicion_nombre[1])
+      t_type <- if (es_competicion_copa(comp_r$competicion_nombre[1])) {
+        "cup"
+      } else if (comp_r$competicion_nombre[1] == "\u041f\u0440\u0432\u0430 \u0416\u0424\u041b") {
+        "prva"
+      } else if (comp_r$competicion_nombre[1] == "\u0412\u0442\u043e\u0440\u0430 \u0416\u0424\u041b") {
+        "vtora"
+      } else if (cat_k == "category_youth") {
+        "youth"
+      } else if (cat_k == "category_cadet") {
+        "cadet"
+      } else {
+        "other"
+      }
+      grp_m <- str_match(as.character(comp_r$competicion_nombre[1]), "\\(([^)]*)\\)\\s*$")[, 2]
+      season_lbl <- if (!is.na(grp_m) && nzchar(grp_m)) {
+        paste0(comp_r$competicion_temporada[1], " (", grp_m, ")")
+      } else {
+        as.character(comp_r$competicion_temporada[1])
+      }
+      tibble(
+        club_canon = resolver_club_canonico(ch$team),
+        trophy_type = t_type,
+        season = as.character(comp_r$competicion_temporada[1]),
+        season_lbl = season_lbl,
+        season_num = coalesce(suppressWarnings(as.integer(substr(as.character(comp_r$competicion_temporada[1]), 1, 2))), 0L)
+      )
+    })
+
+    rec_club_link <- function(club_mk) {
+      tags$a(
+        href = file.path(nombres_carpetas_relativos$timovi, paste0(generar_slug_club(club_mk), ".html")),
+        class = "records-club-cell",
+        get_logo_tag(club_mk, path_to_root = ".", css_class = "mini-logo", width = 18L, height = 18L),
+        entity_name_spans(club_mk)
+      )
+    }
+
+    rec_box <- function(title_key, table_el) {
+      tags$div(
+        class = "records-box",
+        tags$h4(class = "records-box-header", t_html(title_key)),
+        table_el
+      )
+    }
+
+    rec_compute_streaks <- function(p_df, mode = c("win", "unbeaten"), top_n = 8L) {
+      mode <- match.arg(mode)
+      if (nrow(p_df) == 0L) return(tibble())
+      home_r <- p_df %>%
+        transmute(
+          club = local_canon,
+          fecha_date = fecha_date,
+          season = as.character(competicion_temporada),
+          season_num = season_num,
+          jornada_int = jornada_int,
+          id_partido = id_partido,
+          ok = if (mode == "win") goles_local > goles_visitante else goles_local >= goles_visitante
+        )
+      away_r <- p_df %>%
+        transmute(
+          club = visitante_canon,
+          fecha_date = fecha_date,
+          season = as.character(competicion_temporada),
+          season_num = season_num,
+          jornada_int = jornada_int,
+          id_partido = id_partido,
+          ok = if (mode == "win") goles_visitante > goles_local else goles_visitante >= goles_local
+        )
+      all_r <- bind_rows(home_r, away_r) %>%
+        filter(!is.na(club), nzchar(club), !is.na(ok)) %>%
+        arrange(club, fecha_date, season_num, jornada_int, id_partido)
+
+      clubs_u <- unique(all_r$club)
+      runs <- map_dfr(clubs_u, function(cl) {
+        sub <- all_r %>% filter(club == cl)
+        if (nrow(sub) < 3L) return(NULL)
+        r <- rle(sub$ok)
+        ends <- cumsum(r$lengths)
+        starts <- ends - r$lengths + 1L
+        keep_idx <- which(r$values & r$lengths >= 3L)
+        if (length(keep_idx) == 0L) return(NULL)
+        tibble(
+          club = cl,
+          streak = r$lengths[keep_idx],
+          s_start = sub$season[starts[keep_idx]],
+          s_end = sub$season[ends[keep_idx]],
+          d_end = sub$fecha_date[ends[keep_idx]]
+        )
+      })
+      if (nrow(runs) == 0L) return(tibble())
+      runs %>%
+        mutate(
+          period = if_else(s_start == s_end, s_start, paste0(s_start, "\u2013", s_end))
+        ) %>%
+        arrange(desc(streak), desc(d_end), club) %>%
+        head(top_n)
+    }
+
+    build_records_panel_html <- function(scope_key) {
+      p_scope <- switch(
+        scope_key,
+        prva   = rec_partidos_base %>% filter(is_prva),
+        senior = rec_partidos_base %>% filter(cat_key == "category_senior"),
+        youth  = rec_partidos_base %>% filter(cat_key == "category_youth"),
+        cadet  = rec_partidos_base %>% filter(cat_key == "category_cadet"),
+        rec_partidos_base
+      )
+      p_clean <- p_scope %>% filter(is_clean_played)
+      scope_ids_clean <- unique(p_clean$id_partido)
+      scope_comp_ids <- unique(na.omit(p_scope$competicion_id))
+
+      # --- 1. HONOURS TABLE ---
+      honours_block <- NULL
+      if (nrow(rec_honours_raw) > 0L) {
+        if (scope_key == "senior") {
+          h_sen <- rec_honours_raw %>% filter(trophy_type %in% c("prva", "cup", "vtora"))
+          if (nrow(h_sen) > 0L) {
+            h_sum <- h_sen %>%
+              group_by(club_canon) %>%
+              summarise(
+                prva = sum(trophy_type == "prva"),
+                cup = sum(trophy_type == "cup"),
+                vtora = sum(trophy_type == "vtora"),
+                total = n(),
+                .groups = "drop"
+              ) %>%
+              arrange(desc(total), desc(prva), desc(cup), desc(vtora), club_canon) %>%
+              mutate(rk = min_rank(desc(total)))
+            honours_block <- rec_box(
+              "records_honours_title",
+              tags$div(
+                class = "table-scroll-wrapper",
+                tags$table(
+                  class = "records-table",
+                  tags$thead(tags$tr(
+                    tags$th(class = "rec-rank", "#"),
+                    tags$th(t_html("records_col_club")),
+                    tags$th(class = "rec-num", t_html("records_col_first_league")),
+                    tags$th(class = "rec-num", t_html("records_col_cup")),
+                    tags$th(class = "rec-num", t_html("records_col_second_league")),
+                    tags$th(class = "rec-val", t_html("records_col_total"))
+                  )),
+                  tags$tbody(map(seq_len(nrow(h_sum)), function(i) {
+                    r <- h_sum[i, ]
+                    tags$tr(
+                      tags$td(class = "rec-rank", r$rk),
+                      tags$td(class = "rec-main", rec_club_link(r$club_canon)),
+                      tags$td(class = "rec-num", if (r$prva > 0L) r$prva else "\u2013"),
+                      tags$td(class = "rec-num", if (r$cup > 0L) r$cup else "\u2013"),
+                      tags$td(class = "rec-num", if (r$vtora > 0L) r$vtora else "\u2013"),
+                      tags$td(class = "rec-val", r$total)
+                    )
+                  }))
+                )
+              )
+            )
+          }
+        } else {
+          h_sub <- rec_honours_raw %>% filter(trophy_type == scope_key)
+          if (nrow(h_sub) > 0L) {
+            h_sum <- h_sub %>%
+              arrange(season_num, season_lbl) %>%
+              group_by(club_canon) %>%
+              summarise(
+                titles = n(),
+                seasons_txt = paste(season_lbl, collapse = ", "),
+                .groups = "drop"
+              ) %>%
+              arrange(desc(titles), club_canon) %>%
+              mutate(rk = min_rank(desc(titles)))
+            honours_block <- rec_box(
+              "records_honours_title",
+              tags$div(
+                class = "table-scroll-wrapper",
+                tags$table(
+                  class = "records-table",
+                  tags$thead(tags$tr(
+                    tags$th(class = "rec-rank", "#"),
+                    tags$th(t_html("records_col_club")),
+                    tags$th(t_html("records_col_seasons")),
+                    tags$th(class = "rec-val", t_html("records_col_titles"))
+                  )),
+                  tags$tbody(map(seq_len(nrow(h_sum)), function(i) {
+                    r <- h_sum[i, ]
+                    tags$tr(
+                      tags$td(class = "rec-rank", r$rk),
+                      tags$td(class = "rec-main", rec_club_link(r$club_canon)),
+                      tags$td(class = "rec-sub", style = "display:table-cell;", r$seasons_txt),
+                      tags$td(class = "rec-val", r$titles)
+                    )
+                  }))
+                )
+              )
+            )
+          }
+        }
+      }
+
+      # --- 2. INDIVIDUAL PLAYER RECORDS ---
+      ap_scope <- apariciones_df %>%
+        filter(id_partido %in% scope_ids_clean, !is.na(id), !(id %in% rec_skip_players)) %>%
+        mutate(equipo_canon = resolver_club_canonico(equipo))
+
+      player_main_club <- if (nrow(ap_scope) > 0L) {
+        ap_scope %>%
+          filter(!is.na(equipo_canon), nzchar(equipo_canon)) %>%
+          count(id, equipo_canon, sort = TRUE) %>%
+          group_by(id) %>%
+          slice(1) %>%
+          ungroup() %>%
+          select(id, main_club = equipo_canon)
+      } else {
+        tibble(id = character(), main_club = character())
+      }
+
+      player_apps_sum <- if (nrow(ap_scope) > 0L) {
+        ap_scope %>%
+          group_by(id) %>%
+          summarise(
+            Played = n_distinct(id_partido),
+            Minutes = sum(minutos_jugados, na.rm = TRUE),
+            .groups = "drop"
+          )
+      } else {
+        tibble(id = character(), Played = integer(), Minutes = numeric())
+      }
+
+      gol_scope <- goles_df_unificado %>%
+        filter(id_partido %in% scope_ids_clean, !is.na(id), !(id %in% rec_skip_players), tipo == "Normal")
+
+      # 2a. All-time top scorers
+      top_scorers_df <- if (nrow(gol_scope) > 0L) {
+        gol_scope %>%
+          count(id, name = "Goals") %>%
+          left_join(player_apps_sum, by = "id") %>%
+          left_join(player_main_club, by = "id") %>%
+          left_join(jugadoras_stats_df %>% select(id, starts_with("PlayerName_")), by = "id") %>%
+          filter(!is.na(PlayerName_mk)) %>%
+          arrange(desc(Goals), Played, PlayerName_mk) %>%
+          head(10L) %>%
+          mutate(rk = min_rank(desc(Goals)))
+      } else {
+        tibble()
+      }
+
+      box_top_scorers <- rec_box(
+        "records_top_scorers",
+        if (nrow(top_scorers_df) == 0L) tags$p(class = "records-empty", t_html("records_no_data")) else tags$table(
+          class = "records-table",
+          tags$thead(tags$tr(
+            tags$th(class = "rec-rank", "#"),
+            tags$th(t_html("menu_players")),
+            tags$th(class = "rec-num", t_html("records_col_matches")),
+            tags$th(class = "rec-val", t_html("records_col_goals"))
+          )),
+          tags$tbody(map(seq_len(nrow(top_scorers_df)), function(i) {
+            r <- top_scorers_df[i, ]
+            tags$tr(
+              tags$td(class = "rec-rank", r$rk),
+              tags$td(
+                class = "rec-main",
+                tags$a(href = file.path(nombres_carpetas_relativos$jugadoras, paste0(r$id, ".html")), player_name_spans_from_row(r)),
+                if (!is.na(r$main_club)) tags$span(class = "rec-sub", entity_name_spans(r$main_club)) else NULL
+              ),
+              tags$td(class = "rec-num", coalesce(as.integer(r$Played), 0L)),
+              tags$td(class = "rec-val", r$Goals)
+            )
+          }))
+        )
+      )
+
+      # 2b. Most appearances
+      most_apps_df <- if (nrow(player_apps_sum) > 0L) {
+        player_apps_sum %>%
+          left_join(player_main_club, by = "id") %>%
+          left_join(jugadoras_stats_df %>% select(id, starts_with("PlayerName_")), by = "id") %>%
+          filter(!is.na(PlayerName_mk)) %>%
+          arrange(desc(Played), desc(Minutes), PlayerName_mk) %>%
+          head(10L) %>%
+          mutate(rk = min_rank(desc(Played)))
+      } else {
+        tibble()
+      }
+
+      box_most_apps <- rec_box(
+        "records_most_apps",
+        if (nrow(most_apps_df) == 0L) tags$p(class = "records-empty", t_html("records_no_data")) else tags$table(
+          class = "records-table",
+          tags$thead(tags$tr(
+            tags$th(class = "rec-rank", "#"),
+            tags$th(t_html("menu_players")),
+            tags$th(class = "rec-num", t_html("player_mins")),
+            tags$th(class = "rec-val", t_html("records_col_matches"))
+          )),
+          tags$tbody(map(seq_len(nrow(most_apps_df)), function(i) {
+            r <- most_apps_df[i, ]
+            tags$tr(
+              tags$td(class = "rec-rank", r$rk),
+              tags$td(
+                class = "rec-main",
+                tags$a(href = file.path(nombres_carpetas_relativos$jugadoras, paste0(r$id, ".html")), player_name_spans_from_row(r)),
+                if (!is.na(r$main_club)) tags$span(class = "rec-sub", entity_name_spans(r$main_club)) else NULL
+              ),
+              tags$td(class = "rec-num", formatC(round(coalesce(r$Minutes, 0)), format = "d", big.mark = " ")),
+              tags$td(class = "rec-val", r$Played)
+            )
+          }))
+        )
+      )
+
+      # 2c. Most goals in a single season (per competition edition)
+      best_season_df <- if (nrow(stats_goleadoras_por_comp_df) > 0L && length(scope_comp_ids) > 0L) {
+        stats_goleadoras_por_comp_df %>%
+          filter(competicion_id %in% scope_comp_ids, !(id %in% rec_skip_players), Goals > 0) %>%
+          left_join(jugadoras_stats_df %>% select(id, starts_with("PlayerName_")), by = "id") %>%
+          left_join(rec_comp_lookup %>% select(competicion_id, starts_with("nombre_completo_")), by = "competicion_id") %>%
+          filter(!is.na(PlayerName_mk)) %>%
+          arrange(desc(Goals), desc(competicion_temporada), PlayerName_mk) %>%
+          head(10L) %>%
+          mutate(rk = min_rank(desc(Goals)))
+      } else {
+        tibble()
+      }
+
+      box_best_season <- rec_box(
+        "records_best_season_scorers",
+        if (nrow(best_season_df) == 0L) tags$p(class = "records-empty", t_html("records_no_data")) else tags$table(
+          class = "records-table",
+          tags$thead(tags$tr(
+            tags$th(class = "rec-rank", "#"),
+            tags$th(t_html("menu_players")),
+            tags$th(class = "rec-val", t_html("records_col_goals"))
+          )),
+          tags$tbody(map(seq_len(nrow(best_season_df)), function(i) {
+            r <- best_season_df[i, ]
+            tm_show <- if (!is.na(r$LastTeam_mk) && nzchar(trimws(r$LastTeam_mk))) r$LastTeam_mk else r$TeamNames_mk
+            comp_link <- tags$a(
+              href = file.path(nombres_carpetas_relativos$competiciones, paste0(r$competicion_id, ".html")),
+              comp_name_spans(r)
+            )
+            tags$tr(
+              tags$td(class = "rec-rank", r$rk),
+              tags$td(
+                class = "rec-main",
+                tags$a(href = file.path(nombres_carpetas_relativos$jugadoras, paste0(r$id, ".html")), player_name_spans_from_row(r)),
+                tags$span(
+                  class = "rec-sub",
+                  if (!is.na(tm_show) && nzchar(trimws(tm_show))) tagList(entity_name_spans(tm_show), " \u00b7 ", comp_link) else comp_link
+                )
+              ),
+              tags$td(class = "rec-val", r$Goals)
+            )
+          }))
+        )
+      )
+
+      # 2d. Most goals in a single match
+      best_match_goals_df <- if (nrow(gol_scope) > 0L) {
+        gol_scope %>%
+          count(id, id_partido, name = "Goals") %>%
+          filter(Goals >= 3L) %>%
+          left_join(jugadoras_stats_df %>% select(id, starts_with("PlayerName_")), by = "id") %>%
+          left_join(p_clean %>% select(id_partido, local, visitante, goles_local, goles_visitante, fecha, fecha_date), by = "id_partido") %>%
+          filter(!is.na(PlayerName_mk), !is.na(local)) %>%
+          arrange(desc(Goals), desc(fecha_date), PlayerName_mk) %>%
+          head(10L) %>%
+          mutate(rk = min_rank(desc(Goals)))
+      } else {
+        tibble()
+      }
+
+      box_match_goals <- rec_box(
+        "records_most_goals_match",
+        if (nrow(best_match_goals_df) == 0L) tags$p(class = "records-empty", t_html("records_no_data")) else tags$table(
+          class = "records-table",
+          tags$thead(tags$tr(
+            tags$th(class = "rec-rank", "#"),
+            tags$th(t_html("menu_players")),
+            tags$th(class = "rec-val", t_html("records_col_goals"))
+          )),
+          tags$tbody(map(seq_len(nrow(best_match_goals_df)), function(i) {
+            r <- best_match_goals_df[i, ]
+            m_href <- file.path(nombres_carpetas_relativos$partidos, paste0(r$id_partido, ".html"))
+            tags$tr(
+              tags$td(class = "rec-rank", r$rk),
+              tags$td(
+                class = "rec-main",
+                tags$a(href = file.path(nombres_carpetas_relativos$jugadoras, paste0(r$id, ".html")), player_name_spans_from_row(r)),
+                tags$span(
+                  class = "rec-sub",
+                  tags$a(
+                    href = m_href,
+                    entity_name_spans(r$local), " ", paste0(r$goles_local, "-", r$goles_visitante), " ", entity_name_spans(r$visitante),
+                    if (!is.na(r$fecha)) paste0(" \u00b7 ", r$fecha) else ""
+                  )
+                )
+              ),
+              tags$td(class = "rec-val", r$Goals)
+            )
+          }))
+        )
+      )
+
+      # --- 3. CLUB & MATCH RECORDS ---
+      # 3a. Biggest wins
+      biggest_wins_df <- if (nrow(p_clean) > 0L) {
+        p_clean %>%
+          mutate(diff = abs(goles_local - goles_visitante), tot = goles_local + goles_visitante) %>%
+          filter(diff > 0) %>%
+          arrange(desc(diff), desc(tot), desc(fecha_date)) %>%
+          head(8L) %>%
+          mutate(rk = min_rank(desc(diff)))
+      } else {
+        tibble()
+      }
+
+      render_match_record_table <- function(df_m, val_col = c("diff", "tot")) {
+        val_col <- match.arg(val_col)
+        if (nrow(df_m) == 0L) return(tags$p(class = "records-empty", t_html("records_no_data")))
+        tags$table(
+          class = "records-table",
+          tags$thead(tags$tr(
+            tags$th(class = "rec-rank", "#"),
+            tags$th(t_html("match_header_match")),
+            tags$th(class = "rec-val", if (val_col == "diff") t_html("standings_gd") else t_html("records_col_goals"))
+          )),
+          tags$tbody(map(seq_len(nrow(df_m)), function(i) {
+            r <- df_m[i, ]
+            m_href <- file.path(nombres_carpetas_relativos$partidos, paste0(r$id_partido, ".html"))
+            score_txt <- paste0(r$goles_local, "-", r$goles_visitante)
+            val_txt <- if (val_col == "diff") paste0("+", r$diff) else as.character(r$tot)
+            tags$tr(
+              tags$td(class = "rec-rank", r$rk),
+              tags$td(
+                class = "rec-main",
+                tags$a(
+                  href = m_href,
+                  class = "records-score-line",
+                  entity_name_spans(r$local),
+                  tags$span(class = "records-score-num", score_txt),
+                  entity_name_spans(r$visitante)
+                ),
+                tags$span(
+                  class = "rec-sub",
+                  if (!is.na(r$competicion_id)) comp_name_spans(r) else r$competicion_nombre,
+                  if (!is.na(r$fecha)) paste0(" \u00b7 ", r$fecha) else ""
+                )
+              ),
+              tags$td(class = "rec-val", val_txt)
+            )
+          }))
+        )
+      }
+
+      box_biggest_wins <- rec_box("records_biggest_wins", render_match_record_table(biggest_wins_df, "diff"))
+
+      # 3b. Highest-scoring matches
+      highest_scoring_df <- if (nrow(p_clean) > 0L) {
+        p_clean %>%
+          mutate(tot = goles_local + goles_visitante, diff = abs(goles_local - goles_visitante)) %>%
+          filter(tot > 0) %>%
+          arrange(desc(tot), desc(fecha_date)) %>%
+          head(8L) %>%
+          mutate(rk = min_rank(desc(tot)))
+      } else {
+        tibble()
+      }
+      box_highest_scoring <- rec_box("records_highest_scoring", render_match_record_table(highest_scoring_df, "tot"))
+
+      # 3c & 3d. Winning & unbeaten streaks
+      render_streak_table <- function(df_s) {
+        if (nrow(df_s) == 0L) return(tags$p(class = "records-empty", t_html("records_no_data")))
+        df_s <- df_s %>% mutate(rk = min_rank(desc(streak)))
+        tags$table(
+          class = "records-table",
+          tags$thead(tags$tr(
+            tags$th(class = "rec-rank", "#"),
+            tags$th(t_html("records_col_club")),
+            tags$th(t_html("records_col_period")),
+            tags$th(class = "rec-val", t_html("records_col_streak"))
+          )),
+          tags$tbody(map(seq_len(nrow(df_s)), function(i) {
+            r <- df_s[i, ]
+            tags$tr(
+              tags$td(class = "rec-rank", r$rk),
+              tags$td(class = "rec-main", rec_club_link(r$club)),
+              tags$td(class = "rec-sub", style = "display:table-cell;", r$period),
+              tags$td(class = "rec-val", r$streak)
+            )
+          }))
+        )
+      }
+      box_win_streaks <- rec_box("records_win_streaks", render_streak_table(rec_compute_streaks(p_scope, "win", 8L)))
+      box_unbeaten_streaks <- rec_box("records_unbeaten_streaks", render_streak_table(rec_compute_streaks(p_scope, "unbeaten", 8L)))
+
+      # --- 4. COACHES, REFEREES & STADIUMS ---
+      coaches_df <- if (exists("staff_df") && nrow(staff_df) > 0L) {
+        staff_df %>%
+          filter(id_partido %in% scope_ids_clean, rol == "head_coach", !is.na(nombre), nzchar(trimws(nombre)), !(nombre %in% rec_skip_staff)) %>%
+          group_by(nombre) %>%
+          summarise(n = n_distinct(id_partido), .groups = "drop") %>%
+          arrange(desc(n), nombre) %>%
+          head(8L) %>%
+          mutate(rk = min_rank(desc(n)))
+      } else {
+        tibble()
+      }
+
+      refs_df <- if (exists("arbitros_df") && nrow(arbitros_df) > 0L) {
+        arbitros_df %>%
+          filter(id_partido %in% scope_ids_clean, uloga == "referee_main", !is.na(ime), nzchar(trimws(ime)), !(generar_id_seguro(ime) %in% rec_skip_refs)) %>%
+          group_by(ime) %>%
+          summarise(n = n_distinct(id_partido), .groups = "drop") %>%
+          arrange(desc(n), ime) %>%
+          head(8L) %>%
+          mutate(rk = min_rank(desc(n)))
+      } else {
+        tibble()
+      }
+
+      stads_df <- if (exists("estadios_df") && nrow(estadios_df) > 0L) {
+        estadios_df %>%
+          filter(id_partido %in% scope_ids_clean, !is.na(estadio), nzchar(trimws(estadio)), toupper(trimws(estadio)) != "NA", !(generar_id_seguro(estadio) %in% rec_skip_stadiums)) %>%
+          group_by(estadio) %>%
+          summarise(n = n_distinct(id_partido), .groups = "drop") %>%
+          arrange(desc(n), estadio) %>%
+          head(8L) %>%
+          mutate(rk = min_rank(desc(n)))
+      } else {
+        tibble()
+      }
+
+      render_entity_count_table <- function(df_e, name_col, folder_name) {
+        if (nrow(df_e) == 0L) return(tags$p(class = "records-empty", t_html("records_no_data")))
+        tags$table(
+          class = "records-table",
+          tags$thead(tags$tr(
+            tags$th(class = "rec-rank", "#"),
+            tags$th(""),
+            tags$th(class = "rec-val", t_html("records_col_matches"))
+          )),
+          tags$tbody(map(seq_len(nrow(df_e)), function(i) {
+            r <- df_e[i, ]
+            nm <- as.character(r[[name_col]][1])
+            href <- file.path(folder_name, paste0(generar_id_seguro(nm), ".html"))
+            tags$tr(
+              tags$td(class = "rec-rank", r$rk),
+              tags$td(class = "rec-main", tags$a(href = href, entity_name_spans(nm))),
+              tags$td(class = "rec-val", r$n)
+            )
+          }))
+        )
+      }
+
+      box_coaches <- rec_box("records_top_coaches", render_entity_count_table(coaches_df, "nombre", nombres_carpetas_relativos$staff))
+      box_refs <- rec_box("records_top_referees", render_entity_count_table(refs_df, "ime", nombres_carpetas_relativos$arbitros))
+      box_stads <- rec_box("records_top_stadiums", render_entity_count_table(stads_df, "estadio", nombres_carpetas_relativos$estadios))
+
+      tagList(
+        honours_block,
+        tags$h3(class = "records-section-title", t_html("records_section_players")),
+        tags$div(class = "records-grid", box_top_scorers, box_most_apps, box_best_season, box_match_goals),
+        tags$h3(class = "records-section-title", t_html("records_section_matches_clubs")),
+        tags$div(class = "records-grid", box_biggest_wins, box_highest_scoring, box_win_streaks, box_unbeaten_streaks),
+        tags$h3(class = "records-section-title", t_html("records_section_officials")),
+        tags$div(class = "records-grid records-grid--three", box_coaches, box_refs, box_stads)
+      )
+    }
+
+    contenido_records <- tagList(
+      tags$h2(t_html("records_page_title")),
+      tags$div(
+        class = "standings-split-widget records-widget",
+        tags$div(
+          class = "records-toolbar",
+          tags$div(
+            class = "segmented-control standings-split-toggle",
+            role = "group",
+            tags$button(type = "button", class = "seg-btn active", `data-standings-split` = "prva", t_html("records_scope_prva")),
+            tags$button(type = "button", class = "seg-btn", `data-standings-split` = "senior", t_html("records_scope_senior")),
+            tags$button(type = "button", class = "seg-btn", `data-standings-split` = "youth", t_html("records_scope_youth")),
+            tags$button(type = "button", class = "seg-btn", `data-standings-split` = "cadet", t_html("records_scope_cadet"))
+          )
+        ),
+        tags$div(class = "standings-split-panel active", `data-split-panel` = "prva", build_records_panel_html("prva")),
+        tags$div(class = "standings-split-panel", `data-split-panel` = "senior", build_records_panel_html("senior")),
+        tags$div(class = "standings-split-panel", `data-split-panel` = "youth", build_records_panel_html("youth")),
+        tags$div(class = "standings-split-panel", `data-split-panel` = "cadet", build_records_panel_html("cadet"))
+      )
+    )
+    save_page_html(
+      crear_pagina_html(contenido_records, t("site_title"), ".", script_password_lang, "records", title_by_lang = title_map_for_key("records_page_title")),
+      file = path_to_records_page
+    )
     }
 
 

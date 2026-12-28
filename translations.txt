@@ -364,4 +364,38 @@ club_until_season,до,deri,hasta,until
 person_also_as,Исто така,Gjithashtu,También,Also
 archive_abandoned_label,Прекинато,Ndërprerë,Interrumpida,Abandoned
 comp_abandoned_notice,Натпреварувањето е прекинато без прогласен шампион.,Gara u ndërpre pa kampion të shpallur.,Competición interrumpida sin campeón declarado.,Competition abandoned with no champion declared.
+menu_records,Рекорди,Rekorde,Récords,Records
+records_page_title,Рекорди и историски достигнувања,Rekorde dhe arritje historike,Récords e hitos históricos,Records and historical milestones
+records_scope_prva,Прва лига,Liga e Parë,Primera Liga,First League
+records_scope_senior,Сите сениорски,Të gjitha seniorët,Todas las sénior,All senior
+records_scope_youth,Младинска,Të rejat,Juvenil,Youth
+records_scope_cadet,Кадетска,Kadetët,Cadete,Cadet
+records_honours_title,Палмарес по клубови,Trofetë sipas klubeve,Palmarés por clubes,Honours by club
+records_col_club,Клуб,Klubi,Club,Club
+records_col_first_league,Прва лига,Liga I,1.ª Liga,1st League
+records_col_cup,Куп,Kupa,Copa,Cup
+records_col_second_league,Втора лига,Liga II,2.ª Liga,2nd League
+records_col_titles,Титули,Tituj,Títulos,Titles
+records_col_total,Вкупно,Gjithsej,Total,Total
+records_col_seasons,Сезони,Sezone,Temporadas,Seasons
+records_section_players,Фудбалерки,Futbolliste,Jugadoras,Players
+records_section_matches_clubs,Клубови и натпревари,Klube dhe ndeshje,Clubes y partidos,Clubs and matches
+records_section_officials,"Клупа, судии и стадиони","Stafi, gjyqtarët dhe stadiumet","Banquillos, arbitraje y estadios","Coaches, referees and stadiums"
+records_top_scorers,Најдобри стрелци,Golashënueset më të mira,Máximas goleadoras,All-time top scorers
+records_most_apps,Најмногу настапи,Më së shumti paraqitje,Más partidos jugados,Most appearances
+records_best_season_scorers,Најмногу голови во една сезона,Më së shumti gola në një sezon,Más goles en una temporada,Most goals in a single season
+records_most_goals_match,Најмногу голови на еден натпревар,Më së shumti gola në një ndeshje,Más goles en un partido,Most goals in a single match
+records_biggest_wins,Најголеми победи,Fitoret më të mëdha,Mayores goleadas,Biggest wins
+records_highest_scoring,Натпревари со најмногу голови,Ndeshjet me më së shumti gola,Partidos con más goles,Highest-scoring matches
+records_win_streaks,Најдолги серии на победи,Seritë më të gjata të fitoreve,Mayores rachas de victorias,Longest winning streaks
+records_unbeaten_streaks,Најдолги серии без пораз,Seritë më të gjata pa humbje,Mayores rachas sin perder,Longest unbeaten streaks
+records_top_coaches,Тренери со најмногу натпревари,Trajnerët me më së shumti ndeshje,Entrenadores con más partidos,Head coaches with most matches
+records_top_referees,Судии со најмногу натпревари,Gjyqtarët me më së shumti ndeshje,Árbitros con más partidos,Referees with most matches
+records_top_stadiums,Стадиони со најмногу натпревари,Stadiumet me më së shumti ndeshje,Estadios con más partidos,Stadiums with most matches
+records_col_streak,Серија,Seria,Racha,Streak
+records_col_period,Период,Periudha,Periodo,Period
+records_col_matches,Натп.,Nd.,PJ,MP
+records_col_goals,Гол.,G.,G,G
+records_no_data,Нема доволно податоци.,Nuk ka të dhëna të mjaftueshme.,No hay datos suficientes.,Not enough data.
+
 

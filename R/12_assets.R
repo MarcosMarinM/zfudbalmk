@@ -2392,6 +2392,91 @@ a.h2h-duel-team-name:hover { color: var(--accent-strong); text-decoration: under
   color: var(--text-secondary);
   font-size: 0.88rem;
 }
+/* ==========================================================================
+   REKORDI (RECORDS & HONOURS)
+   ========================================================================== */
+.records-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 18px;
+}
+.records-section-title {
+  margin: 24px 0 10px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.records-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.records-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.records-box {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.records-box-header {
+  padding: 9px 12px;
+  background: var(--bg-surface-muted);
+  border-bottom: 1px solid var(--border-default);
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+.records-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.records-table th {
+  padding: 6px 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-default);
+  text-align: left;
+  background: var(--bg-surface);
+}
+.records-table th.rec-num, .records-table th.rec-val { text-align: right; }
+.records-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+.records-table tr:last-child td { border-bottom: none; }
+.records-table .rec-rank { width: 26px; color: var(--text-muted); font-weight: 700; text-align: right; padding-right: 6px; }
+.records-table .rec-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.records-table .rec-val { text-align: right; white-space: nowrap; font-weight: 700; color: var(--accent-strong); }
+.records-table .rec-main { font-weight: 600; color: var(--text-primary); }
+.records-table .rec-main a { color: var(--accent-strong); text-decoration: none; }
+.records-table .rec-main a:hover { text-decoration: underline; }
+.records-table .rec-sub { display: block; font-size: 0.76rem; color: var(--text-muted); font-weight: 400; margin-top: 1px; }
+.records-table .rec-sub a { color: var(--text-muted); text-decoration: none; }
+.records-table .rec-sub a:hover { text-decoration: underline; color: var(--text-secondary); }
+.records-club-cell { display: inline-flex; align-items: center; gap: 6px; }
+.records-club-cell .mini-logo { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
+.records-score-line { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.records-score-num { font-weight: 700; color: var(--accent-strong); white-space: nowrap; }
+.records-empty { padding: 14px 12px; color: var(--text-muted); font-size: 0.85rem; font-style: italic; margin: 0; }
+@media (max-width: 960px) {
+  .records-grid, .records-grid--three { grid-template-columns: 1fr; }
+}
 
 /* ==========================================================================
    FASE 3: SELECTOR DE JORNADA, CUADRO DE COPA, CLASIFICACION CASA/FUERA,

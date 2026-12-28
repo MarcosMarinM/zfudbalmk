@@ -1110,6 +1110,7 @@ crear_barra_navegacion <- function(path_to_root = ".", current_page_id = "home")
       # National team page disabled for this deployment.
       crear_item_menu("players", t_html("menu_players"), file.path(path_to_root, paste0(nombres_archivos_traducidos$players, ".html"))),
       crear_item_menu("teams", t_html("menu_teams"), file.path(path_to_root, paste0(nombres_archivos_traducidos$teams, ".html"))),
+      crear_item_menu("records", t_html("menu_records"), file.path(path_to_root, paste0(nombres_archivos_traducidos$records, ".html"))),
       crear_item_menu("about", t_html("menu_about"), file.path(path_to_root, paste0(nombres_archivos_traducidos$about, ".html")))
     )
   )
@@ -2733,6 +2734,7 @@ nombres_archivos_traducidos <- list(
   goleadoras = "strelci",
   sanciones = "disciplinska",
   archive = "arhiva",
+  records = "rekordi",
   about = "za-proektot",
   players = "fudbalerki",
   teams = "klubovi"
