@@ -362,3 +362,6 @@ snapshot_gk_footnote,* Само целосните натпревари се б�
 club_formerly_label,Порано,Më parë,Antes,Previously
 club_until_season,до,deri,hasta,until
 person_also_as,Исто така,Gjithashtu,También,Also
+archive_abandoned_label,Прекинато,Ndërprerë,Interrumpida,Abandoned
+comp_abandoned_notice,Натпреварувањето е прекинато без прогласен шампион.,Gara u ndërpre pa kampion të shpallur.,Competición interrumpida sin campeón declarado.,Competition abandoned with no champion declared.
+

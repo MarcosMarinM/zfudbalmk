@@ -1,0 +1,6 @@
+# Competiciones interrumpidas/canceladas sin campeón declarado (un competicion_id por línea)
+kadetska_liga_20_21
+mladinska_liga_a_20_21
+mladinska_liga_b_20_21
+kup_na_rm_19_20
+kup_na_rm_20_21

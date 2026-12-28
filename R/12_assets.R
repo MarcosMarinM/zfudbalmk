@@ -2369,6 +2369,29 @@ a.h2h-duel-team-name:hover { color: var(--accent-strong); text-decoration: under
   border-right: 1px solid var(--border-subtle);
 }
 .archive-champ-name { color: var(--text-primary); }
+.archive-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 3px;
+  background: var(--bg-surface-muted);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.comp-abandoned-notice {
+  margin: 10px 0 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--text-muted);
+  border-radius: 3px;
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
 
 /* ==========================================================================
    FASE 3: SELECTOR DE JORNADA, CUADRO DE COPA, CLASIFICACION CASA/FUERA,

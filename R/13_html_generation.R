@@ -729,6 +729,10 @@ if (hubo_cambios) {
       ) %>%
       arrange(desc(temporada_num), archive_category_order, competicion_order_effective, nombre_sort_ref, .locale = "mk")
 
+    if (!exists("cancelled_competition_ids") || is.null(cancelled_competition_ids)) {
+      cancelled_competition_ids <- character(0)
+    }
+
     # Calcular campeones y ganadores de play-off (baraž) para el palmarés del archivo
     obtener_campeon_competicion <- function(comp_row) {
       cid <- as.character(comp_row$competicion_id[1])
@@ -736,6 +740,7 @@ if (hubo_cambios) {
       ctemp <- as.character(comp_row$competicion_temporada[1])
       cname_low <- tolower(cname)
       if (is.na(ctemp)) return(NULL)
+      if (cid %in% cancelled_competition_ids) return(list(team = NULL, status_key = "archive_abandoned_label"))
       if (str_detect(cname_low, "\u043f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438|\u0435\u043b\u0438\u043c\u0438\u043d\u0430\u0446")) return(NULL)
       p_comp <- partidos_df %>% filter(competicion_nombre == cname, competicion_temporada == ctemp)
       if (nrow(p_comp) == 0L) return(NULL)
@@ -786,7 +791,6 @@ if (hubo_cambios) {
 
       if (identical(ctemp, temporada_actual_str)) return(NULL)
       if (any(es_prog_v) || any(is.na(p_comp$id_partido) & !es_canc_v)) return(NULL)
-      if (mean(es_canc_v & !es_ofic_v) >= 0.4) return(NULL)
       st <- stats_clasificacion_por_comp_df %>% filter(competicion_id == cid) %>% arrange(Pos)
       if (nrow(st) >= 2L) list(team = as.character(st$team[1]), label_key = "archive_champion_label") else NULL
     }
@@ -802,7 +806,9 @@ if (hubo_cambios) {
         map(seq_len(nrow(df_cat)), function(k) {
           comp <- df_cat[k, ]
           champ_info <- obtener_campeon_competicion(comp)
-          champ_el <- if (!is.null(champ_info) && !is.na(champ_info$team) && nzchar(champ_info$team)) {
+          champ_el <- if (!is.null(champ_info) && !is.null(champ_info$status_key)) {
+            tags$span(class = "archive-status-badge", t_html(champ_info$status_key))
+          } else if (!is.null(champ_info) && !is.na(champ_info$team) && nzchar(champ_info$team)) {
             tags$a(
               class = "archive-champ-link",
               href = file.path(nombres_carpetas_relativos$timovi, paste0(generar_slug_club(champ_info$team), ".html")),
@@ -1089,9 +1095,16 @@ if (hubo_cambios) {
           tabs_list[[length(tabs_list) + 1L]] <- mk_tab("goalkeepers", paste0(cid, "_golmanki.html"), t_html("gk_stats_short"))
         }
 
+        abandoned_notice_el <- if (exists("cancelled_competition_ids") && !is.null(cancelled_competition_ids) && (cid %in% cancelled_competition_ids)) {
+          tags$div(class = "comp-abandoned-notice", t_html("comp_abandoned_notice"))
+        } else {
+          NULL
+        }
+
         tagList(
           bc,
-          tags$nav(class = "comp-subnav", `aria-label` = "Competition sections", tabs_list)
+          tags$nav(class = "comp-subnav", `aria-label` = "Competition sections", tabs_list),
+          abandoned_notice_el
         )
       }
       apariciones_equipo_hub_map <- if (exists("apariciones_df") && nrow(apariciones_df) > 0) {
@@ -1131,7 +1144,7 @@ if (hubo_cambios) {
           tibble()
         }
         clave_estilo_comp <- paste(comp_info$competicion_nombre, comp_info$competicion_temporada)
-        estilos_comp <- estilos_clasificacion_data[[clave_estilo_comp]]
+        estilos_comp <- if (comp_id %in% cancelled_competition_ids) NULL else estilos_clasificacion_data[[clave_estilo_comp]]
         claves_traduccion_standings <- c("standings_pos", "standings_team", "standings_p", "standings_w", "standings_d", "standings_l", "standings_gf", "standings_ga", "standings_gd", "standings_pts", "standings_form")
 
         partidos_comp_played <- partidos_df %>%
@@ -4571,8 +4584,8 @@ normalize_team_name <- function(x) {
           ep <- if ("es_programado" %in% names(p_c)) coalesce(as.logical(p_c$es_programado), FALSE) else rep(FALSE, nrow(p_c))
           ec <- if ("es_cancelado" %in% names(p_c)) coalesce(as.logical(p_c$es_cancelado), FALSE) else rep(FALSE, nrow(p_c))
           eo <- if ("es_resultado_oficial" %in% names(p_c)) coalesce(as.logical(p_c$es_resultado_oficial), FALSE) else rep(FALSE, nrow(p_c))
+          if (comp_l$competicion_id[ci] %in% cancelled_competition_ids) next
           if (any(ep) || any(is.na(p_c$id_partido) & !ec)) next
-          if (mean(ec & !eo) >= 0.4) next
           keep_ids <- c(keep_ids, comp_l$competicion_id[ci])
         }
         keep_ids
@@ -4641,7 +4654,7 @@ normalize_team_name <- function(x) {
               loc_t <- as.character(mr$local)
               vis_t <- as.character(mr$visitante)
               is_played_m <- !ep_sub[mi] && !is.na(mr$goles_local) && !is.na(mr$goles_visitante)
-              if (identical(rk, "cup_round_final") && is_played_m) {
+              if (identical(rk, "cup_round_final") && is_played_m && !(cid %in% cancelled_competition_ids)) {
                 win_t <- NA_character_
                 if (mr$goles_local > mr$goles_visitante) {
                   win_t <- loc_t

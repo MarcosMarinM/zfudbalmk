@@ -903,3 +903,14 @@ if (file.exists(ruta_referee_notes)) {
 } else {
   message("   > referee_notes.txt not found. Referee notes will not be available.")
 }
+
+### 9.17. Load Abandoned / Cancelled Competitions
+message("Loading cancelled competitions...")
+ruta_cancelled_comps <- if (file.exists("cancelled_competitions.txt")) "cancelled_competitions.txt" else "dictionaries/cancelled_competitions.txt"
+cancelled_competition_ids <- character(0)
+if (file.exists(ruta_cancelled_comps)) {
+  cc_lines <- readLines(ruta_cancelled_comps, warn = FALSE, encoding = "UTF-8")
+  cc_lines <- trimws(cc_lines)
+  cancelled_competition_ids <- unique(cc_lines[nzchar(cc_lines) & !startsWith(cc_lines, "#")])
+  message(paste("   > Loaded", length(cancelled_competition_ids), "cancelled competition ID(s)."))
+}
