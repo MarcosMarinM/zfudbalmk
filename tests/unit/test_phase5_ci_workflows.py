@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from zfudbalmk.cli import main as cli_main
+from zfudbalmk.clock import Clock
 from zfudbalmk.db import (
     Database,
     canonical_payload_hash,
@@ -30,6 +31,14 @@ FIREBASE_JSON = REPO_ROOT / "firebase.json"
 DB_PATH = REPO_ROOT / "data" / "zfudbalmk.sqlite"
 ACTAS_RDS = REPO_ROOT / "actas_cache.rds"
 TRACKING_RDS = REPO_ROOT / "tracking.rds"
+
+
+def test_clock_live_and_system_construct() -> None:
+    c1 = Clock.system()
+    c2 = Clock.live()
+    assert c1.now_skopje.tzinfo is not None
+    assert c2.now_skopje.tzinfo is not None
+    assert c1.current_season() == c2.current_season()
 
 
 def test_firebase_json_headers_and_redirects() -> None:

@@ -29,6 +29,10 @@ class Clock:
         return cls(now_skopje=datetime.now(SKOPJE_TZ))
 
     @classmethod
+    def live(cls) -> Clock:
+        return cls.system()
+
+    @classmethod
     def fixed(cls, value: str | datetime | date) -> Clock:
         if isinstance(value, datetime):
             dt = value.astimezone(SKOPJE_TZ) if value.tzinfo is not None else value.replace(tzinfo=SKOPJE_TZ)

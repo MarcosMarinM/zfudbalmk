@@ -266,7 +266,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 
 def _cmd_build(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
-    clk = Clock.fixed(args.now) if args.now else Clock.live()
+    clk = Clock.fixed(args.now) if args.now else Clock.system()
     opts = BuildOptions(
         repo_root=root,
         db_path=Path(args.db).resolve(),
