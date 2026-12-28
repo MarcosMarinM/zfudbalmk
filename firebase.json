@@ -32,6 +32,16 @@
         "source": "/timovi/tetova_2017.html",
         "destination": "/timovi/shkendija.html",
         "type": 301
+      },
+      {
+        "source": "/timovi/despina.html",
+        "destination": "/timovi/cevitana.html",
+        "type": 301
+      },
+      {
+        "source": "/timovi/prilep.html",
+        "destination": "/timovi/cevitana.html",
+        "type": 301
       }
     ],
     "headers": [

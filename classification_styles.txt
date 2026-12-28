@@ -1,3 +1,24 @@
+[COMPETICION: Прва ЖФЛ 13/14]
+1,#008000,legend_champions_league
+
+[COMPETICION: Прва ЖФЛ 14/15]
+1,#008000,legend_champions_league
+
+[COMPETICION: Прва ЖФЛ 15/16]
+1,#008000,legend_champions_league
+
+[COMPETICION: Прва ЖФЛ 16/17]
+1,#008000,legend_champions_league
+
+[COMPETICION: Прва ЖФЛ 17/18]
+1,#008000,legend_champions_league
+
+[COMPETICION: Прва ЖФЛ 18/19]
+1,#008000,legend_champions_league
+
+[COMPETICION: Прва ЖФЛ 19/20]
+1,#008000,legend_champions_league
+
 [COMPETICION: Прва ЖФЛ 20/21]
 1,#008000,legend_champions_league
 13,#FF0000,legend_direct_relegation
