@@ -26,6 +26,7 @@ GOLDEN_DOCS = REPO_ROOT / "golden" / "docs"
 
 
 @pytest.mark.parity
+@pytest.mark.skipif(not GOLDEN_RAW.exists(), reason="R golden snapshot not present")
 def test_extracted_css_and_js_match_golden_raw_sha256() -> None:
     css_p = REPO_ROOT / "assets" / "css" / "style.css"
     js_p = REPO_ROOT / "assets" / "js" / "script.js"
@@ -45,6 +46,7 @@ def test_snapshot_markers_present_in_script_js() -> None:
 
 
 @pytest.mark.parity
+@pytest.mark.skipif(not GOLDEN_DOCS.exists(), reason="R golden snapshot not present")
 def test_compacted_css_and_js_match_golden_docs() -> None:
     css_src = (REPO_ROOT / "assets" / "css" / "style.css").read_text(encoding="utf-8")
     js_src = (REPO_ROOT / "assets" / "js" / "script.js").read_text(encoding="utf-8")
@@ -59,6 +61,7 @@ def test_compacted_css_and_js_match_golden_docs() -> None:
 
 
 @pytest.mark.parity
+@pytest.mark.skipif(not GOLDEN_DOCS.exists(), reason="R golden snapshot not present")
 def test_search_data_json_and_logos_parity(tmp_path: Path) -> None:
     clk = Clock.fixed("2026-12-28T12:00:00+01:00")
     pipe = run_pipeline(REPO_ROOT / "data" / "zfudbalmk.sqlite", REPO_ROOT)

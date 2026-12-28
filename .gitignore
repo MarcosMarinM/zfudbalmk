@@ -20,7 +20,6 @@
 # 4. Folders and their contents exceptions
 !/.github/
 !/Logos/**
-!/tools/**
 !/src/**
 !/tests/**
 !/scripts/**
@@ -32,7 +31,6 @@
 # 5. Blacklist (ignore under all circumstances)
 /docs/
 /docs_admin/
-/golden/
 /data/
 /.venv/
 /preview/
@@ -42,7 +40,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
-/.rlib/
 /.commandcode/
 /.freebuff/
 /.dirac-symbol-index/
@@ -50,12 +47,5 @@ __pycache__/
 /Actas/
 /cache_backup/
 /scratch/
-.Rproj.user/
-.positai/
 *.rds
-*.RData
-*.Rdata
 .DS_Store
-.Rhistory
-.Ruserdata
-*.Rproj

@@ -30,7 +30,11 @@ def _read_jsonl(path: Path) -> list[dict]:
         return [json.loads(line) for line in fh if line.strip()]
 
 
+_SKIP_NO_ORACLES = pytest.mark.skipif(not ORACLES_DIR.exists(), reason="R golden oracles not present")
+
+
 @pytest.mark.parity
+@_SKIP_NO_ORACLES
 def test_generar_id_seguro_oracle() -> None:
     mapa_lat = json.loads((GOLDEN_DATA_DIR / "mapa_nombres_latinos.json").read_text(encoding="utf-8"))
     rows = _read_jsonl(ORACLES_DIR / "generar_id_seguro.jsonl")
@@ -44,6 +48,7 @@ def test_generar_id_seguro_oracle() -> None:
 
 
 @pytest.mark.parity
+@_SKIP_NO_ORACLES
 def test_latin_to_cyrillic_pipeline_oracle() -> None:
     rows = _read_jsonl(ORACLES_DIR / "latin_to_cyrillic.jsonl")
     assert len(rows) == 4942
@@ -61,6 +66,7 @@ def test_latin_to_cyrillic_pipeline_oracle() -> None:
 
 
 @pytest.mark.parity
+@_SKIP_NO_ORACLES
 def test_generar_terminos_busqueda_oracle() -> None:
     rows = _read_jsonl(ORACLES_DIR / "generar_terminos_busqueda.jsonl")
     assert len(rows) == 9173
@@ -73,6 +79,7 @@ def test_generar_terminos_busqueda_oracle() -> None:
 
 
 @pytest.mark.parity
+@_SKIP_NO_ORACLES
 def test_cyr_to_lat_diacritics_oracle() -> None:
     rows = _read_jsonl(ORACLES_DIR / "cyr_to_lat_diacritics.jsonl")
     assert len(rows) == 4451
@@ -85,6 +92,7 @@ def test_cyr_to_lat_diacritics_oracle() -> None:
 
 
 @pytest.mark.parity
+@_SKIP_NO_ORACLES
 def test_minutes_oracle() -> None:
     rows = _read_jsonl(ORACLES_DIR / "minutes.jsonl")
     assert len(rows) == 117
@@ -98,6 +106,7 @@ def test_minutes_oracle() -> None:
 
 
 @pytest.mark.parity
+@_SKIP_NO_ORACLES
 def test_mk_collation_oracle() -> None:
     data = json.loads((ORACLES_DIR / "mk_collation.json").read_text(encoding="utf-8"))
     for key in ("edges_sorted_mk", "clubs_sorted_mk", "players_sorted_mk"):
@@ -111,6 +120,7 @@ def test_mk_collation_oracle() -> None:
 
 
 @pytest.mark.parity
+@_SKIP_NO_ORACLES
 def test_temporada_actual_oracle() -> None:
     rows = _read_jsonl(ORACLES_DIR / "temporada_actual.jsonl")
     assert len(rows) == 13

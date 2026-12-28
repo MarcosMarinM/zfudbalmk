@@ -35,6 +35,7 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 
 @pytest.mark.parity
+@pytest.mark.skipif(not GOLDEN_DATA_DIR.exists(), reason="R golden snapshot not present")
 def test_dictionaries_parity_against_golden_data() -> None:
     dicts = load_dictionaries(REPO_ROOT)
 
@@ -80,6 +81,7 @@ def test_dictionaries_parity_against_golden_data() -> None:
 
 
 @pytest.mark.parity
+@pytest.mark.skipif(not ORACLES_DIR.exists(), reason="R golden snapshot not present")
 def test_club_continuity_oracles() -> None:
     dicts = load_dictionaries(REPO_ROOT)
 
@@ -102,6 +104,7 @@ def test_club_continuity_oracles() -> None:
 
 
 @pytest.mark.parity
+@pytest.mark.skipif(not ORACLES_DIR.exists(), reason="R golden snapshot not present")
 def test_categories_and_ordenar_jornadas_oracles() -> None:
     rows = _read_jsonl(ORACLES_DIR / "categories.jsonl")
     assert len(rows) == 24
