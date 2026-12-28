@@ -115,4 +115,5 @@ id_partido,goles_local,goles_visitante
 4561196,3,0
 4561237,0,3
 7070367,3,0
+6056167,3,0
 
