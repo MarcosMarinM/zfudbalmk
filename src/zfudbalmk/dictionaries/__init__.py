@@ -1,0 +1,82 @@
+"""External dictionary loaders, format-preserving writers, and domain helpers."""
+from __future__ import annotations
+
+from .club_continuity import (
+    aplicar_club_continuity_rows,
+    aplicar_club_continuity_valor,
+    generar_slug_club,
+    obtener_aliases_club,
+    obtener_historial_nombres_club,
+    resolver_club_canonico,
+    season_to_numeric_year,
+)
+from .competitions_helpers import (
+    ajustar_temporada_baraz,
+    es_competicion_copa,
+    jornada_order_key,
+    normalizar_categoria_competicion,
+    obtener_clave_categoria_partido,
+    ordenar_jornadas,
+    ordenar_partidos_jornada,
+)
+from .loaders import load_dictionaries, load_rangos_ids, mapear_nombre_competicion_original
+from .models import (
+    CancelledMatchRule,
+    ClassificationLegendEntry,
+    ClassificationStyle,
+    ClassificationStyleRule,
+    ClubContinuityRule,
+    CompCategoryEntry,
+    CompetitionDisambRule,
+    CountryCodeEntry,
+    Dictionaries,
+    OfficialResultEntry,
+    PenaltyResultEntry,
+    SanctionEntry,
+)
+from .writers import (
+    CancelledCompetitionsFile,
+    CancelledMatchesFile,
+    OfficialResultsFile,
+    PenaltyResultsFile,
+    RefereeNotesFile,
+    SanctionsFile,
+)
+
+__all__ = [
+    "CancelledCompetitionsFile",
+    "CancelledMatchRule",
+    "CancelledMatchesFile",
+    "ClassificationLegendEntry",
+    "ClassificationStyle",
+    "ClassificationStyleRule",
+    "ClubContinuityRule",
+    "CompCategoryEntry",
+    "CompetitionDisambRule",
+    "CountryCodeEntry",
+    "Dictionaries",
+    "OfficialResultEntry",
+    "OfficialResultsFile",
+    "PenaltyResultEntry",
+    "PenaltyResultsFile",
+    "RefereeNotesFile",
+    "SanctionEntry",
+    "SanctionsFile",
+    "ajustar_temporada_baraz",
+    "aplicar_club_continuity_rows",
+    "aplicar_club_continuity_valor",
+    "es_competicion_copa",
+    "generar_slug_club",
+    "jornada_order_key",
+    "load_dictionaries",
+    "load_rangos_ids",
+    "mapear_nombre_competicion_original",
+    "normalizar_categoria_competicion",
+    "obtener_aliases_club",
+    "obtener_clave_categoria_partido",
+    "obtener_historial_nombres_club",
+    "ordenar_jornadas",
+    "ordenar_partidos_jornada",
+    "resolver_club_canonico",
+    "season_to_numeric_year",
+]

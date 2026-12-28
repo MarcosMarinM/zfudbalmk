@@ -1,0 +1,734 @@
+{
+  "$defs": {
+    "CardItem": {
+      "additionalProperties": false,
+      "properties": {
+        "side": {
+          "enum": [
+            "L",
+            "V"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "jugadora": {
+          "minLength": 1,
+          "title": "Jugadora",
+          "type": "string"
+        },
+        "minuto": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minuto"
+        },
+        "dorsal": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dorsal"
+        },
+        "tipo": {
+          "enum": [
+            "Amarilla",
+            "Roja",
+            "Doble Amarilla"
+          ],
+          "title": "Tipo",
+          "type": "string"
+        },
+        "equipo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equipo"
+        }
+      },
+      "required": [
+        "side",
+        "jugadora",
+        "tipo"
+      ],
+      "title": "CardItem",
+      "type": "object"
+    },
+    "DelegationItem": {
+      "additionalProperties": false,
+      "properties": {
+        "rol": {
+          "minLength": 1,
+          "title": "Rol",
+          "type": "string"
+        },
+        "nombre": {
+          "minLength": 1,
+          "title": "Nombre",
+          "type": "string"
+        },
+        "ciudad": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ciudad"
+        }
+      },
+      "required": [
+        "rol",
+        "nombre"
+      ],
+      "title": "DelegationItem",
+      "type": "object"
+    },
+    "GoalItem": {
+      "additionalProperties": false,
+      "properties": {
+        "side": {
+          "enum": [
+            "L",
+            "V"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "jugadora": {
+          "minLength": 1,
+          "title": "Jugadora",
+          "type": "string"
+        },
+        "minuto": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minuto"
+        },
+        "dorsal": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dorsal"
+        },
+        "tipo": {
+          "default": "Normal",
+          "enum": [
+            "Normal",
+            "Penal",
+            "Autogol"
+          ],
+          "title": "Tipo",
+          "type": "string"
+        },
+        "equipo_jugadora": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equipo Jugadora"
+        },
+        "equipo_acreditado": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equipo Acreditado"
+        }
+      },
+      "required": [
+        "side",
+        "jugadora"
+      ],
+      "title": "GoalItem",
+      "type": "object"
+    },
+    "LineupItem": {
+      "additionalProperties": false,
+      "properties": {
+        "side": {
+          "enum": [
+            "L",
+            "V"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "nombre": {
+          "minLength": 1,
+          "title": "Nombre",
+          "type": "string"
+        },
+        "dorsal": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dorsal"
+        },
+        "rol": {
+          "default": "Titular",
+          "enum": [
+            "Titular",
+            "Suplente"
+          ],
+          "title": "Rol",
+          "type": "string"
+        },
+        "es_portera": {
+          "default": false,
+          "title": "Es Portera",
+          "type": "boolean"
+        },
+        "es_capitana": {
+          "default": false,
+          "title": "Es Capitana",
+          "type": "boolean"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        }
+      },
+      "required": [
+        "side",
+        "nombre"
+      ],
+      "title": "LineupItem",
+      "type": "object"
+    },
+    "RefereesPatch": {
+      "additionalProperties": false,
+      "properties": {
+        "arbitro_principal_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arbitro Principal Nombre"
+        },
+        "arbitro_asist_1_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arbitro Asist 1 Nombre"
+        },
+        "arbitro_asist_2_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arbitro Asist 2 Nombre"
+        },
+        "arbitro_asist_4_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arbitro Asist 4 Nombre"
+        },
+        "delegado_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delegado Nombre"
+        },
+        "kontrolor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kontrolor"
+        },
+        "var_1_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Var 1 Nombre"
+        },
+        "var_2_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Var 2 Nombre"
+        },
+        "var_3_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Var 3 Nombre"
+        },
+        "oficiales_delegacion": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/DelegationItem"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oficiales Delegacion"
+        }
+      },
+      "title": "RefereesPatch",
+      "type": "object"
+    },
+    "StaffItem": {
+      "additionalProperties": false,
+      "properties": {
+        "side": {
+          "enum": [
+            "L",
+            "V"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "rol": {
+          "minLength": 1,
+          "title": "Rol",
+          "type": "string"
+        },
+        "nombre": {
+          "minLength": 1,
+          "title": "Nombre",
+          "type": "string"
+        }
+      },
+      "required": [
+        "side",
+        "rol",
+        "nombre"
+      ],
+      "title": "StaffItem",
+      "type": "object"
+    },
+    "SubstitutionItem": {
+      "additionalProperties": false,
+      "properties": {
+        "side": {
+          "enum": [
+            "L",
+            "V"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "minuto": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minuto"
+        },
+        "sale_dorsal": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sale Dorsal"
+        },
+        "sale_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sale Nombre"
+        },
+        "entra_dorsal": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entra Dorsal"
+        },
+        "entra_nombre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entra Nombre"
+        }
+      },
+      "required": [
+        "side"
+      ],
+      "title": "SubstitutionItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Manually authored match report in overrides/manual_matches/<id>.json (ID >= 900000000).",
+  "properties": {
+    "schema": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema",
+      "type": "integer"
+    },
+    "id_partido": {
+      "minimum": 900000000,
+      "title": "Id Partido",
+      "type": "integer"
+    },
+    "reason": {
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "source": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source"
+    },
+    "updated_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Updated At"
+    },
+    "competicion_nombre": {
+      "minLength": 1,
+      "title": "Competicion Nombre",
+      "type": "string"
+    },
+    "competicion_temporada": {
+      "minLength": 1,
+      "title": "Competicion Temporada",
+      "type": "string"
+    },
+    "jornada": {
+      "minLength": 1,
+      "title": "Jornada",
+      "type": "string"
+    },
+    "fecha": {
+      "anyOf": [
+        {
+          "pattern": "^\\d{2}\\.\\d{2}\\.\\d{4}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fecha"
+    },
+    "hora": {
+      "anyOf": [
+        {
+          "pattern": "^\\d{1,2}:\\d{2}(?::\\d{2})?$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Hora"
+    },
+    "estadio": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Estadio"
+    },
+    "local": {
+      "minLength": 1,
+      "title": "Local",
+      "type": "string"
+    },
+    "visitante": {
+      "minLength": 1,
+      "title": "Visitante",
+      "type": "string"
+    },
+    "goles_local": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Goles Local"
+    },
+    "goles_visitante": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Goles Visitante"
+    },
+    "penales_local": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Penales Local"
+    },
+    "penales_visitante": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Penales Visitante"
+    },
+    "es_programado": {
+      "default": false,
+      "title": "Es Programado",
+      "type": "boolean"
+    },
+    "es_cancelado": {
+      "default": false,
+      "title": "Es Cancelado",
+      "type": "boolean"
+    },
+    "goals": {
+      "items": {
+        "$ref": "#/$defs/GoalItem"
+      },
+      "title": "Goals",
+      "type": "array"
+    },
+    "cards": {
+      "items": {
+        "$ref": "#/$defs/CardItem"
+      },
+      "title": "Cards",
+      "type": "array"
+    },
+    "lineups": {
+      "items": {
+        "$ref": "#/$defs/LineupItem"
+      },
+      "title": "Lineups",
+      "type": "array"
+    },
+    "substitutions": {
+      "items": {
+        "$ref": "#/$defs/SubstitutionItem"
+      },
+      "title": "Substitutions",
+      "type": "array"
+    },
+    "referees": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RefereesPatch"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "staff": {
+      "items": {
+        "$ref": "#/$defs/StaffItem"
+      },
+      "title": "Staff",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id_partido",
+    "reason",
+    "competicion_nombre",
+    "competicion_temporada",
+    "jornada",
+    "local",
+    "visitante"
+  ],
+  "title": "ManualMatch",
+  "type": "object"
+}

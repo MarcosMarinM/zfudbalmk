@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .db import Database, create_db_snapshot, restore_db_snapshot
 from .db.repo import SKOPJE_TZ
+from .overrides import export_json_schemas, validate_project
 from .scraper.runner import ScrapeOptions, run_scrape
 from .scraper.state_machine import IdRange
 
@@ -185,6 +186,23 @@ def _cmd_scrape(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_validate(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    ov_dir = Path(args.overrides) if args.overrides else (root / "overrides")
+    if args.export_schemas:
+        p1, p2 = export_json_schemas(ov_dir / "schemas")
+        print(f"Exported schemas: {p1}, {p2}")
+    db_path = Path(args.db) if args.db else None
+    report = validate_project(
+        root,
+        db_path=db_path,
+        overrides_dir=ov_dir,
+        strict_legacy=args.strict_legacy,
+    )
+    print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    return 0 if report.ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="zfudbalmk")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -232,6 +250,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_scr.add_argument("--now", default=None, help="Fixed ISO timestamp (Europe/Skopje)")
     p_scr.add_argument("--trigger", default="local")
     p_scr.set_defaults(func=_cmd_scrape)
+
+    p_val = sub.add_parser("validate", help="Validate overrides, dictionaries, and conflict rules")
+    p_val.add_argument("--root", default=".")
+    p_val.add_argument("--db", default="data/zfudbalmk.sqlite")
+    p_val.add_argument("--overrides", default=None)
+    p_val.add_argument("--export-schemas", action="store_true")
+    p_val.add_argument("--strict-legacy", action="store_true")
+    p_val.set_defaults(func=_cmd_validate)
 
     return ap
 
