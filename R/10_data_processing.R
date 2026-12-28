@@ -397,6 +397,40 @@ if (!exists("official_results_df")) {
   }
 }
 
+# Load penalty_results.txt (overrides shootout scores and optionally 90'/120' goals without setting es_resultado_oficial)
+if (!exists("penalty_results_df")) {
+  penalty_results_df <- tibble(
+    id_partido = character(),
+    pen_gl_override = numeric(),
+    pen_gv_override = numeric(),
+    pen_l_override = integer(),
+    pen_v_override = integer()
+  )
+  ruta_penales_candidates <- c("penalty_results.txt", "dictionaries/penalty_results.txt")
+  ruta_penales_existente <- ruta_penales_candidates[file.exists(ruta_penales_candidates)]
+  if (length(ruta_penales_existente) > 0) {
+    tryCatch({
+      pen_raw <- read.csv(ruta_penales_existente[[1]], stringsAsFactors = FALSE, encoding = "UTF-8", colClasses = "character")
+      if (nrow(pen_raw) > 0 && all(c("id_partido", "penales_local", "penales_visitante") %in% names(pen_raw))) {
+        penalty_results_df <- pen_raw %>%
+          mutate(
+            id_partido = trimws(as.character(id_partido)),
+            pen_gl_override = if ("goles_local" %in% names(.)) suppressWarnings(as.numeric(trimws(goles_local))) else NA_real_,
+            pen_gv_override = if ("goles_visitante" %in% names(.)) suppressWarnings(as.numeric(trimws(goles_visitante))) else NA_real_,
+            pen_l_override = suppressWarnings(as.integer(trimws(penales_local))),
+            pen_v_override = suppressWarnings(as.integer(trimws(penales_visitante)))
+          ) %>%
+          filter(nzchar(id_partido), !is.na(pen_l_override), !is.na(pen_v_override)) %>%
+          select(id_partido, pen_gl_override, pen_gv_override, pen_l_override, pen_v_override) %>%
+          distinct(id_partido, .keep_all = TRUE)
+        message(paste("   > Loaded", nrow(penalty_results_df), "penalty shootout overrides from", ruta_penales_existente[[1]]))
+      }
+    }, error = function(e) {
+      warning("Could not load penalty_results.txt. Continuing with an empty penalty_results_df.")
+    })
+  }
+}
+
 # Defensive fallback in case the loader script did not define cancelled IDs/rules.
 if (!exists("cancelled_matches_ids") || !exists("cancelled_matches_rules")) {
   cancelled_matches_ids <- if (exists("cancelled_matches_ids")) cancelled_matches_ids else character(0)
@@ -501,6 +535,26 @@ if (exists("official_results_df") && nrow(official_results_df) > 0 && nrow(parti
 partidos_df <- partidos_df %>%
   mutate(es_programado = if_else(es_resultado_oficial %in% TRUE, FALSE, es_programado))
 
+# Apply penalty shootout overrides (always overrides scraped FFM reports without marking es_resultado_oficial)
+if (!"penales_local" %in% names(partidos_df)) {
+  partidos_df <- partidos_df %>% mutate(penales_local = NA_integer_)
+}
+if (!"penales_visitante" %in% names(partidos_df)) {
+  partidos_df <- partidos_df %>% mutate(penales_visitante = NA_integer_)
+}
+if (exists("penalty_results_df") && nrow(penalty_results_df) > 0 && nrow(partidos_df) > 0) {
+  partidos_df <- partidos_df %>%
+    left_join(penalty_results_df, by = "id_partido") %>%
+    mutate(
+      goles_local = if_else(!is.na(pen_gl_override), as.numeric(pen_gl_override), as.numeric(goles_local)),
+      goles_visitante = if_else(!is.na(pen_gv_override), as.numeric(pen_gv_override), as.numeric(goles_visitante)),
+      penales_local = if_else(!is.na(pen_l_override), as.integer(pen_l_override), suppressWarnings(as.integer(penales_local))),
+      penales_visitante = if_else(!is.na(pen_v_override), as.integer(pen_v_override), suppressWarnings(as.integer(penales_visitante))),
+      es_programado = if_else(!is.na(pen_l_override) & !is.na(pen_v_override), FALSE, es_programado)
+    ) %>%
+    select(-pen_gl_override, -pen_gv_override, -pen_l_override, -pen_v_override)
+}
+
 message("   > Master `partidos_df` created.")
 
 partidos_df <- partidos_df %>%
@@ -562,6 +616,7 @@ if (exists("cancelled_matches_rules") && nrow(cancelled_matches_rules) > 0) {
     rule <- cancelled_matches_rules[i, ]
     club <- rule$club
     comp_rule <- rule$competicion
+    comp_rule_norm <- tolower(trimws(comp_rule))
     inicio <- rule$jornada_inicio
     
     club_norm <- norm_club_cancel(club)
@@ -569,10 +624,11 @@ if (exists("cancelled_matches_rules") && nrow(cancelled_matches_rules) > 0) {
     # Find existing matches for this club+competition
     partidos_club <- partidos_df %>%
       filter(
-        paste(competicion_nombre, temporada_display) == comp_rule,
+        tolower(trimws(paste(competicion_nombre, temporada_display))) == comp_rule_norm,
         norm_club_cancel(local) == club_norm | norm_club_cancel(visitante) == club_norm
       ) %>%
-      mutate(jornada_int = as.integer(jornada)) %>%
+      mutate(jornada_int = suppressWarnings(as.integer(jornada))) %>%
+      filter(!is.na(jornada_int)) %>%
       arrange(jornada_int)
     
     if (nrow(partidos_club) == 0) return(NULL)
@@ -583,21 +639,28 @@ if (exists("cancelled_matches_rules") && nrow(cancelled_matches_rules) > 0) {
     n_opponents <- nrow(first_half)
     
     # Total rounds in this competition
-    max_jornada_comp <- partidos_df %>%
-      filter(paste(competicion_nombre, temporada_display) == comp_rule) %>%
-      pull(jornada) %>% as.integer() %>% max(na.rm = TRUE)
+    jornadas_comp_int <- suppressWarnings(as.integer(
+      partidos_df %>%
+        filter(tolower(trimws(paste(competicion_nombre, temporada_display))) == comp_rule_norm) %>%
+        pull(jornada)
+    ))
+    max_jornada_comp <- if (any(!is.na(jornadas_comp_int))) max(jornadas_comp_int, na.rm = TRUE) else 0L
     
-    total_rounds <- max(max_jornada_comp, 2 * n_opponents, 
-                        max(first_half$jornada_int, na.rm = TRUE))
+    total_rounds <- max(as.integer(max_jornada_comp), 2L * as.integer(n_opponents),
+                        as.integer(max(first_half$jornada_int, na.rm = TRUE)), na.rm = TRUE)
+    half_rounds <- as.integer(round(total_rounds / 2))
+    if (is.na(half_rounds) || half_rounds < 1L) half_rounds <- n_opponents
     
     existing_rounds <- partidos_club$jornada_int
     rounds_to_gen <- setdiff(seq(inicio, total_rounds), existing_rounds)
+    if (length(rounds_to_gen) == 0) return(NULL)
     
     map_dfr(rounds_to_gen, function(r) {
-      mirror_round <- r - n_opponents
-      if (mirror_round < 1 || mirror_round > nrow(first_half)) return(NULL)
+      mirror_jornada <- r - half_rounds
+      if (mirror_jornada < 1L) return(NULL)
       
-      mirror <- first_half[mirror_round, ]
+      mirror <- first_half %>% filter(jornada_int == mirror_jornada) %>% slice(1)
+      if (nrow(mirror) == 0) return(NULL)
       
       # Swap home/away for return fixture
       local_ph <- mirror$visitante
@@ -624,6 +687,16 @@ if (exists("cancelled_matches_rules") && nrow(cancelled_matches_rules) > 0) {
     })
   })
   
+  if (!is.null(placeholders_cancelados) && nrow(placeholders_cancelados) > 0) {
+    # Deduplicate when two withdrawn clubs would mirror their mutual return fixture
+    placeholders_cancelados <- placeholders_cancelados %>%
+      distinct(competicion_nombre, temporada_display, jornada, local, visitante, .keep_all = TRUE) %>%
+      anti_join(
+        partidos_df %>% distinct(competicion_nombre, temporada_display, jornada, local, visitante),
+        by = c("competicion_nombre", "temporada_display", "jornada", "local", "visitante")
+      )
+  }
+
   if (!is.null(placeholders_cancelados) && nrow(placeholders_cancelados) > 0) {
     # Add missing columns that partidos_df has but placeholders don't
     for (col in setdiff(names(partidos_df), names(placeholders_cancelados))) {
@@ -2700,14 +2773,11 @@ if (length(dob_split_player_ids) > 0) {
 
 # If any match was just cancelled (by ID or because rules changed), we MUST regenerate its competition hub
 if (length(new_cancelled_ids) > 0 || rules_changed) {
-  ids_a_revisar <- new_cancelled_ids
-  if (rules_changed) {
-    # Si las reglas han cambiado, regeneramos las competiciones que tengan partidos cancelados
-    ids_a_revisar <- unique(c(ids_a_revisar, partidos_df %>% filter(es_cancelado) %>% pull(id_partido)))
-  }
-  
   comps_to_regen <- partidos_df %>%
-    filter(id_partido %in% ids_a_revisar) %>%
+    filter(
+      (!is.na(id_partido) & id_partido %in% new_cancelled_ids) |
+        (rules_changed & (es_cancelado %in% TRUE))
+    ) %>%
     distinct(competicion_nombre, competicion_temporada) %>%
     left_join(competiciones_unicas_df %>% select(-any_of("categoria")), by = c("competicion_nombre", "competicion_temporada")) %>%
     pull(competicion_id)

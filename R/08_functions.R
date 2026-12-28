@@ -2144,6 +2144,9 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
     if (!is.na(hora_limpia) && (hora_limpia == "" || hora_limpia == "00:00" || toupper(hora_limpia) == "NA")) hora_limpia <- NA_character_
 
     show_score <- has_link && !is.na(partido$goles_local) && !is.na(partido$goles_visitante)
+    has_pen <- show_score &&
+      ("penales_local" %in% names(partido)) && ("penales_visitante" %in% names(partido)) &&
+      !is.na(partido$penales_local) && !is.na(partido$penales_visitante)
     score_suffix <- if (is_official) "*" else ""
 
     cls_local <- "match-row"
@@ -2151,26 +2154,41 @@ crear_bloque_resultados_competicion <- function(comp_info, partidos_jornada_df, 
     if (show_score) {
       gl_n <- suppressWarnings(as.numeric(partido$goles_local))
       gv_n <- suppressWarnings(as.numeric(partido$goles_visitante))
-      if (!is.na(gl_n) && !is.na(gv_n) && gl_n != gv_n) {
+      if (!is.na(gl_n) && !is.na(gv_n)) {
         if (gl_n > gv_n) {
           cls_local <- "match-row is-winner"
           cls_visit <- "match-row is-loser"
-        } else {
+        } else if (gv_n > gl_n) {
           cls_local <- "match-row is-loser"
           cls_visit <- "match-row is-winner"
+        } else if (has_pen) {
+          pl_n <- suppressWarnings(as.numeric(partido$penales_local))
+          pv_n <- suppressWarnings(as.numeric(partido$penales_visitante))
+          if (!is.na(pl_n) && !is.na(pv_n) && pl_n != pv_n) {
+            if (pl_n > pv_n) {
+              cls_local <- "match-row is-winner"
+              cls_visit <- "match-row is-loser"
+            } else {
+              cls_local <- "match-row is-loser"
+              cls_visit <- "match-row is-winner"
+            }
+          }
         }
       }
     }
 
+    score_local_txt <- if (has_pen) paste0(partido$goles_local, " (", partido$penales_local, ")") else as.character(partido$goles_local)
+    score_visit_txt <- if (has_pen) paste0(partido$goles_visitante, " (", partido$penales_visitante, ")", score_suffix) else paste0(partido$goles_visitante, score_suffix)
+
     fila_local <- tags$div(
       class = cls_local,
       tags$div(class = "team-info", tags$img(src = logo_local_src, class = "logo", width = 20L, height = 20L, loading = "lazy", decoding = "async"), tags$span(class = "name", entity_name_spans(partido$local))),
-      if (show_score) tags$span(class = "score", partido$goles_local) else NULL
+      if (show_score) tags$span(class = "score", score_local_txt) else NULL
     )
     fila_visitante <- tags$div(
       class = cls_visit,
       tags$div(class = "team-info", tags$img(src = logo_visitante_src, class = "logo", width = 20L, height = 20L, loading = "lazy", decoding = "async"), tags$span(class = "name", entity_name_spans(partido$visitante))),
-      if (show_score) tags$span(class = "score", paste0(partido$goles_visitante, score_suffix)) else NULL
+      if (show_score) tags$span(class = "score", score_visit_txt) else NULL
     )
 
     round_label <- if (is_cup_comp) {

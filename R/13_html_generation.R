@@ -3479,11 +3479,17 @@ normalize_team_name <- function(x) {
               ),
               crear_botones_navegacion("..")
             )
+            title_score_str <- paste0(
+              partido_info$goles_local, "-", partido_info$goles_visitante,
+              if (!is.na(partido_info$penales_local) && !is.na(partido_info$penales_visitante)) {
+                paste0(" (", partido_info$penales_local, "-", partido_info$penales_visitante, ")")
+              } else ""
+            )
             match_title_map <- build_page_titles_map(
-              paste0(get_entity_name(partido_info$local, "mk"), " ", partido_info$goles_local, "-", partido_info$goles_visitante, " ", get_entity_name(partido_info$visitante, "mk")),
-              paste0(get_entity_name(partido_info$local, "sq"), " ", partido_info$goles_local, "-", partido_info$goles_visitante, " ", get_entity_name(partido_info$visitante, "sq")),
-              paste0(get_entity_name(partido_info$local, "es"), " ", partido_info$goles_local, "-", partido_info$goles_visitante, " ", get_entity_name(partido_info$visitante, "es")),
-              paste0(get_entity_name(partido_info$local, "en"), " ", partido_info$goles_local, "-", partido_info$goles_visitante, " ", get_entity_name(partido_info$visitante, "en"))
+              paste0(get_entity_name(partido_info$local, "mk"), " ", title_score_str, " ", get_entity_name(partido_info$visitante, "mk")),
+              paste0(get_entity_name(partido_info$local, "sq"), " ", title_score_str, " ", get_entity_name(partido_info$visitante, "sq")),
+              paste0(get_entity_name(partido_info$local, "es"), " ", title_score_str, " ", get_entity_name(partido_info$visitante, "es")),
+              paste0(get_entity_name(partido_info$local, "en"), " ", title_score_str, " ", get_entity_name(partido_info$visitante, "en"))
             )
             pagina_partido_final <- crear_pagina_html(contenido_partido, t("site_title"), path_to_assets = "..", script_password_lang, title_by_lang = match_title_map)
             save_page_html(pagina_partido_final, file = file.path(RUTA_SALIDA_RAIZ, nombres_carpetas_relativos$partidos, paste0(id_p, ".html")))
@@ -4045,6 +4051,7 @@ normalize_team_name <- function(x) {
                     visitante,
                     goles_local,
                     goles_visitante,
+                    any_of(c("penales_local", "penales_visitante")),
                     fecha,
                     es_partido_seleccion,
                     categoria,
@@ -4136,7 +4143,10 @@ normalize_team_name <- function(x) {
                               row_class <- if (is_cancelled) "match-list-row cancelled" else if (has_link) "match-list-row clickable-row" else "match-list-row"
                               match_href <- if (has_link) file.path("..", nombres_carpetas_relativos$partidos, paste0(partido_id_val, ".html")) else NULL
                               score_suf <- if (isTRUE(partido_row$es_resultado_oficial)) "*" else ""
-                              score_text <- if (is_cancelled) t_html("match_cancelled") else tags$span(paste0(partido_row$goles_local, "-", partido_row$goles_visitante, score_suf))
+                              pen_suf <- if ("penales_local" %in% names(partido_row) && "penales_visitante" %in% names(partido_row) && !is.na(partido_row$penales_local) && !is.na(partido_row$penales_visitante)) {
+                                paste0(" (", partido_row$penales_local, "-", partido_row$penales_visitante, ")")
+                              } else ""
+                              score_text <- if (is_cancelled) t_html("match_cancelled") else tags$span(paste0(partido_row$goles_local, "-", partido_row$goles_visitante, pen_suf, score_suf))
                               row_children <- tagList(
                                 tags$div(class = "cell-date", partido_row$fecha),
                                 tags$div(class = "cell-match", tags$span(class = "team-home", entity_name_spans(partido_row$local), generar_logo_html(partido_row$local)), tags$span(class = "match-score", score_text), tags$span(class = "team-away", generar_logo_html(partido_row$visitante), entity_name_spans(partido_row$visitante))),
@@ -4272,7 +4282,10 @@ normalize_team_name <- function(x) {
                                   NULL
                                 }
                                 score_suf <- if (isTRUE(partido_row$es_resultado_oficial)) "*" else ""
-                                score_text <- if (is_cancelled) t_html("match_cancelled") else tags$span(paste0(partido_row$goles_local, "-", partido_row$goles_visitante, score_suf))
+                                pen_suf <- if ("penales_local" %in% names(partido_row) && "penales_visitante" %in% names(partido_row) && !is.na(partido_row$penales_local) && !is.na(partido_row$penales_visitante)) {
+                                  paste0(" (", partido_row$penales_local, "-", partido_row$penales_visitante, ")")
+                                } else ""
+                                score_text <- if (is_cancelled) t_html("match_cancelled") else tags$span(paste0(partido_row$goles_local, "-", partido_row$goles_visitante, pen_suf, score_suf))
                                 row_children <- tagList(
                                   tags$div(class = "cell-date", partido_row$fecha),
                                   tags$div(class = "cell-match", tags$span(class = "team-home", entity_name_spans(partido_row$local), generar_logo_html(partido_row$local)), tags$span(class = "match-score", score_text), tags$span(class = "team-away", generar_logo_html(partido_row$visitante), entity_name_spans(partido_row$visitante))),
@@ -5505,6 +5518,9 @@ normalize_team_name <- function(x) {
                         t_html("match_cancelled")
                       } else {
                         res <- paste0(partido$goles_local, "-", partido$goles_visitante)
+                        if ("penales_local" %in% names(partido) && "penales_visitante" %in% names(partido) && !is.na(partido$penales_local) && !is.na(partido$penales_visitante)) {
+                          res <- sprintf("%s (%s-%s)", res, partido$penales_local, partido$penales_visitante)
+                        }
                         if (is_official) res <- paste0(res, "*")
                         res
                       }
@@ -5702,7 +5718,7 @@ normalize_team_name <- function(x) {
               left_join(
                 valid_partidos_df %>%
                   filter(!(es_programado %in% TRUE)) %>%
-                  select(id_partido, goles_local, goles_visitante, jornada, es_cancelado, es_resultado_oficial),
+                  select(id_partido, goles_local, goles_visitante, any_of(c("penales_local", "penales_visitante")), jornada, es_cancelado, es_resultado_oficial),
                 by = "id_partido"
               ) %>%
               mutate(fecha_date = as.Date(fecha, format = "%d.%m.%Y")) %>%
@@ -5760,6 +5776,9 @@ normalize_team_name <- function(x) {
                         t_html("match_cancelled")
                       } else {
                         res_txt <- paste0(partido$goles_local, "-", partido$goles_visitante)
+                        if ("penales_local" %in% names(partido) && "penales_visitante" %in% names(partido) && !is.na(partido$penales_local) && !is.na(partido$penales_visitante)) {
+                          res_txt <- sprintf("%s (%s-%s)", res_txt, partido$penales_local, partido$penales_visitante)
+                        }
                         if (is_official) res_txt <- paste0(res_txt, "*")
                         tags$span(res_txt)
                       }
@@ -5974,6 +5993,9 @@ normalize_team_name <- function(x) {
                         t_html("match_cancelled")
                       } else {
                         res <- paste0(partido$goles_local, "-", partido$goles_visitante)
+                        if ("penales_local" %in% names(partido) && "penales_visitante" %in% names(partido) && !is.na(partido$penales_local) && !is.na(partido$penales_visitante)) {
+                          res <- sprintf("%s (%s-%s)", res, partido$penales_local, partido$penales_visitante)
+                        }
                         if (is_official) res <- paste0(res, "*")
                         res
                       }
