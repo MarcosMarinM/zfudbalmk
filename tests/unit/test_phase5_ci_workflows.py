@@ -24,7 +24,6 @@ from zfudbalmk.site import compute_site_fingerprint, inject_cdn_search_url
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 PROD_WF = WORKFLOWS_DIR / "scrape_and_deploy.yml"
-SHADOW_WF = WORKFLOWS_DIR / "shadow_preview.yml"
 LEGACY_FULL_WF = WORKFLOWS_DIR / "update_and_deploy.yml"
 LEGACY_INC_WF = WORKFLOWS_DIR / "incremental_build_and_deploy.yml"
 FIREBASE_JSON = REPO_ROOT / "firebase.json"
@@ -46,11 +45,16 @@ def test_firebase_json_headers_and_redirects() -> None:
     hosting = cfg["hosting"]
     assert hosting["site"] == "zfudbalmk"
     assert hosting["public"] == "docs"
-    assert len(hosting["redirects"]) == 7
-    for redir in hosting["redirects"]:
+    club_redirects = [r for r in hosting["redirects"] if r["source"].startswith("/timovi/")]
+    assert len(club_redirects) == 7
+    for redir in club_redirects:
         assert redir["type"] == 301
-        assert redir["source"].startswith("/timovi/")
         assert redir["destination"].startswith("/timovi/")
+
+    admin_redirects = [r for r in hosting["redirects"] if r["source"].startswith("/admin")]
+    assert len(admin_redirects) == 1
+    assert admin_redirects[0]["destination"] == "https://zfudbalmk-admin.web.app/"
+    assert admin_redirects[0]["type"] == 302
 
     headers_by_src = {h["source"]: h["headers"] for h in hosting["headers"]}
     assert "/assets/style.css" in headers_by_src
@@ -63,12 +67,14 @@ def test_firebase_json_headers_and_redirects() -> None:
     assert "max-age=300" in bm_cc
 
 
-def test_workflow_files_exist_and_legacy_preserved() -> None:
+def test_production_workflow_active_and_legacy_r_removed() -> None:
     assert PROD_WF.is_file()
-    assert SHADOW_WF.is_file()
-    # Legacy R workflows MUST remain intact during Phase 5 (4-week post-cutover safety window)
-    assert LEGACY_FULL_WF.is_file()
-    assert LEGACY_INC_WF.is_file()
+    # Legacy R workflows and R scripts were archived into private repo MarcosMarinM/zfudbalmk-legacy-r
+    assert not LEGACY_FULL_WF.exists()
+    assert not LEGACY_INC_WF.exists()
+    assert not (REPO_ROOT / "scrape.R").exists()
+    assert not (REPO_ROOT / "buildhtml.R").exists()
+    assert not (REPO_ROOT / "R").exists()
 
 
 def test_production_workflow_invariants() -> None:
@@ -103,6 +109,11 @@ def test_production_workflow_invariants() -> None:
     assert "cp search_data.json " not in text
     assert "zfudbalmk inject-cdn" in text
     assert "projectId: zfudbalmk-mmm" in text
+    # Isolated /admin/ site (Decision D5)
+    assert "--no-admin" in text
+    assert "zfudbalmk build-admin" in text
+    assert "firebase.admin.json" in text
+    assert "zfudbalmk-admin" in text
 
     # Atomic DB snapshot rotation (.prev + .next + meta.json) and monotonic generation guard
     assert "db-cache.prev.tar.gz" in text
@@ -110,42 +121,6 @@ def test_production_workflow_invariants() -> None:
     assert "db-cache.meta.json" in text
     assert "zfudbalmk db-check-cache" in text
     assert "zfudbalmk db-restore" in text
-
-
-def test_shadow_preview_workflow_isolation_invariants() -> None:
-    text = SHADOW_WF.read_text(encoding="utf-8")
-
-    assert "\t" not in text
-    for line_no, line in enumerate(text.splitlines(), start=1):
-        if re.match(r"^\s*if:\s*", line):
-            assert "secrets." not in line, f"Line {line_no}: GitHub Actions forbids secrets.* inside if:"
-            # On push/schedule, unset inputs coerce to false in GitHub Actions expressions
-            assert "!= false" not in line, f"Line {line_no}: avoid '!= false' on inputs (fails on push)"
-
-    # Must run on refactor/python-sqlite + workflow_dispatch only (no schedule on branch)
-    assert "refactor/python-sqlite" in text
-    assert "workflow_dispatch:" in text
-    assert "schedule:" not in text
-
-    # Strict production isolation:
-    # 1. Never uploads or deletes anything in actas-cache (read-only downloads only!)
-    assert "gh release upload actas-cache" not in text
-    assert "gh release create actas-cache" not in text
-    assert "gh release delete-asset actas-cache" not in text
-    # 2. Never pushes to data-cdn
-    assert "data-cdn" not in text
-    assert "git push" not in text
-    # 3. Never deploys to live channel (explicitly guards against channel_id == live and uses expires: 7d)
-    assert 'if [ "$PREVIEW_CHANNEL" = "live" ]' in text
-    assert "channelId: live" not in text
-    assert "expires: 7d" in text
-    assert "projectId: zfudbalmk-mmm" in text
-    # 4. Uses pure-Python RDS import (no R install, no FFM scrape) & separate db-cache-shadow release
-    assert "zfudbalmk migrate" in text
-    assert "--from-rds-py" in text
-    assert "zfudbalmk scrape" not in text
-    assert "db-cache-shadow" in text
-    assert "zfudbalmk parity" in text
 
 
 def test_site_fingerprint_determinism_and_cdn_injection(tmp_path: Path) -> None:

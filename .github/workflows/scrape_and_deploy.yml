@@ -20,9 +20,11 @@ on:
       - 'src/**'
       - 'templates/**'
       - 'assets/**'
+      - 'admin/**'
       - 'Logos/**'
       - 'pyproject.toml'
       - 'firebase.json'
+      - 'firebase.admin.json'
 
   workflow_dispatch:
     inputs:
@@ -139,13 +141,14 @@ jobs:
         run: |
           .venv/bin/zfudbalmk validate --root . --db data/zfudbalmk.sqlite
 
-      - name: Build static site (full deterministic rebuild)
+      - name: Build static site (full deterministic rebuild, public site without /admin/)
         id: build-site
         run: |
           .venv/bin/zfudbalmk build \
             --root . \
             --db data/zfudbalmk.sqlite \
             --out docs \
+            --no-admin \
             --workers 4 \
             --manifest-out /tmp/build_manifest.json
 
@@ -242,6 +245,34 @@ jobs:
           firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
           channelId: ${{ env.TARGET_CHANNEL }}
           projectId: zfudbalmk-mmm
+
+      - name: Build and deploy isolated /admin/ site (zfudbalmk-admin.web.app)
+        if: steps.deploy-check.outputs.should_deploy == 'true' && env.TARGET_CHANNEL == 'live'
+        env:
+          FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          .venv/bin/zfudbalmk build-admin \
+            --root . \
+            --db data/zfudbalmk.sqlite \
+            --out docs_admin
+
+          SA_FILE=$(mktemp /tmp/fb-sa-XXXXXX.json)
+          chmod 600 "$SA_FILE"
+          trap 'rm -f "$SA_FILE"' EXIT
+          printf '%s' "$FIREBASE_SA_JSON" > "$SA_FILE"
+          export GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE"
+
+          # Create isolated Spark site zfudbalmk-admin once if it does not exist yet
+          npx -y firebase-tools@latest hosting:sites:create zfudbalmk-admin \
+            --project zfudbalmk-mmm --non-interactive 2>&1 || true
+
+          if ! npx -y firebase-tools@latest deploy \
+            --config firebase.admin.json \
+            --only hosting \
+            --project zfudbalmk-mmm \
+            --non-interactive; then
+            echo "::warning::Isolated admin site deploy failed. If site 'zfudbalmk-admin' does not exist yet in Firebase Console (Spark), create it once under Hosting -> Add another site -> zfudbalmk-admin."
+          fi
 
       - name: Persist DB metadata and check if snapshot upload is needed
         id: db-after

@@ -42,6 +42,11 @@
         "source": "/timovi/prilep.html",
         "destination": "/timovi/cevitana.html",
         "type": 301
+      },
+      {
+        "source": "/admin{,/**}",
+        "destination": "https://zfudbalmk-admin.web.app/",
+        "type": 302
       }
     ],
     "headers": [

@@ -8,7 +8,6 @@
 !.gitignore
 !*.yml
 !*.yaml
-!*.R
 !*.txt
 !*.xlsx
 !*.toml

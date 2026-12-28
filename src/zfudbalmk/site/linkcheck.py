@@ -157,7 +157,10 @@ def check_site_links(
         redirects = fb.get("hosting", {}).get("redirects", [])
         for red in redirects:
             src = str(red.get("source") or "").lstrip("/")
-            dst = str(red.get("destination") or "").lstrip("/")
+            raw_dst = str(red.get("destination") or "")
+            if raw_dst.startswith(("http://", "https://")):
+                continue
+            dst = raw_dst.lstrip("/")
             if dst and dst not in file_set:
                 report.broken_firebase_redirects.append(
                     {"source": src, "destination": dst, "reason": "missing_destination"}
