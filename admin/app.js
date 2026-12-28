@@ -1,0 +1,1237 @@
+/* zfudbalmk /admin/ SPA controller (zero third-party dependencies, strict CSP safe). */
+
+(function () {
+  "use strict";
+
+  const CryptoMod = window.ZfAdminCrypto;
+  const Validators = window.ZfAdminValidators;
+  const Adapters = window.ZfAdminAdapters;
+
+  const state = {
+    meta: null,
+    seasonIndex: new Map(),
+    seasonDetail: new Map(),
+    currentSeasonSlug: "",
+    activeMatch: null,
+    activeMatchDetail: null,
+    mode: "readonly", // "local" | "github" | "readonly"
+    localToken: "",
+    adapter: null,
+    repoOwner: "MarcosMarinM",
+    repoName: "zfudbalmk",
+    branch: "main",
+    pendingCommit: null,
+    knownMatchIds: new Set(),
+    knownClubs: new Set(),
+    knownCompIds: new Set(),
+    officialIds: new Set(),
+    overrideMatchIds: new Set(),
+  };
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "class") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (k.startsWith("data-")) node.setAttribute(k, String(v));
+        else if (k === "type" || k === "href" || k === "target" || k === "rel" || k === "value") {
+          node.setAttribute(k, String(v));
+        }
+      }
+    }
+    if (children) {
+      for (const c of children) {
+        if (c === null || c === undefined) continue;
+        node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+      }
+    }
+    return node;
+  }
+
+  function clearNode(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function showBanner(msg, kind) {
+    const b = $("global-banner");
+    clearNode(b);
+    b.className = "banner" + (kind ? ` ${kind}` : "");
+    b.appendChild(el("span", { text: msg }));
+    const closeBtn = el("button", { type: "button", class: "btn btn-sm", text: "Ocultar" });
+    closeBtn.addEventListener("click", () => b.classList.add("hidden"));
+    b.appendChild(closeBtn);
+    b.classList.remove("hidden");
+  }
+
+  function showActionsBanner(contentNodes, kind) {
+    const b = $("actions-banner");
+    clearNode(b);
+    b.className = "banner" + (kind ? ` ${kind}` : "");
+    for (const n of contentNodes) b.appendChild(n);
+    b.classList.remove("hidden");
+  }
+
+  /* Theme toggle */
+  function initTheme() {
+    const saved = localStorage.getItem("zf_admin_theme") || "light";
+    applyTheme(saved);
+    $("btn-theme").addEventListener("click", () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      applyTheme(next);
+      localStorage.setItem("zf_admin_theme", next);
+    });
+  }
+
+  function applyTheme(theme) {
+    if (theme === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+      $("btn-theme").textContent = "Tema claro";
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+      $("btn-theme").textContent = "Tema oscuro";
+    }
+  }
+
+  /* Connection mode detection (Local mode vs GitHub PAT) */
+  async function detectConnection() {
+    const params = new URLSearchParams(window.location.search);
+    const urlTok = params.get("token") || "";
+    if (urlTok) {
+      sessionStorage.setItem("zf_admin_local_token", urlTok);
+      // Clean token out of visible URL bar to avoid Referer/history leakage
+      if (window.history && window.history.replaceState) {
+        params.delete("token");
+        const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
+        window.history.replaceState({}, "", cleanUrl);
+      }
+    }
+    const localTok = urlTok || sessionStorage.getItem("zf_admin_local_token") || "";
+    if (localTok) {
+      try {
+        const res = await fetch("/api/mode", { headers: { "X-Admin-Token": localTok } });
+        if (res.ok) {
+          const info = await res.json();
+          state.mode = "local";
+          state.localToken = localTok;
+          state.branch = info.branch || "main";
+          state.adapter = new Adapters.LocalAdapter({ token: localTok, baseUrl: "" });
+          updateConnUi();
+          return;
+        }
+      } catch (_err) {
+        // Not running under local server
+      }
+    }
+
+    // Hosted GitHub mode
+    const savedRepo = localStorage.getItem("zf_admin_repo") || "MarcosMarinM/zfudbalmk";
+    const savedBranch = localStorage.getItem("zf_admin_branch") || "main";
+    const parts = savedRepo.split("/");
+    if (parts.length === 2) {
+      state.repoOwner = parts[0];
+      state.repoName = parts[1];
+    }
+    state.branch = savedBranch;
+
+    const sessTok = CryptoMod.getSessionToken();
+    if (sessTok) {
+      state.mode = "github";
+      state.adapter = new Adapters.GitHubAdapter({
+        owner: state.repoOwner,
+        repo: state.repoName,
+        branch: state.branch,
+        token: sessTok,
+      });
+    } else {
+      state.mode = "readonly";
+      state.adapter = null;
+    }
+    updateConnUi();
+  }
+
+  function updateConnUi() {
+    const pill = $("conn-status");
+    const btnLocal = $("btn-local-build");
+    const btnAuth = $("btn-auth");
+    if (state.mode === "local") {
+      pill.textContent = `Modo local (${state.branch})`;
+      pill.className = "status-pill is-connected";
+      btnLocal.classList.remove("hidden");
+      btnAuth.textContent = "Publicar vía GitHub";
+    } else if (state.mode === "github") {
+      pill.textContent = `GitHub: ${state.repoOwner}/${state.repoName}@${state.branch}`;
+      pill.className = "status-pill is-connected";
+      btnLocal.classList.add("hidden");
+      btnAuth.textContent = "Cuenta GitHub";
+    } else {
+      pill.textContent = CryptoMod.hasRememberedToken() ? "Bloqueado (desbloquear PAT)" : "Solo lectura";
+      pill.className = "status-pill";
+      btnLocal.classList.add("hidden");
+      btnAuth.textContent = "Conectar GitHub";
+    }
+  }
+
+  /* Data loading */
+  async function loadMeta() {
+    const res = await fetch("data/meta.json", { cache: "no-store" });
+    if (!res.ok) {
+      showBanner(
+        "No se encontró data/meta.json. Ejecuta `zfudbalmk build` o `zfudbalmk build-admin` para generar el catálogo.",
+        "warn"
+      );
+      return;
+    }
+    state.meta = await res.json();
+    state.knownClubs = new Set((state.meta.clubs || []).map((c) => c.mk));
+    state.knownCompIds = new Set((state.meta.competitions || []).map((c) => c.competicion_id));
+    state.officialIds = new Set((state.meta.txt_state.official_results || []).map((e) => e.id_partido));
+    state.overrideMatchIds = new Set(state.meta.override_match_ids || []);
+
+    populateDatalists();
+    populateSeasonSelector();
+    renderOfficialsTable();
+    renderPenaltiesTable();
+    renderSanctionsTable();
+    renderWithdrawalsTable();
+    renderCancelledCompsTable();
+
+    $("mm-id").value = String(state.meta.next_manual_id || 900000000);
+    $("mm-season").value = state.meta.current_season || "";
+    $("sn-season").value = state.meta.current_season || "";
+
+    if (state.meta.seasons && state.meta.seasons.length > 0) {
+      await selectSeason(state.meta.seasons[0].slug);
+    }
+  }
+
+  function populateDatalists() {
+    const dlClubs = $("dl-clubs");
+    clearNode(dlClubs);
+    for (const c of state.meta.clubs || []) {
+      dlClubs.appendChild(el("option", { value: c.mk }));
+    }
+
+    const dlCompNames = $("dl-comp-names");
+    clearNode(dlCompNames);
+    const uniqCompNames = Array.from(
+      new Set((state.meta.competitions || []).map((c) => c.competicion_nombre))
+    ).sort();
+    for (const cn of uniqCompNames) {
+      dlCompNames.appendChild(el("option", { value: cn }));
+    }
+
+    const dlSeasons = $("dl-seasons");
+    clearNode(dlSeasons);
+    for (const s of state.meta.seasons || []) {
+      dlSeasons.appendChild(el("option", { value: s.season }));
+    }
+
+    const dlPlayers = $("dl-players");
+    clearNode(dlPlayers);
+    for (const p of state.meta.players || []) {
+      dlPlayers.appendChild(el("option", { value: p.name }));
+    }
+  }
+
+  function populateSeasonSelector() {
+    const sel = $("f-season");
+    clearNode(sel);
+    for (const s of state.meta.seasons || []) {
+      sel.appendChild(el("option", { value: s.slug, text: `${s.season} (${s.match_count})` }));
+    }
+  }
+
+  async function selectSeason(slug) {
+    state.currentSeasonSlug = slug;
+    if (!state.seasonIndex.has(slug)) {
+      const res = await fetch(`data/index-${slug}.json`, { cache: "no-store" });
+      if (!res.ok) {
+        showBanner(`No se pudo cargar data/index-${slug}.json`, "err");
+        return;
+      }
+      const rows = await res.json();
+      state.seasonIndex.set(slug, rows);
+      for (const r of rows) state.knownMatchIds.add(String(r.id_partido));
+    }
+    populateCompFilter();
+    renderMatchesTable();
+  }
+
+  async function loadSeasonDetail(slug) {
+    if (!state.seasonDetail.has(slug)) {
+      const res = await fetch(`data/matches-${slug}.json`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`No se pudo cargar data/matches-${slug}.json`);
+      state.seasonDetail.set(slug, await res.json());
+    }
+    return state.seasonDetail.get(slug);
+  }
+
+  function populateCompFilter() {
+    const rows = state.seasonIndex.get(state.currentSeasonSlug) || [];
+    const comps = Array.from(new Set(rows.map((r) => r.competicion_nombre))).sort();
+    const sel = $("f-comp");
+    clearNode(sel);
+    sel.appendChild(el("option", { value: "", text: "Todas las competiciones" }));
+    for (const c of comps) {
+      sel.appendChild(el("option", { value: c, text: c }));
+    }
+  }
+
+  function renderMatchesTable() {
+    const rows = state.seasonIndex.get(state.currentSeasonSlug) || [];
+    const compF = $("f-comp").value;
+    const roundF = $("f-round").value.trim().toLowerCase();
+    const flagF = $("f-flag").value;
+    const searchF = $("f-search").value.trim().toLowerCase();
+
+    const filtered = rows.filter((m) => {
+      if (compF && m.competicion_nombre !== compF) return false;
+      if (roundF && String(m.jornada || "").toLowerCase() !== roundF) return false;
+      if (flagF === "override" && !m.has_override) return false;
+      if (flagF === "official" && !m.es_resultado_oficial && !m.has_official) return false;
+      if (flagF === "penalty" && !m.has_penalty && m.penales_local === null) return false;
+      if (flagF === "cancelled" && !m.es_cancelado && !m.es_retirado) return false;
+      if (flagF === "scheduled" && !m.es_programado) return false;
+      if (flagF === "manual" && !m.is_manual) return false;
+      if (searchF) {
+        const hay = `${m.id_partido} ${m.local || ""} ${m.visitante || ""}`.toLowerCase();
+        if (!hay.includes(searchF)) return false;
+      }
+      return true;
+    });
+
+    $("matches-count").textContent = `Mostrando ${filtered.length} de ${rows.length} partidos.`;
+    const tbody = $("matches-tbody");
+    clearNode(tbody);
+
+    for (const m of filtered.slice(0, 250)) {
+      const scoreText =
+        m.goles_local !== null && m.goles_visitante !== null
+          ? `${m.goles_local}-${m.goles_visitante}${m.es_resultado_oficial ? "*" : ""}` +
+            (m.penales_local !== null && m.penales_visitante !== null
+              ? ` (${m.penales_local}-${m.penales_visitante} p.)`
+              : "")
+          : m.es_cancelado || m.es_retirado
+          ? "Canc."
+          : "Prog.";
+
+      const tagsCell = el("td");
+      if (m.has_override) tagsCell.appendChild(el("span", { class: "tag tag-override", text: "Parche" }));
+      if (m.is_manual) tagsCell.appendChild(el("span", { class: "tag tag-override", text: "Manual" }));
+      if (m.has_official || m.es_resultado_oficial) {
+        tagsCell.appendChild(el("span", { class: "tag tag-official", text: "Oficial*" }));
+      }
+      if (m.has_penalty) tagsCell.appendChild(el("span", { class: "tag", text: "Pen." }));
+      if (m.has_referee_note) tagsCell.appendChild(el("span", { class: "tag", text: "Nota" }));
+
+      const btn = el("button", { type: "button", class: "btn btn-sm", text: "Editar" });
+      btn.addEventListener("click", () => openMatchModal(m));
+
+      const tr = el("tr", null, [
+        el("td", { class: "num", text: m.id_partido }),
+        el("td", { text: m.competicion_nombre }),
+        el("td", { class: "num", text: m.jornada || "" }),
+        el("td", { class: "num", text: m.fecha || "-" }),
+        el("td", { text: `${m.local || "?"} – ${m.visitante || "?"}` }),
+        el("td", { class: "num", text: scoreText }),
+        tagsCell,
+        el("td", null, [btn]),
+      ]);
+      tbody.appendChild(tr);
+    }
+    if (filtered.length > 250) {
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", {
+            class: "muted",
+            text: `... y ${filtered.length - 250} partidos más. Usa los filtros para acotar.`,
+          }),
+        ])
+      );
+    }
+  }
+
+  /* Match detail modal */
+  async function openMatchModal(matchSummary) {
+    state.activeMatch = matchSummary;
+    try {
+      const detailMap = await loadSeasonDetail(state.currentSeasonSlug);
+      state.activeMatchDetail = detailMap[String(matchSummary.id_partido)] || {
+        raw: null,
+        effective: matchSummary,
+        override: null,
+      };
+    } catch (err) {
+      showBanner(err.message, "err");
+      return;
+    }
+
+    const eff = state.activeMatchDetail.effective || matchSummary;
+    const raw = state.activeMatchDetail.raw;
+    const existingOv = state.activeMatchDetail.override;
+
+    $("modal-match-title").textContent = `Partido #${matchSummary.id_partido}`;
+    $("match-summary").textContent =
+      `${matchSummary.competicion_nombre} ${matchSummary.competicion_temporada} · J.${matchSummary.jornada || "-"} · ` +
+      `${matchSummary.local || "?"} vs ${matchSummary.visitante || "?"}`;
+
+    // Populate Official subtab
+    const existingOff = (state.meta.txt_state.official_results || []).find(
+      (e) => e.id_partido === String(matchSummary.id_partido)
+    );
+    const existingNote = (state.meta.txt_state.referee_notes || []).find(
+      (e) => e.id_partido === String(matchSummary.id_partido)
+    );
+    $("mo-gl").value = existingOff ? String(existingOff.goles_local) : "3";
+    $("mo-gv").value = existingOff ? String(existingOff.goles_visitante) : "0";
+    $("mo-note").value = existingNote ? existingNote.note : "";
+
+    // Populate Penalty subtab
+    const existingPen = (state.meta.txt_state.penalty_results || []).find(
+      (e) => e.id_partido === String(matchSummary.id_partido)
+    );
+    $("mp-gl").value =
+      existingPen && existingPen.goles_local !== null ? String(existingPen.goles_local) : "";
+    $("mp-gv").value =
+      existingPen && existingPen.goles_visitante !== null ? String(existingPen.goles_visitante) : "";
+    $("mp-pl").value = existingPen ? String(existingPen.penales_local) : "";
+    $("mp-pv").value = existingPen ? String(existingPen.penales_visitante) : "";
+
+    // Populate Override subtab
+    const baseTemplate = existingOv || {
+      schema: 1,
+      id_partido: Number(matchSummary.id_partido),
+      reason: "",
+      base_payload_hash: raw && raw.payload_hash ? `sha256:${raw.payload_hash}` : undefined,
+    };
+    $("mv-fecha").value = (baseTemplate.match && baseTemplate.match.fecha) || "";
+    $("mv-hora").value = (baseTemplate.match && baseTemplate.match.hora) || "";
+    $("mv-estadio").value = (baseTemplate.match && baseTemplate.match.estadio) || "";
+    $("mv-gl").value =
+      baseTemplate.score && baseTemplate.score.goles_local !== undefined
+        ? String(baseTemplate.score.goles_local)
+        : "";
+    $("mv-gv").value =
+      baseTemplate.score && baseTemplate.score.goles_visitante !== undefined
+        ? String(baseTemplate.score.goles_visitante)
+        : "";
+    $("mv-reason").value = baseTemplate.reason || "";
+    $("mv-json").value = JSON.stringify(baseTemplate, null, 2);
+
+    // Populate Raw vs Effective
+    $("raw-json-view").textContent = JSON.stringify(raw, null, 2);
+    $("eff-json-view").textContent = JSON.stringify(eff, null, 2);
+
+    switchMatchSubtab("official");
+    $("modal-match").classList.remove("hidden");
+  }
+
+  function switchMatchSubtab(name) {
+    for (const btn of $("match-subtabs").querySelectorAll(".subtab-btn")) {
+      btn.classList.toggle("active", btn.getAttribute("data-subtab") === name);
+    }
+    for (const sub of ["official", "penalty", "override", "raw"]) {
+      $(`msub-${sub}`).classList.toggle("hidden", sub !== name);
+    }
+  }
+
+  /* Tables for dictionaries */
+  function renderOfficialsTable() {
+    const entries = state.meta.txt_state.official_results || [];
+    const notesMap = new Map(
+      (state.meta.txt_state.referee_notes || []).map((n) => [n.id_partido, n.note])
+    );
+    $("officials-count").textContent = String(entries.length);
+    const tbody = $("officials-tbody");
+    clearNode(tbody);
+    for (const e of entries) {
+      const note = notesMap.get(e.id_partido) || "";
+      const btnEdit = el("button", { type: "button", class: "btn btn-sm", text: "Cargar" });
+      btnEdit.addEventListener("click", () => {
+        $("of-id").value = e.id_partido;
+        $("of-gl").value = String(e.goles_local);
+        $("of-gv").value = String(e.goles_visitante);
+        $("of-note").value = note;
+      });
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        prepareCommit(
+          [{ path: "official_results.txt", intent: { op: "delete", id_partido: e.id_partido } }],
+          `admin: quitar oficial ${e.id_partido}`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { class: "num", text: e.id_partido }),
+          el("td", { class: "num", text: `${e.goles_local}-${e.goles_visitante}*` }),
+          el("td", { text: note.length > 90 ? `${note.slice(0, 90)}…` : note || "—" }),
+          el("td", { class: "row-inline" }, [btnEdit, btnDel]),
+        ])
+      );
+    }
+  }
+
+  function renderPenaltiesTable() {
+    const entries = state.meta.txt_state.penalty_results || [];
+    $("penalties-count").textContent = String(entries.length);
+    const tbody = $("penalties-tbody");
+    clearNode(tbody);
+    for (const e of entries) {
+      const btnEdit = el("button", { type: "button", class: "btn btn-sm", text: "Cargar" });
+      btnEdit.addEventListener("click", () => {
+        $("pn-id").value = e.id_partido;
+        $("pn-gl").value = e.goles_local !== null ? String(e.goles_local) : "";
+        $("pn-gv").value = e.goles_visitante !== null ? String(e.goles_visitante) : "";
+        $("pn-pl").value = String(e.penales_local);
+        $("pn-pv").value = String(e.penales_visitante);
+      });
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        prepareCommit(
+          [{ path: "penalty_results.txt", intent: { op: "delete", id_partido: e.id_partido } }],
+          `admin: quitar penaltis ${e.id_partido}`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      const gTxt =
+        e.goles_local !== null && e.goles_visitante !== null
+          ? `${e.goles_local}-${e.goles_visitante}`
+          : "—";
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { class: "num", text: e.id_partido }),
+          el("td", { class: "num", text: gTxt }),
+          el("td", { class: "num", text: `${e.penales_local}-${e.penales_visitante}` }),
+          el("td", { class: "row-inline" }, [btnEdit, btnDel]),
+        ])
+      );
+    }
+  }
+
+  function renderSanctionsTable() {
+    const entries = state.meta.txt_state.sanctions || [];
+    $("sanctions-count").textContent = String(entries.length);
+    const tbody = $("sanctions-tbody");
+    clearNode(tbody);
+    for (const e of entries) {
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        prepareCommit(
+          [
+            {
+              path: "sanctions.txt",
+              intent: {
+                op: "delete",
+                competicion_nombre: e.competicion_nombre,
+                competicion_temporada: e.competicion_temporada,
+                equipo: e.equipo,
+              },
+            },
+          ],
+          `admin: quitar sanción ${e.equipo} (${e.competicion_temporada})`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { text: e.competicion_nombre }),
+          el("td", { class: "num", text: e.competicion_temporada }),
+          el("td", { text: e.equipo }),
+          el("td", { class: "num", text: `-${e.puntos_deducidos}` }),
+          el("td", { text: e.motivo }),
+          el("td", null, [btnDel]),
+        ])
+      );
+    }
+  }
+
+  function renderWithdrawalsTable() {
+    const rules = state.meta.txt_state.withdrawal_rules || [];
+    $("withdrawals-count").textContent = String(rules.length);
+    const tbody = $("withdrawals-tbody");
+    clearNode(tbody);
+    for (const r of rules) {
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        prepareCommit(
+          [
+            {
+              path: "cancelled_matches.txt",
+              intent: {
+                op: "delete_rule",
+                club: r.club,
+                competicion: r.competicion,
+                jornada_inicio: r.jornada_inicio,
+              },
+            },
+          ],
+          `admin: quitar retirada ${r.club} (${r.competicion})`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { text: r.club }),
+          el("td", { text: r.competicion }),
+          el("td", { class: "num", text: String(r.jornada_inicio) }),
+          el("td", null, [btnDel]),
+        ])
+      );
+    }
+
+    const cIds = state.meta.txt_state.cancelled_matches_ids || [];
+    $("cancelled-ids-count").textContent = String(cIds.length);
+    const listBox = $("cancelled-ids-list");
+    clearNode(listBox);
+    for (const mid of cIds) {
+      const btn = el("button", { type: "button", class: "btn btn-danger btn-sm", text: `${mid} ×` });
+      btn.addEventListener("click", () => {
+        prepareCommit(
+          [{ path: "cancelled_matches.txt", intent: { op: "delete_id", id_partido: mid } }],
+          `admin: restaurar partido cancelado ${mid}`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      listBox.appendChild(btn);
+    }
+  }
+
+  function renderCancelledCompsTable() {
+    const cancelledSet = new Set(state.meta.txt_state.cancelled_competitions || []);
+    const sel = $("cc-select");
+    clearNode(sel);
+    const compMap = new Map();
+    for (const c of state.meta.competitions || []) {
+      compMap.set(c.competicion_id, c.nombre_completo_mk);
+      if (!cancelledSet.has(c.competicion_id)) {
+        sel.appendChild(
+          el("option", { value: c.competicion_id, text: `${c.nombre_completo_mk} (${c.competicion_id})` })
+        );
+      }
+    }
+
+    const tbody = $("cancelled-comps-tbody");
+    clearNode(tbody);
+    for (const cid of state.meta.txt_state.cancelled_competitions || []) {
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        prepareCommit(
+          [{ path: "cancelled_competitions.txt", intent: { op: "delete", competicion_id: cid } }],
+          `admin: quitar competición cancelada ${cid}`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { class: "num", text: cid }),
+          el("td", { text: compMap.get(cid) || cid }),
+          el("td", null, [btnDel]),
+        ])
+      );
+    }
+  }
+
+  /* Commit preparation & review modal */
+  function prepareCommit(operations, defaultMessage, validation) {
+    state.pendingCommit = { operations, validation };
+    const valBox = $("commit-validation");
+    clearNode(valBox);
+
+    if (validation.errors && validation.errors.length) {
+      const errBanner = el("div", { class: "banner err" });
+      const ul = el("ul", { class: "list-clean" });
+      for (const e of validation.errors) ul.appendChild(el("li", { text: e }));
+      errBanner.appendChild(el("div", null, [el("strong", { text: "Errores de validación:" }), ul]));
+      valBox.appendChild(errBanner);
+    } else if (validation.warnings && validation.warnings.length) {
+      const warnBanner = el("div", { class: "banner warn" });
+      const ul = el("ul", { class: "list-clean" });
+      for (const w of validation.warnings) ul.appendChild(el("li", { text: w }));
+      warnBanner.appendChild(el("div", null, [el("strong", { text: "Avisos:" }), ul]));
+      valBox.appendChild(warnBanner);
+    } else {
+      valBox.appendChild(el("div", { class: "banner ok", text: "Validación cliente superada sin errores." }));
+    }
+
+    $("commit-message").value = defaultMessage;
+    const filesList = $("commit-files-list");
+    clearNode(filesList);
+    const uniqPaths = Array.from(new Set(operations.map((o) => o.path)));
+    for (const p of uniqPaths) {
+      filesList.appendChild(el("li", { text: p }));
+    }
+
+    const confirmBtn = $("btn-commit-confirm");
+    confirmBtn.disabled = !validation.ok || state.mode === "readonly";
+    if (state.mode === "readonly") {
+      valBox.appendChild(
+        el("div", {
+          class: "banner warn",
+          text: "Conecta un PAT de GitHub (botón superior) o inicia el modo local para aplicar los cambios.",
+        })
+      );
+    }
+    confirmBtn.textContent = state.mode === "local" ? "Guardar en disco local" : "Confirmar y publicar en GitHub";
+    $("modal-commit").classList.remove("hidden");
+  }
+
+  async function executePendingCommit() {
+    if (!state.pendingCommit || !state.adapter) return;
+    const { operations } = state.pendingCommit;
+    const msg = $("commit-message").value.trim() || "admin: actualización manual";
+    const btn = $("btn-commit-confirm");
+    btn.disabled = true;
+    btn.textContent = "Aplicando...";
+    try {
+      const res = await state.adapter.commitIntents(operations, msg);
+      $("modal-commit").classList.add("hidden");
+      $("modal-match").classList.add("hidden");
+      if (res.local) {
+        showBanner(
+          `Guardado en local (${res.changedPaths.join(", ")}). Validación Pydantic OK. Pulsa «Build y previsualizar» para ver el resultado.`,
+          "ok"
+        );
+      } else if (res.noop) {
+        showBanner("No hubo cambios efectivos respecto a la rama remota.", "warn");
+      } else {
+        showBanner(
+          `Commit ${res.commitSha.slice(0, 7)} publicado en ${state.branch} (${res.attempts} intento/s).`,
+          "ok"
+        );
+        monitorActionsRun(res.commitSha, res.commitUrl);
+      }
+    } catch (err) {
+      showBanner(`Error al guardar: ${err.message}`, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function monitorActionsRun(headSha, commitUrl) {
+    if (!(state.adapter instanceof Adapters.GitHubAdapter)) return;
+    const linkCommit = el("a", {
+      href: commitUrl,
+      target: "_blank",
+      rel: "noopener noreferrer",
+      text: `Commit ${headSha.slice(0, 7)}`,
+    });
+    showActionsBanner([el("span", { text: "Consultando GitHub Actions para " }), linkCommit], "");
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const info = await state.adapter.fetchWorkflowRuns(headSha);
+      if (!info.available) {
+        showActionsBanner(
+          [
+            el("span", {
+              text: "Commit publicado (el PAT no tiene permiso Actions: Read para monitorizar el build): ",
+            }),
+            linkCommit,
+          ],
+          ""
+        );
+        return;
+      }
+      if (info.runs.length > 0) {
+        const run = info.runs[0];
+        const runLink = el("a", {
+          href: run.html_url,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          text: `${run.name} (${run.status}${run.conclusion ? ` · ${run.conclusion}` : ""})`,
+        });
+        const kind = run.conclusion === "success" ? "ok" : run.conclusion === "failure" ? "err" : "";
+        showActionsBanner([el("span", { text: "Workflow disparado: " }), runLink], kind);
+        if (run.status === "completed") return;
+      }
+    }
+  }
+
+  /* Event bindings */
+  function bindEvents() {
+    // Main tabs
+    for (const btn of $("main-tabs").querySelectorAll(".tab-btn")) {
+      btn.addEventListener("click", () => {
+        const target = btn.getAttribute("data-tab");
+        for (const b of $("main-tabs").querySelectorAll(".tab-btn")) {
+          b.classList.toggle("active", b === btn);
+        }
+        for (const sec of document.querySelectorAll(".tab-section")) {
+          sec.classList.toggle("hidden", sec.id !== `tab-${target}`);
+        }
+      });
+    }
+
+    // Match filters
+    $("f-season").addEventListener("change", (ev) => selectSeason(ev.target.value));
+    for (const id of ["f-comp", "f-round", "f-flag", "f-search"]) {
+      $(id).addEventListener("input", renderMatchesTable);
+      $(id).addEventListener("change", renderMatchesTable);
+    }
+
+    // Match subtabs & close
+    for (const btn of $("match-subtabs").querySelectorAll(".subtab-btn")) {
+      btn.addEventListener("click", () => switchMatchSubtab(btn.getAttribute("data-subtab")));
+    }
+    $("btn-match-close").addEventListener("click", () => $("modal-match").classList.add("hidden"));
+
+    // Match drawer: Official + note
+    $("btn-mo-save").addEventListener("click", () => {
+      if (!state.activeMatch) return;
+      const mid = String(state.activeMatch.id_partido);
+      const gl = $("mo-gl").value;
+      const gv = $("mo-gv").value;
+      const note = $("mo-note").value.trim();
+      const val = Validators.validateOfficialResult(
+        { id_partido: mid, goles_local: gl, goles_visitante: gv },
+        {
+          knownMatchIds: state.knownMatchIds,
+          existingMatchOverride: state.activeMatchDetail && state.activeMatchDetail.override,
+        }
+      );
+      const ops = [
+        { path: "official_results.txt", intent: { op: "upsert", id_partido: mid, goles_local: gl, goles_visitante: gv } },
+      ];
+      if (note) {
+        ops.push({ path: "referee_notes.txt", intent: { op: "upsert", id_partido: mid, note } });
+      }
+      prepareCommit(ops, `admin: oficial ${mid} ${gl}-${gv}*`, val);
+    });
+
+    $("btn-mo-delete").addEventListener("click", () => {
+      if (!state.activeMatch) return;
+      const mid = String(state.activeMatch.id_partido);
+      prepareCommit(
+        [{ path: "official_results.txt", intent: { op: "delete", id_partido: mid } }],
+        `admin: quitar oficial ${mid}`,
+        { ok: true, errors: [], warnings: [] }
+      );
+    });
+
+    // Match drawer: Penalty
+    $("btn-mp-save").addEventListener("click", () => {
+      if (!state.activeMatch) return;
+      const mid = String(state.activeMatch.id_partido);
+      const data = {
+        id_partido: mid,
+        goles_local: $("mp-gl").value,
+        goles_visitante: $("mp-gv").value,
+        penales_local: $("mp-pl").value,
+        penales_visitante: $("mp-pv").value,
+      };
+      const val = Validators.validatePenaltyResult(data, { officialIds: state.officialIds });
+      prepareCommit(
+        [{ path: "penalty_results.txt", intent: { op: "upsert", ...data } }],
+        `admin: penaltis ${mid} (${data.penales_local}-${data.penales_visitante})`,
+        val
+      );
+    });
+
+    $("btn-mp-delete").addEventListener("click", () => {
+      if (!state.activeMatch) return;
+      const mid = String(state.activeMatch.id_partido);
+      prepareCommit(
+        [{ path: "penalty_results.txt", intent: { op: "delete", id_partido: mid } }],
+        `admin: quitar penaltis ${mid}`,
+        { ok: true, errors: [], warnings: [] }
+      );
+    });
+
+    // Match drawer: Override JSON sync & save
+    $("btn-mv-sync").addEventListener("click", () => {
+      let obj;
+      try {
+        obj = JSON.parse($("mv-json").value || "{}");
+      } catch (err) {
+        showBanner(`JSON no válido: ${err.message}`, "err");
+        return;
+      }
+      obj.schema = 1;
+      obj.id_partido = Number(state.activeMatch.id_partido);
+      obj.reason = $("mv-reason").value.trim();
+      const matchPatch = Object.assign({}, obj.match || {});
+      if ($("mv-fecha").value.trim()) matchPatch.fecha = $("mv-fecha").value.trim();
+      if ($("mv-hora").value.trim()) matchPatch.hora = $("mv-hora").value.trim();
+      if ($("mv-estadio").value.trim()) matchPatch.estadio = $("mv-estadio").value.trim();
+      if (Object.keys(matchPatch).length) obj.match = matchPatch;
+      else delete obj.match;
+
+      const gl = $("mv-gl").value.trim();
+      const gv = $("mv-gv").value.trim();
+      if (gl !== "" || gv !== "") {
+        obj.score = Object.assign({}, obj.score || {});
+        if (gl !== "") obj.score.goles_local = Number(gl);
+        if (gv !== "") obj.score.goles_visitante = Number(gv);
+      }
+      $("mv-json").value = JSON.stringify(obj, null, 2);
+    });
+
+    $("btn-mv-save").addEventListener("click", () => {
+      if (!state.activeMatch) return;
+      const mid = String(state.activeMatch.id_partido);
+      let payload;
+      try {
+        payload = JSON.parse($("mv-json").value);
+      } catch (err) {
+        prepareCommit([], "", { ok: false, errors: [`JSON no válido: ${err.message}`], warnings: [] });
+        return;
+      }
+      if (!payload.reason && $("mv-reason").value.trim()) {
+        payload.reason = $("mv-reason").value.trim();
+      }
+      const val = Validators.validateMatchOverride(payload, { officialIds: state.officialIds });
+      prepareCommit(
+        [{ path: `overrides/matches/${mid}.json`, intent: { op: "upsert", payload } }],
+        `admin: parche acta ${mid}`,
+        val
+      );
+    });
+
+    $("btn-mv-delete").addEventListener("click", () => {
+      if (!state.activeMatch) return;
+      const mid = String(state.activeMatch.id_partido);
+      prepareCommit(
+        [{ path: `overrides/matches/${mid}.json`, intent: { op: "delete" } }],
+        `admin: eliminar parche acta ${mid}`,
+        { ok: true, errors: [], warnings: [] }
+      );
+    });
+
+    // Standalone forms
+    $("form-manual-match").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      let extra = {};
+      const extraRaw = $("mm-extra-json").value.trim();
+      if (extraRaw) {
+        try {
+          extra = JSON.parse(extraRaw);
+        } catch (err) {
+          prepareCommit([], "", { ok: false, errors: [`JSON de eventos no válido: ${err.message}`], warnings: [] });
+          return;
+        }
+      }
+      const idNum = Number($("mm-id").value);
+      const payload = Object.assign(
+        {
+          schema: 1,
+          id_partido: idNum,
+          reason: $("mm-reason").value.trim(),
+          competicion_nombre: $("mm-comp").value.trim(),
+          competicion_temporada: $("mm-season").value.trim(),
+          jornada: $("mm-round").value.trim(),
+          local: $("mm-local").value.trim(),
+          visitante: $("mm-away").value.trim(),
+        },
+        extra
+      );
+      if ($("mm-date").value.trim()) payload.fecha = $("mm-date").value.trim();
+      if ($("mm-time").value.trim()) payload.hora = $("mm-time").value.trim();
+      if ($("mm-stadium").value.trim()) payload.estadio = $("mm-stadium").value.trim();
+      if ($("mm-gl").value !== "") payload.goles_local = Number($("mm-gl").value);
+      if ($("mm-gv").value !== "") payload.goles_visitante = Number($("mm-gv").value);
+      if ($("mm-pl").value !== "") payload.penales_local = Number($("mm-pl").value);
+      if ($("mm-pv").value !== "") payload.penales_visitante = Number($("mm-pv").value);
+
+      const val = Validators.validateManualMatch(payload, { knownClubs: state.knownClubs });
+      prepareCommit(
+        [{ path: `overrides/manual_matches/${idNum}.json`, intent: { op: "upsert", payload } }],
+        `admin: partido manual ${idNum} (${payload.local} vs ${payload.visitante})`,
+        val
+      );
+    });
+
+    $("form-official").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const mid = $("of-id").value.trim();
+      const gl = $("of-gl").value;
+      const gv = $("of-gv").value;
+      const note = $("of-note").value.trim();
+      const val = Validators.validateOfficialResult(
+        { id_partido: mid, goles_local: gl, goles_visitante: gv },
+        { knownMatchIds: state.knownMatchIds }
+      );
+      const ops = [
+        { path: "official_results.txt", intent: { op: "upsert", id_partido: mid, goles_local: gl, goles_visitante: gv } },
+      ];
+      if (note) ops.push({ path: "referee_notes.txt", intent: { op: "upsert", id_partido: mid, note } });
+      prepareCommit(ops, `admin: oficial ${mid} ${gl}-${gv}*`, val);
+    });
+
+    $("form-penalty").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const data = {
+        id_partido: $("pn-id").value.trim(),
+        goles_local: $("pn-gl").value,
+        goles_visitante: $("pn-gv").value,
+        penales_local: $("pn-pl").value,
+        penales_visitante: $("pn-pv").value,
+      };
+      const val = Validators.validatePenaltyResult(data, { officialIds: state.officialIds });
+      prepareCommit(
+        [{ path: "penalty_results.txt", intent: { op: "upsert", ...data } }],
+        `admin: penaltis ${data.id_partido} (${data.penales_local}-${data.penales_visitante})`,
+        val
+      );
+    });
+
+    $("form-sanction").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const data = {
+        competicion_nombre: $("sn-comp").value.trim(),
+        competicion_temporada: $("sn-season").value.trim(),
+        equipo: $("sn-club").value.trim(),
+        puntos_deducidos: Number($("sn-pts").value),
+        motivo: $("sn-reason").value.trim() || ".",
+      };
+      const val = Validators.validateSanction(data, { knownClubs: state.knownClubs });
+      prepareCommit(
+        [{ path: "sanctions.txt", intent: { op: "upsert", ...data } }],
+        `admin: sanción ${data.equipo} -${data.puntos_deducidos} pts (${data.competicion_temporada})`,
+        val
+      );
+    });
+
+    $("btn-preview-withdrawal").addEventListener("click", async () => {
+      const box = $("withdrawal-preview-box");
+      clearNode(box);
+      const data = {
+        club: $("wr-club").value.trim(),
+        competicion: $("wr-comp").value.trim(),
+        jornada_inicio: Number($("wr-round").value),
+      };
+      const val = Validators.validateWithdrawalRule(data);
+      if (!val.ok) {
+        box.className = "banner err";
+        box.textContent = val.errors.join(" ");
+        return;
+      }
+      if (state.mode === "local" && state.adapter instanceof Adapters.LocalAdapter) {
+        try {
+          const prev = await state.adapter.previewWithdrawal(data);
+          box.className = "panel";
+          box.appendChild(
+            el("p", {
+              text:
+                `Previsualización: ${prev.newly_cancelled_count} partidos existentes cancelados y ` +
+                `${prev.generated_placeholders_count} placeholders de 2.ª vuelta generados.`,
+            })
+          );
+          const pre = el("pre", {
+            class: "mono",
+            text: JSON.stringify(
+              { cancelados: prev.newly_cancelled, placeholders: prev.generated_placeholders },
+              null,
+              2
+            ),
+          });
+          box.appendChild(pre);
+        } catch (err) {
+          box.className = "banner err";
+          box.textContent = err.message;
+        }
+      } else {
+        box.className = "banner warn";
+        box.textContent =
+          "La previsualización exacta de placeholders de 2.ª vuelta requiere modo local (`python -m zfudbalmk admin`) o una ejecución en canal preview.";
+      }
+    });
+
+    $("form-withdrawal-rule").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const data = {
+        club: $("wr-club").value.trim(),
+        competicion: $("wr-comp").value.trim(),
+        jornada_inicio: Number($("wr-round").value),
+      };
+      const val = Validators.validateWithdrawalRule(data);
+      prepareCommit(
+        [{ path: "cancelled_matches.txt", intent: { op: "add_rule", ...data } }],
+        `admin: retirada ${data.club} en ${data.competicion} desde J.${data.jornada_inicio}`,
+        val
+      );
+    });
+
+    $("form-cancelled-id").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const mid = $("cm-id").value.trim();
+      const ok = /^[1-9]\d*$/.test(mid);
+      prepareCommit(
+        [{ path: "cancelled_matches.txt", intent: { op: "add_id", id_partido: mid } }],
+        `admin: cancelar partido ${mid}`,
+        { ok, errors: ok ? [] : ["El ID debe ser un entero positivo."], warnings: [] }
+      );
+    });
+
+    $("btn-add-cancelled-comp").addEventListener("click", () => {
+      const cid = $("cc-select").value;
+      const val = Validators.validateCancelledCompetition(
+        { competicion_id: cid },
+        { knownCompIds: state.knownCompIds }
+      );
+      prepareCommit(
+        [{ path: "cancelled_competitions.txt", intent: { op: "add", competicion_id: cid } }],
+        `admin: marcar competición cancelada ${cid}`,
+        val
+      );
+    });
+
+    // Local build button
+    $("btn-local-build").addEventListener("click", async () => {
+      if (!(state.adapter instanceof Adapters.LocalAdapter)) return;
+      const btn = $("btn-local-build");
+      btn.disabled = true;
+      btn.textContent = "Generando sitio...";
+      try {
+        const res = await state.adapter.triggerLocalBuild();
+        const link = el("a", {
+          href: res.preview_url || "/preview/index.html",
+          target: "_blank",
+          rel: "noopener noreferrer",
+          text: "Abrir previsualización local",
+        });
+        showActionsBanner(
+          [
+            el("span", {
+              text: `Build local completado en ${res.build.timings_s.total}s (${res.build.total_html} HTML, 0 enlaces rotos): `,
+            }),
+            link,
+          ],
+          "ok"
+        );
+        await loadMeta();
+      } catch (err) {
+        showBanner(`Error en build local: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Build y previsualizar";
+      }
+    });
+
+    // Commit modal buttons
+    $("btn-commit-cancel").addEventListener("click", () => $("modal-commit").classList.add("hidden"));
+    $("btn-commit-cancel-2").addEventListener("click", () => $("modal-commit").classList.add("hidden"));
+    $("btn-commit-confirm").addEventListener("click", executePendingCommit);
+
+    // Auth modal
+    $("btn-auth").addEventListener("click", () => {
+      $("auth-repo").value = `${state.repoOwner}/${state.repoName}`;
+      $("auth-branch").value = state.branch;
+      $("auth-token").value = "";
+      $("auth-passphrase").value = "";
+      $("auth-feedback").classList.add("hidden");
+      $("auth-unlock-box").classList.toggle("hidden", !CryptoMod.hasRememberedToken());
+      $("modal-auth").classList.remove("hidden");
+    });
+    $("btn-auth-close").addEventListener("click", () => $("modal-auth").classList.add("hidden"));
+    $("auth-remember").addEventListener("change", (ev) => {
+      $("auth-passphrase-wrap").classList.toggle("hidden", !ev.target.checked);
+    });
+
+    $("btn-auth-save").addEventListener("click", async () => {
+      const repoVal = $("auth-repo").value.trim();
+      const branchVal = $("auth-branch").value.trim() || "main";
+      const tokenVal = $("auth-token").value.trim();
+      const remember = $("auth-remember").checked;
+      const pass = $("auth-passphrase").value;
+      const fb = $("auth-feedback");
+
+      const parts = repoVal.split("/");
+      if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        fb.className = "banner err";
+        fb.textContent = "Formato de repositorio no válido (esperado owner/repo).";
+        return;
+      }
+      if (!tokenVal) {
+        fb.className = "banner err";
+        fb.textContent = "Introduce un Personal Access Token.";
+        return;
+      }
+      const candidate = new Adapters.GitHubAdapter({
+        owner: parts[0],
+        repo: parts[1],
+        branch: branchVal,
+        token: tokenVal,
+      });
+      try {
+        const info = await candidate.verifyAuth();
+        if (remember) {
+          await CryptoMod.saveRememberedToken(tokenVal, pass);
+        } else {
+          CryptoMod.setSessionToken(tokenVal);
+        }
+        localStorage.setItem("zf_admin_repo", repoVal);
+        localStorage.setItem("zf_admin_branch", branchVal);
+        state.repoOwner = parts[0];
+        state.repoName = parts[1];
+        state.branch = branchVal;
+        state.mode = "github";
+        state.adapter = candidate;
+        updateConnUi();
+        $("modal-auth").classList.add("hidden");
+        showBanner(
+          `Conectado a ${info.full_name} (rama ${branchVal})${info.push_permission ? "" : " — sin permiso de escritura"}.`,
+          info.push_permission ? "ok" : "warn"
+        );
+      } catch (err) {
+        fb.className = "banner err";
+        fb.textContent = err.message;
+      }
+    });
+
+    $("btn-auth-unlock").addEventListener("click", async () => {
+      const fb = $("auth-feedback");
+      try {
+        const tok = await CryptoMod.unlockRememberedToken($("auth-unlock-pass").value);
+        const parts = $("auth-repo").value.trim().split("/");
+        const branchVal = $("auth-branch").value.trim() || "main";
+        state.repoOwner = parts[0] || "MarcosMarinM";
+        state.repoName = parts[1] || "zfudbalmk";
+        state.branch = branchVal;
+        state.mode = "github";
+        state.adapter = new Adapters.GitHubAdapter({
+          owner: state.repoOwner,
+          repo: state.repoName,
+          branch: state.branch,
+          token: tok,
+        });
+        updateConnUi();
+        $("modal-auth").classList.add("hidden");
+        showBanner(`Token desbloqueado para ${state.repoOwner}/${state.repoName}@${state.branch}.`, "ok");
+      } catch (err) {
+        fb.className = "banner err";
+        fb.textContent = err.message;
+      }
+    });
+
+    $("btn-auth-forget").addEventListener("click", () => {
+      CryptoMod.clearAllTokens();
+      $("auth-unlock-box").classList.add("hidden");
+      showBanner("Token cifrado eliminado de este dispositivo.", "warn");
+    });
+
+    $("btn-auth-logout").addEventListener("click", () => {
+      CryptoMod.clearAllTokens();
+      sessionStorage.removeItem("zf_admin_local_token");
+      state.mode = "readonly";
+      state.adapter = null;
+      updateConnUi();
+      $("modal-auth").classList.add("hidden");
+      showBanner("Sesión cerrada y tokens eliminados del navegador.", "ok");
+    });
+  }
+
+  async function init() {
+    initTheme();
+    bindEvents();
+    await detectConnection();
+    await loadMeta();
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

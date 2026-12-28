@@ -15,6 +15,7 @@
 !README.md
 !favicon.png
 !/firebase.json
+!/firebase.admin.json
 !/.firebaserc
 
 # 4. Folders and their contents exceptions
@@ -31,6 +32,7 @@
 
 # 5. Blacklist (ignore under all circumstances)
 /docs/
+/docs_admin/
 /golden/
 /data/
 /.venv/

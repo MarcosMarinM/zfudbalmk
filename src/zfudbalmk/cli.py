@@ -11,6 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .admin import build_admin_bundle, run_admin_server
 from .clock import Clock
 from .db import (
     Database,
@@ -22,9 +23,11 @@ from .db import (
 from .db.repo import SKOPJE_TZ
 from .overrides import export_json_schemas, validate_project
 from .parity import compare_docs_trees, write_parity_report_html
+from .pipeline import run_pipeline
 from .scraper.runner import ScrapeOptions, run_scrape
 from .scraper.state_machine import IdRange
 from .site import BuildOptions, build_site, inject_cdn_search_url
+from .stats import run_stats
 
 
 def migrate_from_jsonl(
@@ -280,6 +283,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
         run_linkcheck=not args.skip_linkcheck,
         use_build_meta_js=not args.legacy_inline_ts,
         fix_broken_links=not args.keep_legacy_404s,
+        include_admin=not args.no_admin,
     )
     report = build_site(opts)
     payload = report.to_dict()
@@ -297,6 +301,46 @@ def _cmd_inject_cdn(args: argparse.Namespace) -> int:
     replaced = inject_cdn_search_url(Path(args.script), args.url)
     print(json.dumps({"script": str(args.script), "url": args.url, "replaced": replaced}, indent=2))
     return 0 if replaced else 1
+
+
+def _cmd_build_admin(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    db_path = Path(args.db).resolve()
+    out_dir = Path(args.out).resolve()
+    clk = Clock.fixed(args.now) if args.now else Clock.system()
+    pipe = run_pipeline(db_path, root)
+    stats = run_stats(pipe, clk)
+    summary = build_admin_bundle(
+        root,
+        out_dir,
+        pipe=pipe,
+        stats=stats,
+        db_path=db_path,
+        current_season=clk.current_season(),
+    )
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_admin(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    db_path = Path(args.db).resolve()
+    docs_dir = Path(args.docs).resolve()
+    meta_file = docs_dir / "admin" / "data" / "meta.json"
+    if not args.skip_data_export and db_path.exists() and (args.refresh_data or not meta_file.exists()):
+        clk = Clock.system()
+        pipe = run_pipeline(db_path, root)
+        stats = run_stats(pipe, clk)
+        build_admin_bundle(
+            root,
+            docs_dir / "admin",
+            pipe=pipe,
+            stats=stats,
+            db_path=db_path,
+            current_season=clk.current_season(),
+        )
+    run_admin_server(repo_root=root, db_path=db_path, docs_dir=docs_dir, port=args.port)
+    return 0
 
 
 def _cmd_parity(args: argparse.Namespace) -> int:
@@ -442,6 +486,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bld.add_argument("--skip-linkcheck", action="store_true")
     p_bld.add_argument("--legacy-inline-ts", action="store_true")
     p_bld.add_argument("--keep-legacy-404s", action="store_true")
+    p_bld.add_argument("--no-admin", action="store_true", help="Skip generating docs/admin/ bundle")
     p_bld.add_argument("--workers", type=int, default=4)
     p_bld.add_argument("--manifest-out", default=None, help="Write BuildReport JSON to path")
     p_bld.set_defaults(func=_cmd_build)
@@ -450,6 +495,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_cdn.add_argument("--script", default="docs/assets/script.js")
     p_cdn.add_argument("--url", required=True)
     p_cdn.set_defaults(func=_cmd_inject_cdn)
+
+    p_ba = sub.add_parser(
+        "build-admin",
+        help="Build standalone /admin/ bundle (e.g. docs_admin/ for isolated zfudbalmk-admin.web.app)",
+    )
+    p_ba.add_argument("--root", default=".")
+    p_ba.add_argument("--db", default="data/zfudbalmk.sqlite")
+    p_ba.add_argument("--out", default="docs_admin")
+    p_ba.add_argument("--now", default=None)
+    p_ba.set_defaults(func=_cmd_build_admin)
+
+    p_adm = sub.add_parser("admin", help="Start local authenticated /admin/ server on 127.0.0.1")
+    p_adm.add_argument("--root", default=".")
+    p_adm.add_argument("--db", default="data/zfudbalmk.sqlite")
+    p_adm.add_argument("--docs", default="docs")
+    p_adm.add_argument("--port", type=int, default=8765)
+    p_adm.add_argument("--refresh-data", action="store_true", help="Regenerate admin data JSON on startup")
+    p_adm.add_argument("--skip-data-export", action="store_true")
+    p_adm.set_defaults(func=_cmd_admin)
 
     p_par = sub.add_parser("parity", help="Compare generated docs/ against R golden/docs/")
     p_par.add_argument("--golden", default="golden/docs")

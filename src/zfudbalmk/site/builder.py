@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..admin.exporter import build_admin_bundle
 from ..clock import Clock
 from ..pipeline import run_pipeline
 from ..stats import run_stats
@@ -110,6 +111,7 @@ class BuildOptions:
     run_linkcheck: bool = True
     use_build_meta_js: bool = True
     fix_broken_links: bool = True
+    include_admin: bool = True
 
 
 @dataclass
@@ -272,6 +274,19 @@ def build_site(opts: BuildOptions) -> BuildReport:
     report.counts["timovi"] = report.counts.get("timovi", 0) + report.counts.pop("timovi_redirects", 0)
     report.total_html = sum(report.counts.values())
     report.timings_s["render"] = time.perf_counter() - t0
+
+    # 5b. Export /admin/ SPA + deterministic JSON catalogs (excluded from search_data.json)
+    if opts.include_admin and (opts.repo_root / "admin").is_dir():
+        t0 = time.perf_counter()
+        build_admin_bundle(
+            opts.repo_root,
+            out_dir / "admin",
+            pipe=pipe,
+            stats=stats,
+            db_path=opts.db_path,
+            current_season=opts.clock.current_season(),
+        )
+        report.timings_s["admin"] = time.perf_counter() - t0
 
     # 6. Deterministic site fingerprint (excludes assets/build-meta.js per Decision D1)
     t0 = time.perf_counter()

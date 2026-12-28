@@ -1,0 +1,324 @@
+#!/usr/bin/env node
+/**
+ * Phase 6 JS test suite (executed via `node` from pytest and standalone):
+ * 1. Byte-for-byte round-trip of all 6 real repository .txt files in serializers.js.
+ * 2. Client-side validators (official, penalty, override, manual match, sanction, withdrawal).
+ * 3. Web Crypto AES-256-GCM + PBKDF2-SHA256 (600,000 iterations) encrypt/decrypt/wrong-pass.
+ * 4. GitHubAdapter e2e mock Git Data API: atomic multi-file commit, file deletion (sha: null),
+ *    simulated HTTP 422 concurrent commit retry with non-clobbering intent replay, and ConflictError.
+ */
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
+const S = require(path.join(REPO_ROOT, "admin", "serializers.js"));
+const V = require(path.join(REPO_ROOT, "admin", "validators.js"));
+const CryptoMod = require(path.join(REPO_ROOT, "admin", "crypto.js"));
+const { GitHubAdapter, ConflictError } = require(path.join(REPO_ROOT, "admin", "github_adapter.js"));
+
+async function testRoundTripAllSixTxtFiles() {
+  const cases = [
+    ["official_results.txt", S.parseOfficialResults, S.renderOfficialResults],
+    ["penalty_results.txt", S.parsePenaltyResults, S.renderPenaltyResults],
+    ["referee_notes.txt", S.parseRefereeNotes, S.renderRefereeNotes],
+    ["cancelled_matches.txt", S.parseCancelledMatches, S.renderCancelledMatches],
+    ["cancelled_competitions.txt", S.parseCancelledCompetitions, S.renderCancelledCompetitions],
+    ["sanctions.txt", S.parseSanctions, S.renderSanctions],
+  ];
+  for (const [fname, parseFn, renderFn] of cases) {
+    const raw = fs.readFileSync(path.join(REPO_ROOT, fname), "utf8");
+    const rendered = renderFn(parseFn(raw));
+    assert.equal(rendered, raw, `JS round-trip byte mismatch on ${fname}`);
+  }
+}
+
+async function testValidators() {
+  // Official conflict with override score
+  const r1 = V.validateOfficialResult(
+    { id_partido: "6961904", goles_local: 0, goles_visitante: 3 },
+    { existingMatchOverride: { score: { goles_local: 1, goles_visitante: 1 } } }
+  );
+  assert.equal(r1.ok, false);
+  assert.ok(r1.errors[0].includes("Conflicto"));
+
+  // Official valid without SQLite entry -> ok with warning
+  const r2 = V.validateOfficialResult(
+    { id_partido: "99999999", goles_local: 3, goles_visitante: 0 },
+    { knownMatchIds: new Set(["1000"]) }
+  );
+  assert.equal(r2.ok, true);
+  assert.equal(r2.warnings.length, 1);
+
+  // Penalty equal shootout rejected
+  const p1 = V.validatePenaltyResult({ id_partido: "123", penales_local: 4, penales_visitante: 4 });
+  assert.equal(p1.ok, false);
+
+  // Match override duplicate dorsal rejected & bad minute rejected
+  const ovBad = V.validateMatchOverride({
+    schema: 1,
+    id_partido: 1002364,
+    reason: "Test",
+    lineups: {
+      mode: "replace",
+      items: [
+        { side: "L", nombre: "A", dorsal: 10, rol: "Titular" },
+        { side: "L", nombre: "B", dorsal: 10, rol: "Titular" },
+      ],
+    },
+    goals: {
+      mode: "replace",
+      items: [{ side: "L", jugadora: "A", minuto: "45++", tipo: "Normal" }],
+    },
+  });
+  assert.equal(ovBad.ok, false);
+  assert.ok(ovBad.errors.some((e) => e.includes("Dorsal duplicado")));
+  assert.ok(ovBad.errors.some((e) => e.includes("minuto")));
+
+  // Match override valid + score coherence warning
+  const ovWarn = V.validateMatchOverride({
+    schema: 1,
+    id_partido: 1002364,
+    reason: "Fix",
+    score: { goles_local: 2, goles_visitante: 0 },
+    goals: {
+      mode: "replace",
+      items: [{ side: "L", jugadora: "A", minuto: "90+2", tipo: "Normal" }],
+    },
+  });
+  assert.equal(ovWarn.ok, true);
+  assert.equal(ovWarn.warnings.length, 1);
+
+  // Manual match ID < 900000000 rejected
+  const mmBad = V.validateManualMatch({
+    schema: 1,
+    id_partido: 12345,
+    reason: "Test",
+    competicion_nombre: "Прва лига",
+    competicion_temporada: "26/27",
+    jornada: "1",
+    local: "Љуботен",
+    visitante: "Љуботен",
+  });
+  assert.equal(mmBad.ok, false);
+  assert.ok(mmBad.errors.some((e) => e.includes("900000000")));
+  assert.ok(mmBad.errors.some((e) => e.includes("mismo club")));
+}
+
+async function testWebCryptoAesGcm() {
+  const secret = "github_pat_11TESTSECRETTOKEN_987654321";
+  const enc = await CryptoMod.encryptToken(secret, "correct-horse-battery");
+  assert.equal(enc.v, 1);
+  assert.equal(enc.alg, "AES-GCM");
+  assert.equal(enc.kdf, "PBKDF2-SHA256");
+  assert.equal(enc.iterations, 600000);
+  assert.ok(!JSON.stringify(enc).includes("TESTSECRETTOKEN"));
+
+  const dec = await CryptoMod.decryptToken(enc, "correct-horse-battery");
+  assert.equal(dec, secret);
+
+  await assert.rejects(() => CryptoMod.decryptToken(enc, "wrong-passphrase"), /incorrecta/);
+}
+
+function createMockGitHubApi(initialFiles) {
+  let seq = 1;
+  const blobs = new Map();
+  const trees = new Map();
+  const commits = new Map();
+  const filesByCommit = new Map();
+
+  let headSha = "c0_initial";
+  trees.set("t0_initial", new Map(Object.entries(initialFiles)));
+  commits.set(headSha, { sha: headSha, tree: { sha: "t0_initial" }, parents: [] });
+  filesByCommit.set(headSha, new Map(Object.entries(initialFiles)));
+
+  let injectConcurrentCommitBeforeFirstPatch = null;
+
+  function applyExternalCommit(mutator) {
+    const prevMap = new Map(filesByCommit.get(headSha));
+    mutator(prevMap);
+    const newSha = `c_ext_${seq++}`;
+    const newTree = `t_ext_${seq++}`;
+    trees.set(newTree, prevMap);
+    commits.set(newSha, { sha: newSha, tree: { sha: newTree }, parents: [headSha] });
+    filesByCommit.set(newSha, prevMap);
+    headSha = newSha;
+    return newSha;
+  }
+
+  async function mockFetch(url, opts = {}) {
+    const method = (opts.method || "GET").toUpperCase();
+    const u = new URL(url);
+    const p = u.pathname;
+    const body = opts.body ? JSON.parse(opts.body) : null;
+
+    const jsonRes = (status, data) => ({
+      status,
+      text: async () => JSON.stringify(data),
+    });
+
+    if (method === "GET" && p.endsWith("/git/ref/heads/main")) {
+      return jsonRes(200, { object: { sha: headSha } });
+    }
+    if (method === "GET" && p.includes("/git/commits/")) {
+      const sha = p.split("/git/commits/")[1];
+      const c = commits.get(sha);
+      return c ? jsonRes(200, c) : jsonRes(404, { message: "Not Found" });
+    }
+    if (method === "GET" && p.includes("/contents/")) {
+      const filePath = decodeURIComponent(p.split("/contents/")[1]);
+      const ref = u.searchParams.get("ref") || headSha;
+      const fMap = filesByCommit.get(ref);
+      if (!fMap || !fMap.has(filePath)) return jsonRes(404, { message: "Not Found" });
+      return jsonRes(200, {
+        content: Buffer.from(fMap.get(filePath), "utf8").toString("base64"),
+      });
+    }
+    if (method === "POST" && p.endsWith("/git/blobs")) {
+      const bSha = `b_${seq++}`;
+      blobs.set(bSha, body.content);
+      return jsonRes(201, { sha: bSha });
+    }
+    if (method === "POST" && p.endsWith("/git/trees")) {
+      const base = new Map(trees.get(body.base_tree));
+      for (const entry of body.tree) {
+        if (entry.sha === null) {
+          base.delete(entry.path);
+        } else {
+          base.set(entry.path, blobs.get(entry.sha));
+        }
+      }
+      const tSha = `t_${seq++}`;
+      trees.set(tSha, base);
+      return jsonRes(201, { sha: tSha });
+    }
+    if (method === "POST" && p.endsWith("/git/commits")) {
+      const cSha = `c_${seq++}`;
+      const cObj = { sha: cSha, tree: { sha: body.tree }, parents: body.parents, message: body.message };
+      commits.set(cSha, cObj);
+      filesByCommit.set(cSha, new Map(trees.get(body.tree)));
+      return jsonRes(201, cObj);
+    }
+    if (method === "PATCH" && p.endsWith("/git/refs/heads/main")) {
+      if (injectConcurrentCommitBeforeFirstPatch) {
+        const fn = injectConcurrentCommitBeforeFirstPatch;
+        injectConcurrentCommitBeforeFirstPatch = null;
+        applyExternalCommit(fn);
+      }
+      const targetCommit = commits.get(body.sha);
+      if (!body.force && targetCommit.parents[0] !== headSha) {
+        return jsonRes(422, { message: "Update is not a fast forward" });
+      }
+      headSha = body.sha;
+      return jsonRes(200, { object: { sha: headSha } });
+    }
+    if (method === "GET" && p.endsWith("/actions/runs")) {
+      return jsonRes(200, {
+        workflow_runs: [
+          {
+            id: 901,
+            name: "Scrape, build and deploy (Python + SQLite)",
+            status: "completed",
+            conclusion: "success",
+            html_url: "https://github.com/MarcosMarinM/zfudbalmk/actions/runs/901",
+          },
+        ],
+      });
+    }
+    return jsonRes(404, { message: `Unhandled mock route: ${method} ${p}` });
+  }
+
+  return {
+    mockFetch,
+    getFiles: () => filesByCommit.get(headSha),
+    getHead: () => headSha,
+    scheduleConcurrentCommit: (fn) => {
+      injectConcurrentCommitBeforeFirstPatch = fn;
+    },
+  };
+}
+
+async function testGitHubAdapterAtomicCommitAnd422Retry() {
+  const api = createMockGitHubApi({
+    "official_results.txt": "id_partido,goles_local,goles_visitante\n1000,3,0\n",
+    "referee_notes.txt": '1000,"Nota inicial"\n',
+  });
+
+  const adapter = new GitHubAdapter({
+    owner: "MarcosMarinM",
+    repo: "zfudbalmk",
+    branch: "main",
+    token: "test-token",
+    fetchImpl: api.mockFetch,
+  });
+
+  // 1. Atomic multi-file commit (official + referee note + override file)
+  const r1 = await adapter.commitIntents(
+    [
+      { path: "official_results.txt", intent: { op: "upsert", id_partido: "2000", goles_local: 0, goles_visitante: 3 } },
+      { path: "referee_notes.txt", intent: { op: "upsert", id_partido: "2000", note: "Incomparecencia" } },
+      {
+        path: "overrides/matches/3000.json",
+        intent: { op: "upsert", payload: { schema: 1, id_partido: 3000, reason: "Fix stadium" } },
+      },
+    ],
+    "admin: oficial 2000 0-3*"
+  );
+  assert.equal(r1.attempts, 1);
+  assert.equal(r1.changedPaths.length, 3);
+  assert.ok(api.getFiles().get("official_results.txt").includes("2000,0,3"));
+  assert.ok(api.getFiles().get("referee_notes.txt").includes('2000,"Incomparecencia"'));
+  assert.ok(api.getFiles().has("overrides/matches/3000.json"));
+
+  // 2. Simulated concurrent commit causing HTTP 422 -> re-reads HEAD, replays intent, preserves BOTH changes!
+  api.scheduleConcurrentCommit((files) => {
+    files.set("official_results.txt", files.get("official_results.txt") + "5555,3,0\n");
+  });
+  const r2 = await adapter.commitIntents(
+    [{ path: "official_results.txt", intent: { op: "upsert", id_partido: "6666", goles_local: 0, goles_visitante: 3 } }],
+    "admin: oficial 6666 0-3*"
+  );
+  assert.equal(r2.attempts, 2, "Expected retry after HTTP 422");
+  const finalOfficial = api.getFiles().get("official_results.txt");
+  assert.ok(finalOfficial.includes("5555,3,0"), "Concurrent commit must not be clobbered");
+  assert.ok(finalOfficial.includes("6666,0,3"), "Replayed intent must be present");
+
+  // 3. Atomic file deletion (overrides/matches/3000.json -> sha: null)
+  const r3 = await adapter.commitIntents(
+    [{ path: "overrides/matches/3000.json", intent: { op: "delete" } }],
+    "admin: eliminar parche 3000"
+  );
+  assert.equal(r3.attempts, 1);
+  assert.equal(api.getFiles().has("overrides/matches/3000.json"), false);
+
+  // 4. Unapplicable intent conflict (deleting already-deleted entry)
+  await assert.rejects(
+    () =>
+      adapter.commitIntents(
+        [{ path: "overrides/matches/3000.json", intent: { op: "delete" } }],
+        "admin: delete missing"
+      ),
+    ConflictError
+  );
+
+  // 5. Actions monitor
+  const runs = await adapter.fetchWorkflowRuns(r3.commitSha);
+  assert.equal(runs.available, true);
+  assert.equal(runs.runs[0].conclusion, "success");
+}
+
+(async () => {
+  await testRoundTripAllSixTxtFiles();
+  await testValidators();
+  await testWebCryptoAesGcm();
+  await testGitHubAdapterAtomicCommitAnd422Retry();
+  console.log("ALL PHASE 6 JS TESTS PASSED");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

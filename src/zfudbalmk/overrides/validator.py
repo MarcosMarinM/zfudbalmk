@@ -1,6 +1,7 @@
 """Cross-layer conflict and integrity validator for overrides and dictionaries."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -8,7 +9,7 @@ from typing import Literal
 from ..db import Database
 from ..dictionaries import Dictionaries, load_dictionaries
 from .loader import OverridesBundle, load_overrides
-from .models import MatchOverride
+from .models import ManualMatch, MatchOverride
 
 
 @dataclass(frozen=True)
@@ -221,5 +222,40 @@ def validate_project(
                         source="cancelled_competitions.txt",
                     )
                 )
+
+    # Rule 9: overrides/schemas/*.schema.json must stay in sync with Pydantic models
+    schemas_dir = ov_dir / "schemas"
+    if schemas_dir.is_dir():
+        for fname, model_cls in (
+            ("match_override.schema.json", MatchOverride),
+            ("manual_match.schema.json", ManualMatch),
+        ):
+            sp = schemas_dir / fname
+            if sp.is_file():
+                expected = model_cls.model_json_schema(by_alias=True)
+                try:
+                    actual = json.loads(sp.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    report.errors.append(
+                        ValidationIssue(
+                            severity="error",
+                            code="SCHEMA_DRIFT",
+                            message=f"Cannot parse {fname}: {exc}",
+                            source=str(sp),
+                        )
+                    )
+                else:
+                    if actual != expected:
+                        report.errors.append(
+                            ValidationIssue(
+                                severity="error",
+                                code="SCHEMA_DRIFT",
+                                message=(
+                                    f"{fname} is out of sync with Pydantic model; "
+                                    "regenerate with `zfudbalmk validate --export-schemas`."
+                                ),
+                                source=str(sp),
+                            )
+                        )
 
     return report

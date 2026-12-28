@@ -21,6 +21,13 @@ APPROVED_EXTRA_FILES = frozenset(
         "timovi/prilep.html",
     }
 )
+APPROVED_EXTRA_PREFIXES: tuple[str, ...] = ("admin/",)
+
+
+def _is_approved_extra(rel_path: str) -> bool:
+    return rel_path in APPROVED_EXTRA_FILES or any(rel_path.startswith(p) for p in APPROVED_EXTRA_PREFIXES)
+
+
 # Approved junk files from R intentionally NOT generated in Python (e.g. empty stadium slug ",")
 APPROVED_MISSING_FILES = frozenset(
     {
@@ -40,12 +47,20 @@ AUDITED_R_BUGFIX_PAGES: dict[str, str] = {
     "staff/magdalena_manasieva_d-r.html": "R parallel slug race (Магдалена Манасиева Д-Р 8m vs Д-Р. 1m)",
     "staff/dimce_dukov.html": "R parallel slug race (Димче Дуков 15m vs Димце Дуков 2m)",
     "staff/gjorgievski_dr_gjorgi.html": "R parallel slug race (Ѓоргиевски Др Ѓорги vs Др. Ѓорги)",
+    "staff/dragi_kocev.html": "R parallel slug race (Драги Коцев vs Драги Кочев)",
+    "staff/blazic_vlado.html": "R parallel slug race (Блажиќ Владо vs Блажич Владо)",
+    "staff/saso_krstov.html": "R parallel slug race (Сашо Крстов vs Сасо Крстов)",
     "natprevaruvanja/mladinska_liga_23_24_disciplinska.html": "R duplicate left_join row for mila_pavlovska",
     "natprevaruvanja/mladinska_liga_23_24_strelci.html": "R duplicate left_join row for mila_pavlovska",
     "natprevaruvanja/mladinska_liga_24_25_strelci.html": "R duplicate left_join row for mila_pavlovska",
     "natprevaruvanja/mladinska_liga_istok_22_23_golmanki.html": "R duplicate left_join row for mila_pavlovska",
     "timovi/recica.html": "R duplicate left_join roster rows for mila_pavlovska",
     "natprevari/10059010.html": "R leaked literal 'NA' date in header ('21 · NA')",
+    "natprevari/3016071.html": "R leaked literal 'NA' date/time on official result match",
+    "natprevari/4561208.html": "R leaked literal 'NA' date/time on official result match",
+    "natprevari/4561216.html": "R leaked literal 'NA' date/time on official result match",
+    "natprevari/4561219.html": "R leaked literal 'NA' date/time on official result match",
+    "natprevari/4561229.html": "R leaked literal 'NA' date/time on official result match",
 }
 
 
@@ -197,8 +212,8 @@ def compare_docs_trees(
 
     report.missing_in_candidate = sorted(p for p in (g_files - c_files) if p not in APPROVED_MISSING_FILES)
     raw_extra = sorted(c_files - g_files)
-    report.approved_extra_in_candidate = [p for p in raw_extra if p in APPROVED_EXTRA_FILES]
-    report.extra_in_candidate = [p for p in raw_extra if p not in APPROVED_EXTRA_FILES]
+    report.approved_extra_in_candidate = [p for p in raw_extra if _is_approved_extra(p)]
+    report.extra_in_candidate = [p for p in raw_extra if not _is_approved_extra(p)]
 
     sec_stats: dict[str, dict[str, int]] = collections.defaultdict(
         lambda: {"total": 0, "strict": 0, "d2": 0, "diff": 0}
