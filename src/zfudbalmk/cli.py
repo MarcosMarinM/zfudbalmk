@@ -11,6 +11,8 @@ from pathlib import Path
 
 from .db import Database, create_db_snapshot, restore_db_snapshot
 from .db.repo import SKOPJE_TZ
+from .scraper.runner import ScrapeOptions, run_scrape
+from .scraper.state_machine import IdRange
 
 
 def migrate_from_jsonl(
@@ -150,6 +152,39 @@ def _cmd_db_stats(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _parse_ids_override(specs: list[str]) -> list[IdRange]:
+    ranges: list[IdRange] = []
+    for spec in specs:
+        s = spec.strip()
+        if "-" in s:
+            a, b = s.split("-", 1)
+            start, end = int(a.strip()), int(b.strip())
+        else:
+            start = end = int(s)
+        ranges.append(IdRange(label=f"Rango_{start}-{end}", start=start, end=end))
+    return ranges
+
+
+def _cmd_scrape(args: argparse.Namespace) -> int:
+    now_dt = datetime.fromisoformat(args.now) if args.now else None
+    opts = ScrapeOptions(
+        db_path=Path(args.db),
+        raw_pages_db=Path(args.raw_pages_db) if args.raw_pages_db else None,
+        rangos_path=Path(args.rangos),
+        cancelled_path=Path(args.cancelled),
+        official_path=Path(args.official),
+        id_ranges_override=_parse_ids_override(args.ids) if args.ids else None,
+        max_minutes=args.max_minutes,
+        force_schedule_check=args.force_schedule_check,
+        dry_run=args.dry_run,
+        now=now_dt,
+        trigger=args.trigger,
+    )
+    summary = run_scrape(opts)
+    print(json.dumps(summary.__dict__, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="zfudbalmk")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -183,6 +218,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_stats = sub.add_parser("db-stats", help="Print SQLite row counts and integrity check")
     p_stats.add_argument("--db", default="data/zfudbalmk.sqlite")
     p_stats.set_defaults(func=_cmd_db_stats)
+
+    p_scr = sub.add_parser("scrape", help="Run FFM scraper against SQLite")
+    p_scr.add_argument("--db", default="data/zfudbalmk.sqlite")
+    p_scr.add_argument("--raw-pages-db", default=None)
+    p_scr.add_argument("--rangos", default="rangos_ids.txt")
+    p_scr.add_argument("--cancelled", default="cancelled_matches.txt")
+    p_scr.add_argument("--official", default="official_results.txt")
+    p_scr.add_argument("--ids", nargs="+", help="Override ranges, e.g. 11930666-11930800")
+    p_scr.add_argument("--max-minutes", type=float, default=None)
+    p_scr.add_argument("--force-schedule-check", action="store_true")
+    p_scr.add_argument("--dry-run", action="store_true")
+    p_scr.add_argument("--now", default=None, help="Fixed ISO timestamp (Europe/Skopje)")
+    p_scr.add_argument("--trigger", default="local")
+    p_scr.set_defaults(func=_cmd_scrape)
 
     return ap
 
