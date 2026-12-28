@@ -19,9 +19,11 @@
 # 4. Folders and their contents exceptions
 !/.github/
 !/Logos/**
+!/tools/**
 
 # 5. Blacklist (ignore under all circumstances)
 /docs/
+/golden/
 /preview/
 /only_test_psd/
 /.rlib/
