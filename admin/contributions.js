@@ -276,8 +276,17 @@
       if (keep >= 1 && keep <= maxD) selDay.value = String(keep);
     }
 
+    function getValue() {
+      if (!selDay.value || !selMonth.value || !selYear.value) return "";
+      const y = Number(selYear.value);
+      const m = Number(selMonth.value);
+      const d = Number(selDay.value);
+      const iso = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      return parseIsoDate(iso) ? iso : "";
+    }
+
     function updateHint() {
-      const iso = api.getValue();
+      const iso = getValue();
       if (!iso) {
         if (selDay.value || selMonth.value || selYear.value) {
           ageHint.textContent = "Fecha incompleta";
@@ -324,7 +333,7 @@
     wrap.appendChild(row);
     wrap.appendChild(ageHint);
 
-    const api = {
+    return {
       el: wrap,
       setValue(iso) {
         const p = parseIsoDate(iso);
@@ -343,16 +352,8 @@
         const filled = [selDay.value, selMonth.value, selYear.value].filter(Boolean).length;
         return filled > 0 && filled < 3;
       },
-      getValue() {
-        if (!selDay.value || !selMonth.value || !selYear.value) return "";
-        const y = Number(selYear.value);
-        const m = Number(selMonth.value);
-        const d = Number(selDay.value);
-        const iso = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-        return parseIsoDate(iso) ? iso : "";
-      },
+      getValue,
     };
-    return api;
   }
 
   function createAdminPitch(initialPrimary, initialSecondaries) {
@@ -1082,6 +1083,7 @@
     const btnIn = $("btn-fb-signin");
     const btnOut = $("btn-fb-signout");
     const btnRef = $("btn-fb-refresh");
+    const btnReb = $("btn-fb-rebuild");
     const statusEl = $("contrib-fb-status");
     const contentEl = $("contrib-authed-area");
     if (!btnIn || !statusEl || !contentEl) return;
@@ -1100,11 +1102,13 @@
       btnIn.classList.add("hidden");
       if (btnOut) btnOut.classList.remove("hidden");
       if (btnRef) btnRef.classList.remove("hidden");
+      if (btnReb) btnReb.classList.remove("hidden");
       contentEl.classList.remove("hidden");
     } else {
       btnIn.classList.remove("hidden");
       if (btnOut) btnOut.classList.add("hidden");
       if (btnRef) btnRef.classList.add("hidden");
+      if (btnReb) btnReb.classList.add("hidden");
       contentEl.classList.add("hidden");
       statusEl.textContent =
         "Inicia sesión con tu cuenta Google (zfudbalmk@gmail.com) para revisar propuestas y el almacén privado.";
