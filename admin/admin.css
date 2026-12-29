@@ -847,12 +847,16 @@ input.is-invalid {
 .adm-pitch-board {
   position: relative;
   width: 100%;
-  max-width: 240px;
+  max-width: 248px;
   aspect-ratio: 100 / 104;
-  background: var(--bg-surface-raised);
-  border: 1px solid var(--border-default);
+  background: repeating-linear-gradient(to bottom, #2f6d42 0 12.5%, #347649 12.5% 25%);
+  border: 1px solid rgba(0, 0, 0, 0.22);
   border-radius: var(--radius-sm);
-  color: var(--border-default);
+  color: rgba(255, 255, 255, 0.55);
+}
+
+html[data-theme="dark"] .adm-pitch-board {
+  background: repeating-linear-gradient(to bottom, #20492c 0 12.5%, #245232 12.5% 25%);
 }
 
 .adm-pitch-svg {
@@ -868,25 +872,31 @@ input.is-invalid {
   height: 22px;
   padding: 0 4px;
   border-radius: 4px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(16, 28, 20, 0.52);
+  color: rgba(255, 255, 255, 0.88);
   font-size: 10px;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
 }
 
+.adm-pos-dot:hover {
+  border-color: #ffffff;
+  background: rgba(16, 28, 20, 0.78);
+  color: #ffffff;
+}
+
 .adm-pos-dot.is-primary {
-  background: var(--accent-brand);
-  border-color: var(--accent-brand);
-  color: #fff;
+  background: #b80000;
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
 }
 
 .adm-pos-dot.is-secondary {
-  background: var(--bg-surface);
-  border: 2px solid var(--accent-strong);
-  color: var(--accent-strong);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1.5px solid #8b0000;
+  color: #8b0000;
 }
 
 .adm-pitch-summary {

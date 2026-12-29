@@ -87,7 +87,7 @@ _CONTRIB_BTN_LABELS: dict[str, str] = {
 
 
 def _render_player_mini_pitch(primary_pos: str | None, secondary_pos: list[str]) -> str:
-    """Render a compact, sober SVG mini-pitch showing primary and secondary positions."""
+    """Render a compact, crisp football pitch SVG showing primary and secondary positions."""
     prim = (primary_pos or "").strip().upper()
     secs = {str(p).strip().upper() for p in (secondary_pos or ()) if p and str(p).strip().upper() != prim}
     if not prim and not secs:
@@ -97,25 +97,33 @@ def _render_player_mini_pitch(primary_pos: str | None, secondary_pos: list[str])
         if code == prim:
             dots.append(
                 f'<g class="pmp-node pmp-primary"><title>{code}</title>'
-                f'<circle cx="{cx}" cy="{cy}" r="7.5"/>'
-                f'<text x="{cx}" y="{cy + 2.5}" text-anchor="middle">{code}</text></g>'
+                f'<circle cx="{cx}" cy="{cy}" r="8.2"/>'
+                f'<text x="{cx}" y="{cy + 2.4}" text-anchor="middle">{code}</text></g>'
             )
         elif code in secs:
             dots.append(
                 f'<g class="pmp-node pmp-secondary"><title>{code}</title>'
-                f'<circle cx="{cx}" cy="{cy}" r="6.5"/>'
-                f'<text x="{cx}" y="{cy + 2.3}" text-anchor="middle">{code}</text></g>'
+                f'<circle cx="{cx}" cy="{cy}" r="7.2"/>'
+                f'<text x="{cx}" y="{cy + 2.2}" text-anchor="middle">{code}</text></g>'
             )
         else:
-            dots.append(f'<circle class="pmp-dot-off" cx="{cx}" cy="{cy}" r="1.9"/>')
+            dots.append(f'<circle class="pmp-dot-off" cx="{cx}" cy="{cy}" r="1.4"/>')
     return (
         '<div class="player-pitch-mini" aria-label="Positions">'
-        '<svg viewBox="0 0 100 104" width="112" height="116" role="img">'
-        '<rect class="pmp-line" x="3" y="3" width="94" height="98" rx="2"/>'
-        '<line class="pmp-line" x1="3" y1="52" x2="97" y2="52"/>'
-        '<circle class="pmp-line" cx="50" cy="52" r="10"/>'
-        '<rect class="pmp-line" x="24" y="3" width="52" height="16"/>'
-        '<rect class="pmp-line" x="24" y="85" width="52" height="16"/>'
+        '<svg viewBox="0 0 100 104" width="118" height="124" role="img">'
+        '<rect class="pmp-turf" x="0" y="0" width="100" height="104" rx="4"/>'
+        '<rect class="pmp-stripe" x="0" y="13" width="100" height="13"/>'
+        '<rect class="pmp-stripe" x="0" y="39" width="100" height="13"/>'
+        '<rect class="pmp-stripe" x="0" y="65" width="100" height="13"/>'
+        '<rect class="pmp-stripe" x="0" y="91" width="100" height="13"/>'
+        '<rect class="pmp-line" x="4" y="4" width="92" height="96" rx="1"/>'
+        '<line class="pmp-line" x1="4" y1="52" x2="96" y2="52"/>'
+        '<circle class="pmp-line" cx="50" cy="52" r="11"/>'
+        '<circle class="pmp-spot" cx="50" cy="52" r="1.1"/>'
+        '<rect class="pmp-line" x="23" y="4" width="54" height="16"/>'
+        '<rect class="pmp-line" x="36" y="4" width="28" height="6"/>'
+        '<rect class="pmp-line" x="23" y="84" width="54" height="16"/>'
+        '<rect class="pmp-line" x="36" y="94" width="28" height="6"/>'
         f'{"".join(dots)}'
         "</svg></div>"
     )
@@ -944,8 +952,8 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         f'<span class="lang-{lg}">{escape_html_text(_CONTRIB_BTN_LABELS.get(lg, _CONTRIB_BTN_LABELS["en"]))}</span>'
         for lg in langs
     )
-    contrib_bar_html = (
-        '<div class="player-contribute-bar">'
+    contrib_btn_html = (
+        '<div class="player-contribute-inline">'
         f'<button type="button" id="player-contribute-btn" class="player-contribute-btn"'
         f' data-player-id="{escape_html_attr(id_j)}"'
         f' data-player-name="{escape_html_attr(str(jugadora.get("PlayerName_mk") or ""))}"'
@@ -953,16 +961,17 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         f"{_CONTRIB_SVG}<span>{contrib_spans}</span>"
         "</button></div>"
     )
+    header_cls = "player-profile-header-new has-pitch" if mini_pitch_html else "player-profile-header-new"
     contenido = (
         f"{migas}"
-        '<div class="player-profile-header-new">'
+        f'<div class="{header_cls}">'
         '<div class="player-name-container">'
         f'<h2 class="player-name-new">{p_spans}</h2>'
         f'{render_person_role_links(ctx, jugadora.get("PlayerName_mk"), "player", "..")}'
+        f"{contrib_btn_html}"
         "</div>"
         f"{bio_html}"
         f"{mini_pitch_html}"
-        f"{contrib_bar_html}"
         "</div>"
         f"{stats_summary_card_html}"
         f"{career_summary_table_html}"
