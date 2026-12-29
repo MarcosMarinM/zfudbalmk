@@ -112,6 +112,7 @@ class BuildOptions:
     use_build_meta_js: bool = True
     fix_broken_links: bool = True
     include_admin: bool = True
+    private_bio_path: Path | None = None
 
 
 @dataclass
@@ -147,7 +148,11 @@ def build_site(opts: BuildOptions) -> BuildReport:
 
     # 1. Pipeline
     t0 = time.perf_counter()
-    pipe = run_pipeline(opts.db_path, opts.repo_root)
+    pipe = run_pipeline(
+        opts.db_path,
+        opts.repo_root,
+        private_bio_path=opts.private_bio_path,
+    )
     report.timings_s["pipeline"] = time.perf_counter() - t0
 
     # 2. Stats

@@ -885,6 +885,28 @@ function initializeMobileMenu() {
 }
 
 function initializePlayerProfileInteractions() {
+    const contribBtn = document.getElementById('player-contribute-btn');
+    if (contribBtn && !contribBtn.dataset.bound) {
+        contribBtn.dataset.bound = '1';
+        contribBtn.addEventListener('click', () => {
+            if (typeof window.zfOpenPlayerContribute === 'function') {
+                window.zfOpenPlayerContribute(contribBtn);
+                return;
+            }
+            const base = (contribBtn.dataset.assetsBase || '../assets').replace(/\/+$/, '');
+            const existing = document.getElementById('zf-player-contribute-script');
+            if (existing) return;
+            const s = document.createElement('script');
+            s.id = 'zf-player-contribute-script';
+            s.src = base + '/player-contribute.js';
+            s.onload = () => {
+                if (typeof window.zfOpenPlayerContribute === 'function') {
+                    window.zfOpenPlayerContribute(contribBtn);
+                }
+            };
+            document.head.appendChild(s);
+        });
+    }
     const accordions = document.querySelectorAll('.season-accordion');
     if (!accordions.length) return;
     accordions.forEach(accordion => {

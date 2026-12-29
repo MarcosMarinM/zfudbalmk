@@ -210,6 +210,8 @@ def compute_jugadoras_stats_df(pipe: PipelineResult, clock: Clock) -> list[dict[
         bios = bio_by_id.get(pid) or [
             {
                 "posicion_final_unificada": None,
+                "primary_position": None,
+                "secondary_positions": [],
                 "nacionalidad": None,
                 "fecha_nacimiento": None,
                 "ciudad_nacimiento": None,
@@ -232,6 +234,8 @@ def compute_jugadoras_stats_df(pipe: PipelineResult, clock: Clock) -> list[dict[
                     {
                         "Team": last_team,
                         "posicion_final_unificada": b.get("posicion_final_unificada"),
+                        "primary_position": b.get("primary_position"),
+                        "secondary_positions": list(b.get("secondary_positions") or []),
                         "fecha_nacimiento": dob,
                         "ciudad_nacimiento": b.get("ciudad_nacimiento"),
                         "nacionalidad": nat,

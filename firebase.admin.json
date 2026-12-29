@@ -14,7 +14,7 @@
         "headers": [
           {
             "key": "Content-Security-Policy",
-            "value": "default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: https://cdn.jsdelivr.net; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            "value": "default-src 'self'; connect-src 'self' https://api.github.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; img-src 'self' data: https://cdn.jsdelivr.net https://lh3.googleusercontent.com; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self'; frame-src https://zfudbalmk-mmm.firebaseapp.com https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
           },
           {
             "key": "X-Robots-Tag",

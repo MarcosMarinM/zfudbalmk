@@ -4,8 +4,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ..ade import apply_dob_eligibility_split, process_player_bio, run_ade_clustering
+from ..ade import (
+    apply_dob_eligibility_split,
+    merge_private_player_bios,
+    process_player_bio,
+    run_ade_clustering,
+)
 from ..ade.id_resolution import EventIdResolver
+from ..bio_store import ApprovedPlayerBio, load_private_bio_file
 from ..db import Database
 from ..dictionaries import Dictionaries, load_dictionaries
 from ..overrides import OverridesBundle, load_overrides
@@ -34,6 +40,7 @@ def run_pipeline_from_matches(
     raw_matches: list[dict[str, Any]],
     dicts: Dictionaries,
     overrides: OverridesBundle | None = None,
+    private_bios: dict[str, ApprovedPlayerBio] | None = None,
 ) -> PipelineResult:
     """Run the complete Step 10 pipeline in memory from raw match dicts."""
     ov = overrides if overrides is not None else OverridesBundle()
@@ -103,8 +110,12 @@ def run_pipeline_from_matches(
         matches, apariciones_dob, partidos_by_id, tarjetas_df, dicts
     )
 
-    # Step 10.4: Player bio data + ADE reconciliation
+    # Step 10.4: Player bio data + ADE reconciliation + private approved bios overlay
     posiciones_procesadas_df = process_player_bio(dicts, id_mapping_heuristic)
+    if private_bios:
+        posiciones_procesadas_df = merge_private_player_bios(
+            posiciones_procesadas_df, private_bios, dicts
+        )
 
     # Step 10.4.5: Staff reversed-name cleanup
     staff_df, staff_reversed_stale_slugs = normalize_reversed_staff_names(
@@ -159,6 +170,8 @@ def run_pipeline(
     dictionaries: Dictionaries | None = None,
     overrides: OverridesBundle | None = None,
     overrides_dir: Path | None = None,
+    private_bio_path: Path | None = None,
+    private_bios: dict[str, ApprovedPlayerBio] | None = None,
 ) -> PipelineResult:
     """Load matches from SQLite (ordered by cache_ord) and run the complete Step 10 pipeline."""
     dicts = dictionaries if dictionaries is not None else load_dictionaries(root_dir)
@@ -167,6 +180,7 @@ def run_pipeline(
     else:
         ov_dir = overrides_dir if overrides_dir is not None else (root_dir / "overrides")
         ov = load_overrides(ov_dir)
+    pbios = private_bios if private_bios is not None else load_private_bio_file(private_bio_path)
     with Database(db_path, read_only=True) as db:
         raw_matches = list(db.iter_matches(order_by_cache_ord=True))
-    return run_pipeline_from_matches(raw_matches, dicts, ov)
+    return run_pipeline_from_matches(raw_matches, dicts, ov, private_bios=pbios)

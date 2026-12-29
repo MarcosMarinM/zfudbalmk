@@ -151,6 +151,36 @@ def export_static_assets(
     (assets_out / "script.js").write_bytes(js_out.encode("utf-8"))
     (assets_out / "build-meta.js").write_bytes(render_build_meta_js(clock).encode("utf-8"))
 
+    # Lazy-loaded player bio contribution widget + Macedonian cities catalog (from gradovi.txt)
+    contrib_js_src = root_dir / "assets" / "js" / "player-contribute.js"
+    if contrib_js_src.is_file():
+        c_raw = contrib_js_src.read_text(encoding="utf-8")
+        c_out = (str(rjsmin.jsmin(c_raw)) + "\n") if minify else (c_raw.rstrip("\n") + "\n")
+        (assets_out / "player-contribute.js").write_bytes(c_out.encode("utf-8"))
+
+    gradovi_src = root_dir / "gradovi.txt"
+    if gradovi_src.is_file():
+        import csv as _csv
+
+        cities_rows: list[dict[str, str]] = []
+        with gradovi_src.open("r", encoding="utf-8-sig", newline="") as gf:
+            for row in _csv.DictReader(gf):
+                mk_c = (row.get("mk") or "").strip()
+                if not mk_c:
+                    continue
+                cities_rows.append(
+                    {
+                        "mk": mk_c,
+                        "sq": (row.get("sq") or mk_c).strip(),
+                        "es": (row.get("es") or mk_c).strip(),
+                        "en": (row.get("en") or mk_c).strip(),
+                    }
+                )
+        cities_rows.sort(key=lambda r: r["mk"])
+        (assets_out / "cities.json").write_bytes(
+            (json.dumps(cities_rows, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        )
+
     favicon_src = root_dir / "favicon.png"
     if favicon_src.exists():
         shutil.copy2(favicon_src, out_dir / "favicon.png")

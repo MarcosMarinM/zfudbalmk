@@ -10,6 +10,7 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from ..bio_store import is_under_16, parse_iso_date_strict
 from ..dictionaries import resolver_club_canonico
 from ..text.collation import uca_root_sort_key
 from .context import ARCHIVOS, CARPETAS, SiteContext
@@ -58,6 +59,66 @@ _STAT_SUBON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" f
 _STAT_GOALS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><circle cx="12" cy="12" r="2"></circle><path d="M16.24 7.76l-2.12 2.12M12 2v2M7.76 7.76l2.12 2.12M2 12h2M7.76 16.24l2.12-2.12M12 22v-2M16.24 16.24l-2.12-2.12M22 12h-2"></path></svg>'
 _STAT_GA_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>'
 _STAT_CS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>'
+_CONTRIB_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>'
+
+_PITCH_COORDS: tuple[tuple[str, int, int], ...] = (
+    ("SC", 50, 13),
+    ("AML", 20, 27),
+    ("AMC", 50, 27),
+    ("AMR", 80, 27),
+    ("ML", 20, 44),
+    ("MC", 50, 44),
+    ("MR", 80, 44),
+    ("WBL", 15, 60),
+    ("DM", 50, 60),
+    ("WBR", 85, 60),
+    ("DL", 20, 76),
+    ("DC", 50, 76),
+    ("DR", 80, 76),
+    ("GK", 50, 90),
+)
+
+_CONTRIB_BTN_LABELS: dict[str, str] = {
+    "mk": "Предложи или корегирај податоци",
+    "sq": "Sugjero ose korrigjo të dhënat",
+    "es": "Aportar o corregir datos",
+    "en": "Suggest or correct info",
+}
+
+
+def _render_player_mini_pitch(primary_pos: str | None, secondary_pos: list[str]) -> str:
+    """Render a compact, sober SVG mini-pitch showing primary and secondary positions."""
+    prim = (primary_pos or "").strip().upper()
+    secs = {str(p).strip().upper() for p in (secondary_pos or ()) if p and str(p).strip().upper() != prim}
+    if not prim and not secs:
+        return ""
+    dots: list[str] = []
+    for code, cx, cy in _PITCH_COORDS:
+        if code == prim:
+            dots.append(
+                f'<g class="pmp-node pmp-primary"><title>{code}</title>'
+                f'<circle cx="{cx}" cy="{cy}" r="7.5"/>'
+                f'<text x="{cx}" y="{cy + 2.5}" text-anchor="middle">{code}</text></g>'
+            )
+        elif code in secs:
+            dots.append(
+                f'<g class="pmp-node pmp-secondary"><title>{code}</title>'
+                f'<circle cx="{cx}" cy="{cy}" r="6.5"/>'
+                f'<text x="{cx}" y="{cy + 2.3}" text-anchor="middle">{code}</text></g>'
+            )
+        else:
+            dots.append(f'<circle class="pmp-dot-off" cx="{cx}" cy="{cy}" r="1.9"/>')
+    return (
+        '<div class="player-pitch-mini" aria-label="Positions">'
+        '<svg viewBox="0 0 100 104" width="112" height="116" role="img">'
+        '<rect class="pmp-line" x="3" y="3" width="94" height="98" rx="2"/>'
+        '<line class="pmp-line" x1="3" y1="52" x2="97" y2="52"/>'
+        '<circle class="pmp-line" cx="50" cy="52" r="10"/>'
+        '<rect class="pmp-line" x="24" y="3" width="52" height="16"/>'
+        '<rect class="pmp-line" x="24" y="85" width="52" height="16"/>'
+        f'{"".join(dots)}'
+        "</svg></div>"
+    )
 
 
 def _parse_dmy(val: Any) -> dt.date | None:
@@ -193,16 +254,21 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
             "</div></div>"
         )
 
-    # Date of birth & age
+    # Date of birth & age + Birth city (NEVER emitted publicly for players under 16)
     dob = jugadora.get("fecha_nacimiento")
+    dob_date_obj: dt.date | None = None
     if dob is not None:
-        if isinstance(dob, (dt.datetime, dt.date)):
-            dob_str = dob.strftime("%d.%m.%Y")
+        try:
+            dob_date_obj = parse_iso_date_strict(dob)
+        except ValueError:
+            dob_date_obj = None
+    hide_minor_personal = is_under_16(dob_date_obj, ctx.clock.today)
+
+    if dob is not None and not hide_minor_personal:
+        if dob_date_obj is not None:
+            dob_str = dob_date_obj.strftime("%d.%m.%Y")
         else:
-            try:
-                dob_str = dt.date.fromisoformat(str(dob)[:10]).strftime("%d.%m.%Y")
-            except ValueError:
-                dob_str = str(dob)
+            dob_str = str(dob)
         edad = jugadora.get("edad")
         edad_html = ""
         if edad is not None:
@@ -220,9 +286,9 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
             "</div></div>"
         )
 
-    # Birth city
+    # Birth city (NEVER emitted publicly for players under 16)
     ciudad = jugadora.get("ciudad_nacimiento")
-    if ciudad is not None and str(ciudad):
+    if ciudad is not None and str(ciudad) and not hide_minor_personal:
         ciudad_s = str(ciudad)
         city_map = ctx.ciudades_by_mk_lang.get(ciudad_s, {})
         c_spans = []
@@ -870,6 +936,23 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         ]
     )
     bio_html = f'<div class="player-bio">{"".join(info_items)}</div>' if info_items else ""
+    mini_pitch_html = _render_player_mini_pitch(
+        jugadora.get("primary_position"),
+        list(jugadora.get("secondary_positions") or ()),
+    )
+    contrib_spans = "".join(
+        f'<span class="lang-{lg}">{escape_html_text(_CONTRIB_BTN_LABELS.get(lg, _CONTRIB_BTN_LABELS["en"]))}</span>'
+        for lg in langs
+    )
+    contrib_bar_html = (
+        '<div class="player-contribute-bar">'
+        f'<button type="button" id="player-contribute-btn" class="player-contribute-btn"'
+        f' data-player-id="{escape_html_attr(id_j)}"'
+        f' data-player-name="{escape_html_attr(str(jugadora.get("PlayerName_mk") or ""))}"'
+        ' data-assets-base="../assets">'
+        f"{_CONTRIB_SVG}<span>{contrib_spans}</span>"
+        "</button></div>"
+    )
     contenido = (
         f"{migas}"
         '<div class="player-profile-header-new">'
@@ -878,6 +961,8 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         f'{render_person_role_links(ctx, jugadora.get("PlayerName_mk"), "player", "..")}'
         "</div>"
         f"{bio_html}"
+        f"{mini_pitch_html}"
+        f"{contrib_bar_html}"
         "</div>"
         f"{stats_summary_card_html}"
         f"{career_summary_table_html}"

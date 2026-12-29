@@ -216,6 +216,50 @@
     if (state.meta.seasons && state.meta.seasons.length > 0) {
       await selectSeason(state.meta.seasons[0].slug);
     }
+
+    if (window.ZfAdminContributions && typeof window.ZfAdminContributions.init === "function") {
+      await window.ZfAdminContributions.init({
+        meta: state.meta,
+        showBanner,
+        triggerRebuild: triggerSiteRebuild,
+      });
+    }
+  }
+
+  async function triggerSiteRebuild() {
+    if (state.mode !== "github" || !state.adapter) {
+      showBanner(
+        "Conecta GitHub arriba para disparar un rebuild inmediato (o espera a la siguiente ejecución automática).",
+        "warn"
+      );
+      return;
+    }
+    const tok = CryptoMod.getSessionToken();
+    if (!tok) {
+      showBanner("Desbloquea o conecta tu token de GitHub primero.", "warn");
+      return;
+    }
+    try {
+      const url = `https://api.github.com/repos/${state.repoOwner}/${state.repoName}/actions/workflows/scrape_and_deploy.yml/dispatches`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${tok}`,
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ref: state.branch || "main",
+          inputs: { skip_scrape: "true", force_deploy: "true" },
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      showBanner("Rebuild y despliegue lanzados en GitHub Actions (tarda ~1-2 minutos).", "ok");
+    } catch (err) {
+      showBanner(`No se pudo disparar el workflow: ${err.message}`, "err");
+    }
   }
 
   function populateDatalists() {

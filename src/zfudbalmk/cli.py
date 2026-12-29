@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .admin import build_admin_bundle, run_admin_server
+from .bio_store import DEFAULT_FIREBASE_PROJECT, fetch_private_bio_from_firestore
 from .clock import Clock
 from .db import (
     Database,
@@ -284,6 +285,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
         use_build_meta_js=not args.legacy_inline_ts,
         fix_broken_links=not args.keep_legacy_404s,
         include_admin=not args.no_admin,
+        private_bio_path=Path(args.private_bio).resolve() if args.private_bio else None,
     )
     report = build_site(opts)
     payload = report.to_dict()
@@ -308,7 +310,8 @@ def _cmd_build_admin(args: argparse.Namespace) -> int:
     db_path = Path(args.db).resolve()
     out_dir = Path(args.out).resolve()
     clk = Clock.fixed(args.now) if args.now else Clock.system()
-    pipe = run_pipeline(db_path, root)
+    pb_path = Path(args.private_bio).resolve() if args.private_bio else None
+    pipe = run_pipeline(db_path, root, private_bio_path=pb_path)
     stats = run_stats(pipe, clk)
     summary = build_admin_bundle(
         root,
@@ -319,6 +322,24 @@ def _cmd_build_admin(args: argparse.Namespace) -> int:
         current_season=clk.current_season(),
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_fetch_private_bio(args: argparse.Namespace) -> int:
+    out_p = Path(args.out).resolve()
+    cred_p = Path(args.credentials).resolve() if args.credentials else None
+    try:
+        bios = fetch_private_bio_from_firestore(
+            project_id=args.project,
+            credentials_path=cred_p,
+            out_path=out_p,
+        )
+    except Exception as exc:
+        if args.allow_missing:
+            print(json.dumps({"ok": False, "count": 0, "warning": str(exc)}, ensure_ascii=False))
+            return 0
+        raise
+    print(json.dumps({"ok": True, "count": len(bios), "out": str(out_p)}, ensure_ascii=False))
     return 0
 
 
@@ -487,9 +508,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_bld.add_argument("--legacy-inline-ts", action="store_true")
     p_bld.add_argument("--keep-legacy-404s", action="store_true")
     p_bld.add_argument("--no-admin", action="store_true", help="Skip generating docs/admin/ bundle")
+    p_bld.add_argument("--private-bio", default=None, help="Path to private approved player bio JSON")
     p_bld.add_argument("--workers", type=int, default=4)
     p_bld.add_argument("--manifest-out", default=None, help="Write BuildReport JSON to path")
     p_bld.set_defaults(func=_cmd_build)
+
+    p_fb = sub.add_parser(
+        "fetch-private-bio",
+        help="Fetch private player_bio_approved collection from Cloud Firestore into a 0600 JSON file",
+    )
+    p_fb.add_argument("--project", default=DEFAULT_FIREBASE_PROJECT)
+    p_fb.add_argument("--credentials", default=None, help="Path to service account JSON")
+    p_fb.add_argument("--out", required=True, help="Output temporary JSON path (outside git)")
+    p_fb.add_argument("--allow-missing", action="store_true", help="Exit 0 with empty data on missing/disabled Firestore")
+    p_fb.set_defaults(func=_cmd_fetch_private_bio)
 
     p_cdn = sub.add_parser("inject-cdn", help="Replace __CDN_SEARCH_DATA_URL__ in built script.js")
     p_cdn.add_argument("--script", default="docs/assets/script.js")
@@ -504,6 +536,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ba.add_argument("--db", default="data/zfudbalmk.sqlite")
     p_ba.add_argument("--out", default="docs_admin")
     p_ba.add_argument("--now", default=None)
+    p_ba.add_argument("--private-bio", default=None, help="Path to private approved player bio JSON")
     p_ba.set_defaults(func=_cmd_build_admin)
 
     p_adm = sub.add_parser("admin", help="Start local authenticated /admin/ server on 127.0.0.1")

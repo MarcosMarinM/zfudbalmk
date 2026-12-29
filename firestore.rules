@@ -1,0 +1,286 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Project: zfudbalmk-mmm)
+// ===============================================================
+//
+// Collection: /player_submissions/{submissionId}
+// Purpose: Public write-only inbox for community player bio suggestions.
+//          Read, moderation updates, and deletes are strictly admin-only.
+// Document ID: Random submission ID (string, max 128 chars).
+// Fields:
+//   - player_id: string (required, immutable, 1..120 chars, ^[a-z0-9_]+$)
+//   - player_name_mk: string (optional, 0..120 chars)
+//   - birth_date: string (required, "" or YYYY-MM-DD in 1950-2029; format-only regex)
+//   - birth_place_city_mk: string (required, 0..120 chars; mutually exclusive with birth_place_custom)
+//   - birth_place_custom: string (required, 0..120 chars; mutually exclusive with birth_place_city_mk)
+//   - primary_position: string (required, "" or one of 14 valid position codes)
+//   - secondary_positions: list<string> (required, 0..13 unique valid position codes, must not contain primary_position)
+//   - note: string (required, 0..300 chars)
+//   - lang: string (required, immutable, one of ['mk', 'sq', 'es', 'en'])
+//   - status: string (required, 'pending' on create; one of ['pending', 'approved', 'rejected'] on admin update)
+//   - created_at: timestamp (required, immutable, must equal request.time on create)
+//   - reviewed_at: timestamp (optional, allowed on admin update only)
+// Business invariant:
+//   - At least one contribution field must be non-empty:
+//     birth_date, birth_place_city_mk, birth_place_custom, primary_position, or secondary_positions.
+//
+// Collection: /player_bio_approved/{playerId}
+// Purpose: Strictly private store of admin-approved player bios (includes
+//          sensitive under-16 DOB & birthplace PII). Never readable or writable
+//          by the public or non-admin users.
+// Document ID: playerId (must match player_id field, ^[a-z0-9_]{1,120}$).
+// Fields:
+//   - player_id: string (required, immutable, must equal document ID playerId, ^[a-z0-9_]{1,120}$)
+//   - birth_date: string (required, "" or YYYY-MM-DD in 1950-2029; format-only regex)
+//   - birth_place: string (required, 0..120 chars)
+//   - primary_position: string (required, "" or one of 14 valid position codes)
+//   - secondary_positions: list<string> (required, 0..13 unique valid position codes, must not contain primary_position)
+//   - updated_at: timestamp (required)
+//   - approved_from_submission_ids: list<string> (optional, 0..100 items)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the caller is the verified site administrator
+    function isAdmin() {
+      return isAuthenticated() &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email == 'zfudbalmk@gmail.com';
+    }
+
+    // Validate that the document contains all required fields
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate optional string field (if present, must be string within minLen..maxLen)
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    // Validate canonical player ID format
+    function isValidPlayerId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 120 &&
+             id.matches('^[a-z0-9_]+$');
+    }
+
+    // Validate YYYY-MM-DD birth date string ("" or 1950-01-01..2029-12-31)
+    // Note: Regex validates format only, not calendar logic (e.g. Feb 30).
+    function isValidBirthDate(dateStr) {
+      return dateStr is string &&
+             (dateStr == '' ||
+              (dateStr.size() == 10 &&
+               dateStr.matches('^(19[5-9][0-9]|20[0-2][0-9])-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')));
+    }
+
+    // Canonical list of 14 allowed football position codes
+    function validPositions() {
+      return ['GK', 'DL', 'DC', 'DR', 'WBL', 'WBR', 'DM', 'ML', 'MC', 'MR', 'AML', 'AMC', 'AMR', 'SC'];
+    }
+
+    // Validate primary position ("" or one of the 14 valid codes)
+    function isValidPrimaryPosition(pos) {
+      return pos is string && (pos == '' || pos in validPositions());
+    }
+
+    // Validate secondary positions list (0..13 unique valid codes, excluding primary)
+    function isValidSecondaryPositions(secondary, primary) {
+      return secondary is list &&
+             secondary.size() <= 13 &&
+             secondary.hasOnly(validPositions()) &&
+             secondary.toSet().size() == secondary.size() &&
+             (primary == '' || !(primary in secondary));
+    }
+
+    // Validate submission status enum
+    function isValidSubmissionStatus(status) {
+      return status is string && status in ['pending', 'approved', 'rejected'];
+    }
+
+    // Validate admin status transition on player_submissions updates
+    function isValidSubmissionStatusTransition(prevStatus, nextStatus) {
+      return isValidSubmissionStatus(prevStatus) &&
+             isValidSubmissionStatus(nextStatus);
+    }
+
+    // Validate optional approved_from_submission_ids list (0..100 submission IDs)
+    function isValidApprovedSubmissionIds(data) {
+      return !('approved_from_submission_ids' in data) ||
+             (data.approved_from_submission_ids is list &&
+              data.approved_from_submission_ids.size() <= 100 &&
+              (data.approved_from_submission_ids.size() == 0 ||
+               (data.approved_from_submission_ids[0] is string &&
+                data.approved_from_submission_ids[0].size() >= 1 &&
+                data.approved_from_submission_ids[0].size() <= 128 &&
+                data.approved_from_submission_ids[data.approved_from_submission_ids.size() - 1] is string &&
+                data.approved_from_submission_ids[data.approved_from_submission_ids.size() - 1].size() >= 1 &&
+                data.approved_from_submission_ids[data.approved_from_submission_ids.size() - 1].size() <= 128)));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidPlayerSubmission(data) {
+      return hasRequiredFields([
+               'player_id',
+               'birth_date',
+               'birth_place_city_mk',
+               'birth_place_custom',
+               'primary_position',
+               'secondary_positions',
+               'note',
+               'lang',
+               'status',
+               'created_at'
+             ]) &&
+             isValidPlayerId(data.player_id) &&
+             isValidOptionalString(data, 'player_name_mk', 0, 120) &&
+             isValidBirthDate(data.birth_date) &&
+             data.birth_place_city_mk is string &&
+             data.birth_place_city_mk.size() <= 120 &&
+             data.birth_place_custom is string &&
+             data.birth_place_custom.size() <= 120 &&
+             !(data.birth_place_city_mk != '' && data.birth_place_custom != '') &&
+             isValidPrimaryPosition(data.primary_position) &&
+             isValidSecondaryPositions(data.secondary_positions, data.primary_position) &&
+             data.note is string &&
+             data.note.size() <= 300 &&
+             data.lang is string &&
+             data.lang in ['mk', 'sq', 'es', 'en'] &&
+             isValidSubmissionStatus(data.status) &&
+             data.created_at is timestamp &&
+             (!('reviewed_at' in data) || data.reviewed_at is timestamp) &&
+             (data.birth_date != '' ||
+              data.birth_place_city_mk.trim() != '' ||
+              data.birth_place_custom.trim() != '' ||
+              data.primary_position != '' ||
+              data.secondary_positions.size() > 0);
+    }
+
+    function isValidPlayerBioApproved(data, playerId) {
+      return hasOnlyAllowedFields([
+               'player_id',
+               'birth_date',
+               'birth_place',
+               'primary_position',
+               'secondary_positions',
+               'updated_at',
+               'approved_from_submission_ids'
+             ]) &&
+             hasRequiredFields([
+               'player_id',
+               'birth_date',
+               'birth_place',
+               'primary_position',
+               'secondary_positions',
+               'updated_at'
+             ]) &&
+             isValidPlayerId(data.player_id) &&
+             data.player_id == playerId &&
+             isValidBirthDate(data.birth_date) &&
+             data.birth_place is string &&
+             data.birth_place.size() <= 120 &&
+             isValidPrimaryPosition(data.primary_position) &&
+             isValidSecondaryPositions(data.secondary_positions, data.primary_position) &&
+             data.updated_at is timestamp &&
+             isValidApprovedSubmissionIds(data);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Public write-only inbox for community player bio suggestions
+    match /player_submissions/{submissionId} {
+      // Only admin may read or delete submissions
+      allow read, delete: if isAdmin();
+
+      // Public visitors (unauthenticated or authenticated) may submit pending suggestions
+      allow create: if submissionId.size() >= 1 &&
+                       submissionId.size() <= 128 &&
+                       hasOnlyAllowedFields([
+                         'player_id',
+                         'player_name_mk',
+                         'birth_date',
+                         'birth_place_city_mk',
+                         'birth_place_custom',
+                         'primary_position',
+                         'secondary_positions',
+                         'note',
+                         'lang',
+                         'status',
+                         'created_at'
+                       ]) &&
+                       isValidPlayerSubmission(request.resource.data) &&
+                       request.resource.data.status == 'pending' &&
+                       request.resource.data.created_at == request.time;
+
+      // Only admin may moderate/update submissions
+      allow update: if isAdmin() &&
+                       hasOnlyAllowedFields([
+                         'player_id',
+                         'player_name_mk',
+                         'birth_date',
+                         'birth_place_city_mk',
+                         'birth_place_custom',
+                         'primary_position',
+                         'secondary_positions',
+                         'note',
+                         'lang',
+                         'status',
+                         'created_at',
+                         'reviewed_at'
+                       ]) &&
+                       isValidPlayerSubmission(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['player_id', 'created_at', 'lang']) &&
+                       isValidSubmissionStatusTransition(resource.data.status, request.resource.data.status);
+    }
+
+    // Strictly private store of approved player bios (contains sensitive PII)
+    match /player_bio_approved/{playerId} {
+      allow read, delete: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidPlayerBioApproved(request.resource.data, playerId);
+
+      allow update: if isAdmin() &&
+                       isValidPlayerBioApproved(request.resource.data, playerId) &&
+                       areImmutableFieldsUnchanged(['player_id']);
+    }
+
+    // Default deny for all unspecified paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

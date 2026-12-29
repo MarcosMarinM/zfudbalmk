@@ -30,6 +30,7 @@
     <button type="button" class="tab-btn" data-tab="sanctions">Sanciones</button>
     <button type="button" class="tab-btn" data-tab="withdrawals">Retiradas y cancelaciones</button>
     <button type="button" class="tab-btn" data-tab="cancelled-comps">Competiciones canceladas</button>
+    <button type="button" class="tab-btn" data-tab="contributions">Aportes jugadoras <span id="contrib-badge" class="tab-badge hidden">0</span></button>
   </nav>
 
   <main class="main-wrap">
@@ -412,6 +413,67 @@
         </div>
       </div>
     </section>
+    <!-- 8. Aportes de jugadoras (Firestore privado) -->
+    <section id="tab-contributions" class="tab-section hidden">
+      <div class="panel">
+        <h2>Moderación de aportes de jugadoras (almacén privado)</h2>
+        <p class="muted">
+          Las propuestas llegan de la web pública a Firestore y se agrupan por jugadora para ver al instante si hay varias sobre la misma persona.
+          Las fechas y lugares de nacimiento de menores de 16 años se guardan en privado y nunca se publican en la web.
+        </p>
+        <div class="toolbar contrib-auth-bar">
+          <span id="contrib-fb-status" class="muted">Comprobando configuración de Firebase...</span>
+          <div class="row-inline">
+            <button type="button" id="btn-fb-signin" class="btn btn-primary">Conectar Google (zfudbalmk@gmail.com)</button>
+            <button type="button" id="btn-fb-refresh" class="btn hidden">Actualizar cola</button>
+            <button type="button" id="btn-fb-rebuild" class="btn hidden">Publicar cambios ahora</button>
+            <button type="button" id="btn-fb-signout" class="btn hidden">Cerrar Firebase</button>
+          </div>
+        </div>
+
+        <div id="contrib-authed-area" class="hidden">
+          <div class="subtabs">
+            <button type="button" id="btn-csub-pending" class="subtab-btn active">Pendientes (0)</button>
+            <button type="button" id="btn-csub-approved" class="subtab-btn">Almacén privado aprobado (0)</button>
+          </div>
+
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="contrib-search">Filtrar por jugadora, ciudad o nota</label>
+              <input id="contrib-search" type="search" placeholder="Nombre de jugadora o ciudad...">
+            </div>
+            <label class="contrib-check-label">
+              <input type="checkbox" id="chk-contrib-dups">
+              Solo jugadoras con varias propuestas pendientes
+            </label>
+          </div>
+
+          <div id="contrib-pending-view">
+            <p id="contrib-summary" class="muted"></p>
+            <div id="contrib-groups-list" class="contrib-groups-list"></div>
+          </div>
+
+          <div id="contrib-approved-view" class="hidden">
+            <div id="contrib-approved-editor" class="hidden"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Jugadora</th>
+                    <th>Fecha nac.</th>
+                    <th>Visibilidad</th>
+                    <th>Lugar nac.</th>
+                    <th>Posiciones</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="contrib-approved-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Shared datalists (strictly post-correction names only) -->
@@ -422,6 +484,7 @@
   <datalist id="dl-referees"></datalist>
   <datalist id="dl-staff"></datalist>
   <datalist id="dl-stadiums"></datalist>
+  <datalist id="dl-cities"></datalist>
   <datalist id="dl-search-entities"></datalist>
 
   <!-- Auth modal (GitHub Fine-Grained PAT) -->
@@ -680,11 +743,14 @@
     </div>
   </div>
 
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-auth-compat.js"></script>
   <script src="crypto.js"></script>
   <script src="serializers.js"></script>
   <script src="validators.js"></script>
   <script src="github_adapter.js"></script>
   <script src="match_editor.js"></script>
+  <script src="contributions.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

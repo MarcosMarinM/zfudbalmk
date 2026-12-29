@@ -25,6 +25,8 @@ on:
       - 'pyproject.toml'
       - 'firebase.json'
       - 'firebase.admin.json'
+      - 'firestore.rules'
+      - 'firestore.indexes.json'
 
   workflow_dispatch:
     inputs:
@@ -141,16 +143,41 @@ jobs:
         run: |
           .venv/bin/zfudbalmk validate --root . --db data/zfudbalmk.sqlite
 
+      - name: Fetch private approved player bios from Cloud Firestore
+        id: fetch-private-bio
+        env:
+          FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SA_JSON" ]; then
+            echo "No FIREBASE_SERVICE_ACCOUNT available; skipping private bio fetch."
+            exit 0
+          fi
+          SA_FILE=$(mktemp /tmp/fb-sa-bio-XXXXXX.json)
+          chmod 600 "$SA_FILE"
+          trap 'rm -f "$SA_FILE"' EXIT
+          printf '%s' "$FIREBASE_SA_JSON" > "$SA_FILE"
+          export GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE"
+          .venv/bin/zfudbalmk fetch-private-bio \
+            --project zfudbalmk-mmm \
+            --out /tmp/private_player_bio.json \
+            --allow-missing
+
       - name: Build static site (full deterministic rebuild, public site without /admin/)
         id: build-site
         run: |
+          BIO_ARGS=()
+          if [ -f /tmp/private_player_bio.json ]; then
+            BIO_ARGS=(--private-bio /tmp/private_player_bio.json)
+          fi
           .venv/bin/zfudbalmk build \
             --root . \
             --db data/zfudbalmk.sqlite \
             --out docs \
             --no-admin \
             --workers 4 \
+            "${BIO_ARGS[@]}" \
             --manifest-out /tmp/build_manifest.json
+          rm -f /tmp/private_player_bio.json
 
       - name: Evaluate site fingerprint and CDN delta
         id: deploy-check
@@ -272,6 +299,14 @@ jobs:
             --project zfudbalmk-mmm \
             --non-interactive; then
             echo "::warning::Isolated admin site deploy failed. If site 'zfudbalmk-admin' does not exist yet in Firebase Console (Spark), create it once under Hosting -> Add another site -> zfudbalmk-admin."
+          fi
+
+          if [ -f firestore.rules ]; then
+            npx -y firebase-tools@latest deploy \
+              --config firebase.json \
+              --only firestore:rules,firestore:indexes \
+              --project zfudbalmk-mmm \
+              --non-interactive || echo "::warning::Firestore rules deploy skipped (ensure Firestore database is initialized in Console)."
           fi
 
       - name: Persist DB metadata and check if snapshot upload is needed

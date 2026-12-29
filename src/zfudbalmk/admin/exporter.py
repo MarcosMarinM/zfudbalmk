@@ -901,6 +901,14 @@ def export_admin_data(
         }
     )
 
+    cities_catalog = sorted(
+        {
+            str(r["mk"]).strip()
+            for r in dicts.mapa_ciudades_long
+            if r.get("mk") and str(r["mk"]).strip()
+        }
+    )
+
     # Suggested next synthetic ID for manual matches (>= 900000000)
     existing_manual_ids = [int(k) for k in ov_manual_dict if k.isdigit()]
     next_manual_id = max(existing_manual_ids, default=899_999_999) + 1
@@ -920,6 +928,7 @@ def export_admin_data(
         "referees": referees_catalog,
         "staff": staff_catalog,
         "stadiums": stadiums_catalog,
+        "cities": cities_catalog,
         "next_manual_id": next_manual_id,
         "txt_state": _read_current_txt_state(root_dir),
         "override_match_ids": sorted(ov_matches_dict.keys()),
