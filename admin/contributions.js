@@ -55,7 +55,8 @@
     approvedById: new Map(),
     stagedByPlayer: new Map(), // playerId -> { kind, playerId, playerName, bio?, submissionIds? }
     stagedRejectSingle: new Set(), // individual submissionIds staged for reject
-    stagingExpanded: true,
+    expandedStagedIds: new Set(), // staged player cards manually expanded for re-editing
+    stagingExpanded: false,
     subtab: "pending", // 'pending' | 'approved'
     onlyDuplicates: false,
     hideStaged: false,
@@ -600,7 +601,8 @@
       const btnUnstage = el("button", { type: "button", class: "btn btn-sm", text: "Quitar" });
       btnUnstage.addEventListener("click", () => {
         cState.stagedByPlayer.delete(item.playerId);
-        renderView();
+        cState.expandedStagedIds.delete(item.playerId);
+        refreshSingleCardOrView(item.playerId);
       });
 
       listEl.appendChild(
@@ -623,7 +625,7 @@
       const btnUn = el("button", { type: "button", class: "btn btn-sm", text: "Quitar" });
       btnUn.addEventListener("click", () => {
         cState.stagedRejectSingle.delete(sid);
-        renderView();
+        refreshSingleCardOrView(sub.player_id);
       });
       listEl.appendChild(
         el("div", { class: "contrib-staging-row" }, [
@@ -735,13 +737,122 @@
     }
   }
 
+  function buildGroupForPlayer(pid) {
+    const items = cState.pendingSubs.filter((s) => String(s.player_id || "").trim() === pid);
+    if (items.length === 0) return null;
+    return {
+      playerId: pid,
+      playerName: playerLabel(pid, items[0].player_name_mk),
+      items,
+      hasDuplicates: items.length > 1,
+    };
+  }
+
+  function refreshSingleCardOrView(playerId) {
+    const prevScroll = window.scrollY;
+    renderStagingBar();
+    if (cState.subtab !== "pending") {
+      renderApprovedTable();
+      window.scrollTo({ top: prevScroll, behavior: "instant" });
+      return;
+    }
+    const container = $("contrib-groups-list");
+    if (!container) return;
+    const existingNode = container.querySelector(`[data-player-card-id="${CSS.escape(playerId)}"]`);
+    if (!existingNode) {
+      renderPendingGroups();
+      window.scrollTo({ top: prevScroll, behavior: "instant" });
+      return;
+    }
+    if (cState.hideStaged && cState.stagedByPlayer.has(playerId)) {
+      existingNode.remove();
+      window.scrollTo({ top: prevScroll, behavior: "instant" });
+      return;
+    }
+    const grp = buildGroupForPlayer(playerId);
+    if (!grp) {
+      existingNode.remove();
+      return;
+    }
+    const replacement = buildPlayerReviewCard(grp);
+    existingNode.replaceWith(replacement);
+    window.scrollTo({ top: prevScroll, behavior: "instant" });
+  }
+
+  function buildCollapsedStagedCard(grp, staged) {
+    let tagCls = "tag tag-staged";
+    let tagTxt = "En lote: Aprobar";
+    let summaryTxt = "";
+    if (staged.kind === "approve") {
+      const b = staged.bio || {};
+      const posArr = [b.primary_position || "", ...(b.secondary_positions || [])].filter(Boolean);
+      const nApp = (staged.approvedSubmissionIds || staged.submissionIds || []).length;
+      const nRej = (staged.rejectedSubmissionIds || []).length;
+      const pCounts = [];
+      if (nApp) pCounts.push(`${nApp} aprob.`);
+      if (nRej) pCounts.push(`${nRej} rech.`);
+      summaryTxt =
+        `Fecha: ${formatDmy(b.birth_date)}` +
+        (isUnder16(b.birth_date) ? " [<16 privado]" : "") +
+        ` · Lugar: ${b.birth_place || "—"}` +
+        ` · Pos.: ${posArr.length ? posArr.join(", ") : "—"}` +
+        (pCounts.length ? ` (${pCounts.join(" · ")})` : "");
+    } else if (staged.kind === "reject_all") {
+      tagCls = "tag tag-dup";
+      tagTxt = `En lote: Rechazar (${(staged.submissionIds || []).length})`;
+      summaryTxt = "Se descartarán las propuestas pendientes.";
+    } else if (staged.kind === "delete_subs") {
+      tagCls = "tag tag-minor";
+      tagTxt = `En lote: Borrar (${(staged.submissionIds || []).length})`;
+      summaryTxt = "Se eliminarán definitivamente los envíos.";
+    }
+
+    const btnExpand = el("button", { type: "button", class: "btn btn-sm", text: "Expandir / editar" });
+    btnExpand.addEventListener("click", () => {
+      cState.expandedStagedIds.add(grp.playerId);
+      refreshSingleCardOrView(grp.playerId);
+    });
+
+    const btnUnstage = el("button", { type: "button", class: "btn btn-sm", text: "Quitar del lote" });
+    btnUnstage.addEventListener("click", () => {
+      cState.stagedByPlayer.delete(grp.playerId);
+      cState.expandedStagedIds.delete(grp.playerId);
+      refreshSingleCardOrView(grp.playerId);
+    });
+
+    return el(
+      "div",
+      {
+        class: "contrib-card is-staged is-collapsed",
+        "data-player-card-id": grp.playerId,
+      },
+      [
+        el("div", { class: "contrib-collapsed-row" }, [
+          el("div", { class: "row-inline contrib-collapsed-info" }, [
+            el("span", { class: tagCls, text: tagTxt }),
+            el("strong", { text: grp.playerName }),
+            el("span", { class: "muted", text: summaryTxt }),
+          ]),
+          el("div", { class: "row-inline" }, [btnExpand, btnUnstage]),
+        ]),
+      ]
+    );
+  }
+
   function buildPlayerReviewCard(grp) {
     const existing = cState.approvedById.get(grp.playerId) || null;
     const staged = cState.stagedByPlayer.get(grp.playerId) || null;
+
+    // Auto-collapse staged cards into a sleek 1-line bar unless user clicked "Expandir / editar"
+    if (staged && !cState.expandedStagedIds.has(grp.playerId)) {
+      return buildCollapsedStagedCard(grp, staged);
+    }
+
     const card = el("div", {
       class:
         `contrib-card${grp.hasDuplicates ? " has-duplicates" : ""}` +
         `${staged ? " is-staged" : ""}`,
+      "data-player-card-id": grp.playerId,
     });
 
     // Header row
@@ -1099,8 +1210,9 @@
 
       if (appIds.length === 0 && rejIds.length === 0) {
         cState.stagedByPlayer.delete(grp.playerId);
+        cState.expandedStagedIds.delete(grp.playerId);
         notify(`Todas las propuestas de ${grp.playerName} quedan pendientes.`, "ok");
-        renderView();
+        refreshSingleCardOrView(grp.playerId);
         return;
       }
 
@@ -1114,7 +1226,8 @@
           playerName: grp.playerName,
           submissionIds: rejIds,
         });
-        renderView();
+        cState.expandedStagedIds.delete(grp.playerId);
+        refreshSingleCardOrView(grp.playerId);
         return;
       }
 
@@ -1143,7 +1256,8 @@
         rejectedSubmissionIds: rejIds,
         submissionIds: appIds,
       });
-      renderView();
+      cState.expandedStagedIds.delete(grp.playerId);
+      refreshSingleCardOrView(grp.playerId);
     });
 
     btnRejAll.addEventListener("click", () => {
@@ -1153,7 +1267,8 @@
         playerName: grp.playerName,
         submissionIds: grp.items.map((it) => it._docId),
       });
-      renderView();
+      cState.expandedStagedIds.delete(grp.playerId);
+      refreshSingleCardOrView(grp.playerId);
     });
 
     btnDelAll.addEventListener("click", () => {
@@ -1163,13 +1278,15 @@
         playerName: grp.playerName,
         submissionIds: grp.items.map((it) => it._docId),
       });
-      renderView();
+      cState.expandedStagedIds.delete(grp.playerId);
+      refreshSingleCardOrView(grp.playerId);
     });
 
     if (btnUnstage) {
       btnUnstage.addEventListener("click", () => {
         cState.stagedByPlayer.delete(grp.playerId);
-        renderView();
+        cState.expandedStagedIds.delete(grp.playerId);
+        refreshSingleCardOrView(grp.playerId);
       });
     }
 
@@ -1585,6 +1702,7 @@
       btnStClear.addEventListener("click", () => {
         cState.stagedByPlayer.clear();
         cState.stagedRejectSingle.clear();
+        cState.expandedStagedIds.clear();
         renderView();
       });
     }
