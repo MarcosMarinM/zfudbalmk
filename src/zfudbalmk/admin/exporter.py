@@ -47,8 +47,6 @@ _RE_SUB_TEXT = re.compile(
 
 _RE_TRAILING_SEASON = re.compile(r"\s+\d{2}/\d{2}$")
 
-_NON_CLUB_PLACEHOLDERS = frozenset({"Слободен"})
-
 
 def _clean_comp_display_name(nombre_completo_mk: Any, fallback: str = "") -> str:
     """Return final post-correction competition display name without trailing season."""
@@ -762,7 +760,7 @@ def export_admin_data(
         visit_nm = p.get("visitante")
         canon_club_tokens: list[str] = []
         for c_nm in (local_nm, visit_nm):
-            if not c_nm or str(c_nm) in _NON_CLUB_PLACEHOLDERS:
+            if not c_nm:
                 continue
             canon_nm = resolver_club_canonico(str(c_nm), continuity) or str(c_nm)
             if canon_nm != str(c_nm) and canon_nm not in canon_club_tokens:
@@ -852,7 +850,7 @@ def export_admin_data(
     # 5. Strictly post-correction autocomplete catalogs (clubs, players, referees, staff, stadiums)
     skip_teams = set(stats.team_names_to_skip_mk) | {
         resolver_club_canonico(t, continuity) or t for t in stats.team_names_to_skip_mk
-    } | set(_NON_CLUB_PLACEHOLDERS)
+    }
     raw_clubs: set[str] = set()
     for p in pipe.partidos_df:
         if p.get("local"):

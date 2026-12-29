@@ -329,7 +329,6 @@ def test_admin_bundle_determinism_and_withdrawal_preview(tmp_path: Path) -> None
     allowed_people = {p["name"] for p in meta["players"]} | set(meta["referees"]) | set(meta["staff"])
     allowed_stadiums = set(meta["stadiums"])
     for club in meta["clubs"]:
-        assert club["mk"] != "Слободен", "Bye placeholder leaked into clubs catalog"
         assert not club["mk"].startswith(("ЖФК ", "ФК ")), f"Uncorrected club leaked: {club['mk']!r}"
     for comp in meta["competitions"]:
         assert "ЖФЛ" not in comp["competicion_nombre"], f"Uncorrected league leaked: {comp['competicion_nombre']!r}"
