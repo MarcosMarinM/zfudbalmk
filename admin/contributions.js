@@ -53,8 +53,12 @@
     knownCitiesMk: new Set(),
     pendingSubs: [],
     approvedById: new Map(),
+    stagedByPlayer: new Map(), // playerId -> { kind, playerId, playerName, bio?, submissionIds? }
+    stagedRejectSingle: new Set(), // individual submissionIds staged for reject
+    stagingExpanded: true,
     subtab: "pending", // 'pending' | 'approved'
     onlyDuplicates: false,
+    hideStaged: false,
     searchQuery: "",
     editingApprovedId: null,
     showBanner: null,
@@ -516,11 +520,127 @@
     badge.classList.toggle("hidden", n === 0);
   }
 
+  function countStagedOps() {
+    let approves = 0;
+    let rejects = 0;
+    let deletes = 0;
+    for (const item of cState.stagedByPlayer.values()) {
+      if (item.kind === "approve") approves += 1;
+      else if (item.kind === "reject_all") rejects += 1;
+      else if (item.kind === "delete_subs" || item.kind === "delete_approved") deletes += 1;
+    }
+    const singleRejCount = Array.from(cState.stagedRejectSingle).filter((sid) => {
+      const sub = cState.pendingSubs.find((s) => s._docId === sid);
+      return sub && !cState.stagedByPlayer.has(sub.player_id);
+    }).length;
+    rejects += singleRejCount;
+    return { approves, rejects, deletes, total: approves + rejects + deletes };
+  }
+
+  function renderStagingBar() {
+    const bar = $("contrib-staging-bar");
+    const titleEl = $("contrib-staging-title");
+    const breakEl = $("contrib-staging-breakdown");
+    const listEl = $("contrib-staging-list");
+    const btnToggle = $("btn-staging-toggle");
+    const btnCommit = $("btn-staging-commit");
+    if (!bar || !titleEl || !listEl) return;
+
+    const counts = countStagedOps();
+    bar.classList.toggle("hidden", counts.total === 0);
+    if (counts.total === 0) return;
+
+    titleEl.textContent = `Lote preparado para commit (${counts.total})`;
+    const parts = [];
+    if (counts.approves) parts.push(`${counts.approves} aprobada(s)`);
+    if (counts.rejects) parts.push(`${counts.rejects} rechazada(s)`);
+    if (counts.deletes) parts.push(`${counts.deletes} borrado(s)`);
+    if (breakEl) breakEl.textContent = parts.join(" · ");
+    if (btnCommit) btnCommit.textContent = `Commit de todo el lote (${counts.total})`;
+    if (btnToggle) btnToggle.textContent = cState.stagingExpanded ? "Ocultar detalle" : "Ver detalle";
+
+    listEl.classList.toggle("hidden", !cState.stagingExpanded);
+    clearNode(listEl);
+
+    const stagedItems = Array.from(cState.stagedByPlayer.values()).sort((a, b) =>
+      a.playerName.localeCompare(b.playerName)
+    );
+    for (const item of stagedItems) {
+      let tagCls = "tag tag-staged";
+      let tagTxt = "Aprobar";
+      let detailTxt = "";
+      if (item.kind === "approve") {
+        const b = item.bio || {};
+        const posArr = [b.primary_position || "", ...(b.secondary_positions || [])].filter(Boolean);
+        detailTxt =
+          `Fecha: ${formatDmy(b.birth_date)}` +
+          (isUnder16(b.birth_date) ? " [<16 privado]" : "") +
+          ` · Lugar: ${b.birth_place || "—"}` +
+          ` · Pos.: ${posArr.length ? posArr.join(", ") : "—"}` +
+          (item.submissionIds && item.submissionIds.length
+            ? ` (cierra ${item.submissionIds.length} prop.)`
+            : " (edición directa)");
+      } else if (item.kind === "reject_all") {
+        tagCls = "tag tag-dup";
+        tagTxt = `Rechazar (${(item.submissionIds || []).length})`;
+        detailTxt = "Descarta las propuestas pendientes sin modificar el almacén privado.";
+      } else if (item.kind === "delete_subs") {
+        tagCls = "tag tag-minor";
+        tagTxt = `Borrar envío(s) (${(item.submissionIds || []).length})`;
+        detailTxt = "Eliminación definitiva de los envíos pendientes.";
+      } else if (item.kind === "delete_approved") {
+        tagCls = "tag tag-minor";
+        tagTxt = "Borrar bio privada";
+        detailTxt = "Eliminación definitiva del registro en player_bio_approved.";
+      }
+
+      const btnUnstage = el("button", { type: "button", class: "btn btn-sm", text: "Quitar" });
+      btnUnstage.addEventListener("click", () => {
+        cState.stagedByPlayer.delete(item.playerId);
+        renderView();
+      });
+
+      listEl.appendChild(
+        el("div", { class: "contrib-staging-row" }, [
+          el("div", { class: "row-inline" }, [
+            el("span", { class: tagCls, text: tagTxt }),
+            el("strong", { text: item.playerName }),
+            el("span", { class: "muted", text: detailTxt }),
+          ]),
+          btnUnstage,
+        ])
+      );
+    }
+
+    // Individual single-proposal rejects not covered by a player-level staged item
+    for (const sid of Array.from(cState.stagedRejectSingle)) {
+      const sub = cState.pendingSubs.find((s) => s._docId === sid);
+      if (!sub || cState.stagedByPlayer.has(sub.player_id)) continue;
+      const pName = playerLabel(sub.player_id, sub.player_name_mk);
+      const btnUn = el("button", { type: "button", class: "btn btn-sm", text: "Quitar" });
+      btnUn.addEventListener("click", () => {
+        cState.stagedRejectSingle.delete(sid);
+        renderView();
+      });
+      listEl.appendChild(
+        el("div", { class: "contrib-staging-row" }, [
+          el("div", { class: "row-inline" }, [
+            el("span", { class: "tag tag-dup", text: "Rechazar 1 propuesta" }),
+            el("strong", { text: pName }),
+            el("span", { class: "muted", text: `Envío ${sid.slice(0, 8)}…` }),
+          ]),
+          btnUn,
+        ])
+      );
+    }
+  }
+
   function playerLabel(pid, fallbackName) {
     return cState.playerNameById.get(pid) || fallbackName || pid;
   }
 
   function renderView() {
+    renderStagingBar();
     const pendingBox = $("contrib-pending-view");
     const approvedBox = $("contrib-approved-view");
     if (!pendingBox || !approvedBox) return;
@@ -578,6 +698,9 @@
     if (cState.onlyDuplicates) {
       groups = groups.filter((g) => g.hasDuplicates);
     }
+    if (cState.hideStaged) {
+      groups = groups.filter((g) => !cState.stagedByPlayer.has(g.playerId));
+    }
     if (q) {
       groups = groups.filter(
         (g) =>
@@ -611,8 +734,11 @@
 
   function buildPlayerReviewCard(grp) {
     const existing = cState.approvedById.get(grp.playerId) || null;
+    const staged = cState.stagedByPlayer.get(grp.playerId) || null;
     const card = el("div", {
-      class: `contrib-card${grp.hasDuplicates ? " has-duplicates" : ""}`,
+      class:
+        `contrib-card${grp.hasDuplicates ? " has-duplicates" : ""}` +
+        `${staged ? " is-staged" : ""}`,
     });
 
     // Header row
@@ -624,6 +750,15 @@
       text: grp.playerName,
     });
     const badges = el("div", { class: "row-inline" });
+    if (staged) {
+      const sLbl =
+        staged.kind === "approve"
+          ? "En lote: Aprobar"
+          : staged.kind === "reject_all"
+          ? "En lote: Rechazar"
+          : "En lote: Borrar";
+      badges.appendChild(el("span", { class: "tag tag-staged", text: sLbl }));
+    }
     if (grp.hasDuplicates) {
       badges.appendChild(
         el("span", {
@@ -669,16 +804,24 @@
       );
     }
 
-    // Initial merged editor defaults: start from existing approved bio, fill gaps from newest proposal
+    // Initial merged editor defaults: prefer already-staged values if edited, else newest + existing
     const newest = grp.items[grp.items.length - 1];
-    const initDob = (newest.birth_date || "") || (existing && existing.birth_date) || "";
+    const stagedBio = staged && staged.kind === "approve" ? staged.bio : null;
+    const initDob = stagedBio
+      ? stagedBio.birth_date || ""
+      : (newest.birth_date || "") || (existing && existing.birth_date) || "";
     const newestPlace = newest.birth_place_city_mk || newest.birth_place_custom || "";
-    const initPlace = newestPlace || (existing && existing.birth_place) || "";
-    const initPrim = (newest.primary_position || "") || (existing && existing.primary_position) || "";
-    const initSecs =
-      (newest.primary_position || (newest.secondary_positions && newest.secondary_positions.length))
-        ? (newest.secondary_positions || [])
-        : ((existing && existing.secondary_positions) || []);
+    const initPlace = stagedBio
+      ? stagedBio.birth_place || ""
+      : newestPlace || (existing && existing.birth_place) || "";
+    const initPrim = stagedBio
+      ? stagedBio.primary_position || ""
+      : (newest.primary_position || "") || (existing && existing.primary_position) || "";
+    const initSecs = stagedBio
+      ? stagedBio.secondary_positions || []
+      : newest.primary_position || (newest.secondary_positions && newest.secondary_positions.length)
+      ? newest.secondary_positions || []
+      : (existing && existing.secondary_positions) || [];
 
     const datePicker = createDatePicker(initDob);
     const placeInput = el("input", {
@@ -693,6 +836,7 @@
     // List ALL pending submissions for this player side-by-side / stacked
     const subsList = el("div", { class: "contrib-subs-list" });
     grp.items.forEach((sub, idx) => {
+      const isSingleRej = cState.stagedRejectSingle.has(sub._docId);
       const subPlace = sub.birth_place_city_mk
         ? `${sub.birth_place_city_mk} (lista gradovi)`
         : sub.birth_place_custom
@@ -725,58 +869,64 @@
       const btnRejOne = el("button", {
         type: "button",
         class: "btn btn-sm",
-        text: "Rechazar esta",
+        text: isSingleRej ? "Deshacer rechazo" : "Rechazar esta (lote)",
       });
-      btnRejOne.addEventListener("click", async () => {
-        btnRejOne.disabled = true;
-        try {
-          await markSubmissionsStatus([sub._docId], "rejected");
-          notify(`Propuesta #${idx + 1} de ${grp.playerName} rechazada.`, "ok");
-          await refreshFirestoreData();
-        } catch (err) {
-          notify(err.message, "err");
-          btnRejOne.disabled = false;
+      btnRejOne.addEventListener("click", () => {
+        if (cState.stagedRejectSingle.has(sub._docId)) {
+          cState.stagedRejectSingle.delete(sub._docId);
+        } else {
+          cState.stagedRejectSingle.add(sub._docId);
         }
+        renderView();
       });
 
-      const itemRow = el("div", { class: "contrib-sub-item" }, [
-        el("div", { class: "contrib-sub-meta" }, [
-          el("strong", { text: `Propuesta #${idx + 1}` }),
-          el("span", { class: "muted", text: ` · ${tsStr} · idioma: ${sub.lang || "?"}` }),
-        ]),
-        el("div", { class: "contrib-sub-fields" }, [
-          el("span", null, [el("strong", { text: "Fecha: " }), dobBadge]),
-          el("span", null, [el("strong", { text: "Lugar: " }), subPlace]),
-          el("span", null, [el("strong", { text: "Posición: " }), subPos]),
-          sub.note ? el("span", null, [el("strong", { text: "Nota: " }), sub.note]) : null,
-        ]),
-        el("div", { class: "row-inline" }, [btnUse, btnRejOne]),
-      ]);
+      const itemRow = el(
+        "div",
+        { class: `contrib-sub-item${isSingleRej ? " is-staged-reject" : ""}` },
+        [
+          el("div", { class: "contrib-sub-meta" }, [
+            el("strong", { text: `Propuesta #${idx + 1}` }),
+            el("span", { class: "muted", text: ` · ${tsStr} · idioma: ${sub.lang || "?"}` }),
+          ]),
+          el("div", { class: "contrib-sub-fields" }, [
+            el("span", null, [el("strong", { text: "Fecha: " }), dobBadge]),
+            el("span", null, [el("strong", { text: "Lugar: " }), subPlace]),
+            el("span", null, [el("strong", { text: "Posición: " }), subPos]),
+            sub.note ? el("span", null, [el("strong", { text: "Nota: " }), sub.note]) : null,
+          ]),
+          el("div", { class: "row-inline" }, [btnUse, btnRejOne]),
+        ]
+      );
       subsList.appendChild(itemRow);
     });
     card.appendChild(subsList);
 
-    // Editable Approval Panel
+    // Editable Staging Panel (add -> batch commit)
     const btnApprove = el("button", {
       type: "button",
       class: "btn btn-primary",
       text:
-        grp.items.length > 1
-          ? `Aprobar y cerrar las ${grp.items.length} propuestas`
-          : "Aprobar y guardar en almacén privado",
+        staged && staged.kind === "approve"
+          ? "Actualizar en lote"
+          : grp.items.length > 1
+          ? `Añadir al lote (aprobar y cerrar ${grp.items.length})`
+          : "Añadir al lote (aprobar)",
     });
     const btnRejAll = el("button", {
       type: "button",
       class: "btn",
-      text: grp.items.length > 1 ? `Rechazar las ${grp.items.length}` : "Rechazar",
+      text: grp.items.length > 1 ? `Rechazar ${grp.items.length} (lote)` : "Rechazar (lote)",
     });
     const btnDelAll = el("button", {
       type: "button",
       class: "btn btn-danger",
-      text: "Borrar envío(s)",
+      text: "Borrar envío(s) (lote)",
     });
+    const btnUnstage = staged
+      ? el("button", { type: "button", class: "btn", text: "Quitar del lote" })
+      : null;
 
-    btnApprove.addEventListener("click", async () => {
+    btnApprove.addEventListener("click", () => {
       if (datePicker.hasPartial()) {
         notify("La fecha de nacimiento está incompleta (elige día, mes y año o déjala vacía).", "err");
         return;
@@ -788,60 +938,50 @@
         notify("No hay ningún dato que aprobar. Usa Rechazar o Borrar si quieres descartar.", "err");
         return;
       }
-      btnApprove.disabled = true;
-      try {
-        await approvePlayerBio(
-          grp.playerId,
-          {
-            birth_date: birthDate,
-            birth_place: birthPlace,
-            primary_position: primary,
-            secondary_positions: secondary,
-          },
-          grp.items.map((it) => it._docId)
-        );
-        const minorNote = isUnder16(birthDate)
-          ? " (menor de 16: fecha/lugar guardados en privado, ocultos en la web)"
-          : "";
-        notify(`Bio de ${grp.playerName} aprobada${minorNote}. Se aplicará en el próximo build.`, "ok");
-        await refreshFirestoreData();
-      } catch (err) {
-        notify(err.message, "err");
-        btnApprove.disabled = false;
-      }
+      cState.stagedByPlayer.set(grp.playerId, {
+        kind: "approve",
+        playerId: grp.playerId,
+        playerName: grp.playerName,
+        bio: {
+          birth_date: birthDate,
+          birth_place: birthPlace,
+          primary_position: primary,
+          secondary_positions: secondary,
+        },
+        submissionIds: grp.items.map((it) => it._docId),
+      });
+      renderView();
     });
 
-    btnRejAll.addEventListener("click", async () => {
-      btnRejAll.disabled = true;
-      try {
-        await markSubmissionsStatus(
-          grp.items.map((it) => it._docId),
-          "rejected"
-        );
-        notify(`Propuestas de ${grp.playerName} rechazadas.`, "ok");
-        await refreshFirestoreData();
-      } catch (err) {
-        notify(err.message, "err");
-        btnRejAll.disabled = false;
-      }
+    btnRejAll.addEventListener("click", () => {
+      cState.stagedByPlayer.set(grp.playerId, {
+        kind: "reject_all",
+        playerId: grp.playerId,
+        playerName: grp.playerName,
+        submissionIds: grp.items.map((it) => it._docId),
+      });
+      renderView();
     });
 
-    btnDelAll.addEventListener("click", async () => {
-      if (!window.confirm(`¿Borrar definitivamente ${grp.items.length} envío(s) de ${grp.playerName}?`)) {
-        return;
-      }
-      btnDelAll.disabled = true;
-      try {
-        for (const it of grp.items) {
-          await fsDeleteDoc("player_submissions", it._docId);
-        }
-        notify(`Envíos de ${grp.playerName} borrados definitivamente.`, "ok");
-        await refreshFirestoreData();
-      } catch (err) {
-        notify(err.message, "err");
-        btnDelAll.disabled = false;
-      }
+    btnDelAll.addEventListener("click", () => {
+      cState.stagedByPlayer.set(grp.playerId, {
+        kind: "delete_subs",
+        playerId: grp.playerId,
+        playerName: grp.playerName,
+        submissionIds: grp.items.map((it) => it._docId),
+      });
+      renderView();
     });
+
+    if (btnUnstage) {
+      btnUnstage.addEventListener("click", () => {
+        cState.stagedByPlayer.delete(grp.playerId);
+        renderView();
+      });
+    }
+
+    const actionButtons = [btnApprove, btnRejAll, btnDelAll];
+    if (btnUnstage) actionButtons.push(btnUnstage);
 
     const editGrid = el("div", { class: "contrib-edit-grid" }, [
       el("div", { class: "contrib-edit-col" }, [
@@ -853,7 +993,7 @@
           el("label", { text: "Lugar de nacimiento (editable: elige de gradovi.txt o deja texto libre)" }),
           placeInput,
         ]),
-        el("div", { class: "row-inline contrib-card-actions" }, [btnApprove, btnRejAll, btnDelAll]),
+        el("div", { class: "row-inline contrib-card-actions" }, actionButtons),
       ]),
       el("div", { class: "contrib-edit-col" }, [
         el("div", { class: "field" }, [
@@ -898,16 +1038,14 @@
       const btnEdit = el("button", { type: "button", class: "btn btn-sm", text: "Editar" });
       btnEdit.addEventListener("click", () => openApprovedEditor(r));
 
-      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Borrar" });
-      btnDel.addEventListener("click", async () => {
-        if (!window.confirm(`¿Borrar definitivamente la bio privada de ${r.playerName}?`)) return;
-        try {
-          await fsDeleteDoc("player_bio_approved", r.playerId);
-          notify(`Bio privada de ${r.playerName} borrada.`, "ok");
-          await refreshFirestoreData();
-        } catch (err) {
-          notify(err.message, "err");
-        }
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Borrar (lote)" });
+      btnDel.addEventListener("click", () => {
+        cState.stagedByPlayer.set(r.playerId, {
+          kind: "delete_approved",
+          playerId: r.playerId,
+          playerName: r.playerName,
+        });
+        renderView();
       });
 
       tbody.appendChild(
@@ -948,7 +1086,7 @@
     });
     const pitchWidget = createAdminPitch(rec.primary_position || "", rec.secondary_positions || []);
 
-    const btnSave = el("button", { type: "button", class: "btn btn-primary", text: "Guardar cambios" });
+    const btnSave = el("button", { type: "button", class: "btn btn-primary", text: "Añadir edición al lote" });
     const btnClose = el("button", { type: "button", class: "btn", text: "Cerrar" });
 
     btnClose.addEventListener("click", () => {
@@ -956,32 +1094,30 @@
       box.classList.add("hidden");
     });
 
-    btnSave.addEventListener("click", async () => {
+    btnSave.addEventListener("click", () => {
       if (datePicker.hasPartial()) {
         notify("La fecha de nacimiento está incompleta.", "err");
         return;
       }
-      btnSave.disabled = true;
-      try {
-        const { primary, secondary } = pitchWidget.getValue();
-        await approvePlayerBio(
-          rec.playerId,
-          {
-            birth_date: datePicker.getValue(),
-            birth_place: placeInput.value.trim().slice(0, 120),
-            primary_position: primary,
-            secondary_positions: secondary,
-          },
-          []
-        );
-        notify(`Bio privada de ${rec.playerName} actualizada.`, "ok");
-        clearNode(box);
-        box.classList.add("hidden");
-        await refreshFirestoreData();
-      } catch (err) {
-        notify(err.message, "err");
-        btnSave.disabled = false;
-      }
+      const { primary, secondary } = pitchWidget.getValue();
+      const prevStaged = cState.stagedByPlayer.get(rec.playerId);
+      const prevSubIds =
+        prevStaged && Array.isArray(prevStaged.submissionIds) ? prevStaged.submissionIds : [];
+      cState.stagedByPlayer.set(rec.playerId, {
+        kind: "approve",
+        playerId: rec.playerId,
+        playerName: rec.playerName,
+        bio: {
+          birth_date: datePicker.getValue(),
+          birth_place: placeInput.value.trim().slice(0, 120),
+          primary_position: primary,
+          secondary_positions: secondary,
+        },
+        submissionIds: prevSubIds,
+      });
+      clearNode(box);
+      box.classList.add("hidden");
+      renderView();
     });
 
     box.appendChild(
@@ -1002,68 +1138,127 @@
   }
 
   /* -----------------------------------------------------------------------
-   * Atomic Firestore writes
+   * Single atomic batch commit of all staged player bio changes
    * ----------------------------------------------------------------------- */
-  async function approvePlayerBio(playerId, bio, submissionIds) {
-    const prev = cState.approvedById.get(playerId);
-    const prevSubIds = Array.isArray(prev && prev.approved_from_submission_ids)
-      ? prev.approved_from_submission_ids
-      : [];
-    const mergedIds = Array.from(new Set([...prevSubIds, ...(submissionIds || [])])).slice(-100);
+  async function commitStagedBatch() {
+    const counts = countStagedOps();
+    if (counts.total === 0) return;
 
-    const writes = [
-      {
-        update: {
-          name: fsDocPath("player_bio_approved", playerId),
-          fields: {
-            player_id: { stringValue: playerId },
-            birth_date: { stringValue: bio.birth_date || "" },
-            birth_place: { stringValue: bio.birth_place || "" },
-            primary_position: { stringValue: bio.primary_position || "" },
-            secondary_positions: {
-              arrayValue: {
-                values: (bio.secondary_positions || []).map((c) => ({ stringValue: c })),
-              },
-            },
-            approved_from_submission_ids: {
-              arrayValue: {
-                values: mergedIds.map((id) => ({ stringValue: String(id) })),
-              },
-            },
-          },
-        },
-        updateTransforms: [{ fieldPath: "updated_at", setToServerValue: "REQUEST_TIME" }],
-      },
-    ];
-
-    for (const sid of submissionIds || []) {
-      writes.push({
-        update: {
-          name: fsDocPath("player_submissions", sid),
-          fields: {
-            status: { stringValue: "approved" },
-          },
-        },
-        updateMask: { fieldPaths: ["status"] },
-        updateTransforms: [{ fieldPath: "reviewed_at", setToServerValue: "REQUEST_TIME" }],
-      });
+    const btnCommit = $("btn-staging-commit");
+    if (btnCommit) {
+      btnCommit.disabled = true;
+      btnCommit.textContent = "Guardando lote...";
     }
 
-    await fsCommit(writes);
-  }
+    try {
+      const writes = [];
+      const seenSubIds = new Set();
 
-  async function markSubmissionsStatus(submissionIds, newStatus) {
-    const writes = submissionIds.map((sid) => ({
-      update: {
-        name: fsDocPath("player_submissions", sid),
-        fields: {
-          status: { stringValue: newStatus },
-        },
-      },
-      updateMask: { fieldPaths: ["status"] },
-      updateTransforms: [{ fieldPath: "reviewed_at", setToServerValue: "REQUEST_TIME" }],
-    }));
-    if (writes.length > 0) await fsCommit(writes);
+      for (const item of cState.stagedByPlayer.values()) {
+        if (item.kind === "approve") {
+          const prev = cState.approvedById.get(item.playerId);
+          const prevSubIds = Array.isArray(prev && prev.approved_from_submission_ids)
+            ? prev.approved_from_submission_ids
+            : [];
+          const subIds = item.submissionIds || [];
+          const mergedIds = Array.from(new Set([...prevSubIds, ...subIds])).slice(-100);
+          const bio = item.bio || {};
+
+          writes.push({
+            update: {
+              name: fsDocPath("player_bio_approved", item.playerId),
+              fields: {
+                player_id: { stringValue: item.playerId },
+                birth_date: { stringValue: bio.birth_date || "" },
+                birth_place: { stringValue: bio.birth_place || "" },
+                primary_position: { stringValue: bio.primary_position || "" },
+                secondary_positions: {
+                  arrayValue: {
+                    values: (bio.secondary_positions || []).map((c) => ({ stringValue: c })),
+                  },
+                },
+                approved_from_submission_ids: {
+                  arrayValue: {
+                    values: mergedIds.map((id) => ({ stringValue: String(id) })),
+                  },
+                },
+              },
+            },
+            updateTransforms: [{ fieldPath: "updated_at", setToServerValue: "REQUEST_TIME" }],
+          });
+
+          for (const sid of subIds) {
+            if (seenSubIds.has(sid)) continue;
+            seenSubIds.add(sid);
+            writes.push({
+              update: {
+                name: fsDocPath("player_submissions", sid),
+                fields: { status: { stringValue: "approved" } },
+              },
+              updateMask: { fieldPaths: ["status"] },
+              updateTransforms: [{ fieldPath: "reviewed_at", setToServerValue: "REQUEST_TIME" }],
+            });
+          }
+        } else if (item.kind === "reject_all") {
+          for (const sid of item.submissionIds || []) {
+            if (seenSubIds.has(sid)) continue;
+            seenSubIds.add(sid);
+            writes.push({
+              update: {
+                name: fsDocPath("player_submissions", sid),
+                fields: { status: { stringValue: "rejected" } },
+              },
+              updateMask: { fieldPaths: ["status"] },
+              updateTransforms: [{ fieldPath: "reviewed_at", setToServerValue: "REQUEST_TIME" }],
+            });
+          }
+        } else if (item.kind === "delete_subs") {
+          for (const sid of item.submissionIds || []) {
+            if (seenSubIds.has(sid)) continue;
+            seenSubIds.add(sid);
+            writes.push({ delete: fsDocPath("player_submissions", sid) });
+          }
+        } else if (item.kind === "delete_approved") {
+          writes.push({ delete: fsDocPath("player_bio_approved", item.playerId) });
+        }
+      }
+
+      for (const sid of Array.from(cState.stagedRejectSingle)) {
+        if (seenSubIds.has(sid)) continue;
+        seenSubIds.add(sid);
+        writes.push({
+          update: {
+            name: fsDocPath("player_submissions", sid),
+            fields: { status: { stringValue: "rejected" } },
+          },
+          updateMask: { fieldPaths: ["status"] },
+          updateTransforms: [{ fieldPath: "reviewed_at", setToServerValue: "REQUEST_TIME" }],
+        });
+      }
+
+      // Firestore commit supports up to 500 writes per batch; chunk safely at 400
+      for (let i = 0; i < writes.length; i += 400) {
+        await fsCommit(writes.slice(i, i + 400));
+      }
+
+      cState.stagedByPlayer.clear();
+      cState.stagedRejectSingle.clear();
+      notify(
+        `Commit completado en un solo lote: ${counts.approves} aprobada(s), ${counts.rejects} rechazada(s), ${counts.deletes} borrado(s).`,
+        "ok"
+      );
+      await refreshFirestoreData();
+
+      const chkReb = $("chk-staging-rebuild");
+      if (chkReb && chkReb.checked && typeof cState.triggerRebuildCb === "function") {
+        await cState.triggerRebuildCb();
+      }
+    } catch (err) {
+      notify(`Error al guardar el lote: ${err.message}`, "err");
+    } finally {
+      if (btnCommit) btnCommit.disabled = false;
+      renderStagingBar();
+    }
   }
 
   /* -----------------------------------------------------------------------
@@ -1143,7 +1338,11 @@
     const btnSubP = $("btn-csub-pending");
     const btnSubA = $("btn-csub-approved");
     const chkDup = $("chk-contrib-dups");
+    const chkHideStaged = $("chk-contrib-hide-staged");
     const inpSearch = $("contrib-search");
+    const btnStToggle = $("btn-staging-toggle");
+    const btnStClear = $("btn-staging-clear");
+    const btnStCommit = $("btn-staging-commit");
 
     if (btnSubP) {
       btnSubP.addEventListener("click", () => {
@@ -1163,6 +1362,35 @@
         renderPendingGroups();
       });
     }
+    if (chkHideStaged) {
+      chkHideStaged.addEventListener("change", () => {
+        cState.hideStaged = chkHideStaged.checked;
+        renderPendingGroups();
+      });
+    }
+    if (btnStToggle) {
+      btnStToggle.addEventListener("click", () => {
+        cState.stagingExpanded = !cState.stagingExpanded;
+        renderStagingBar();
+      });
+    }
+    if (btnStClear) {
+      btnStClear.addEventListener("click", () => {
+        cState.stagedByPlayer.clear();
+        cState.stagedRejectSingle.clear();
+        renderView();
+      });
+    }
+    if (btnStCommit) {
+      btnStCommit.addEventListener("click", () => commitStagedBatch());
+    }
+
+    window.addEventListener("beforeunload", (ev) => {
+      if (countStagedOps().total > 0) {
+        ev.preventDefault();
+        ev.returnValue = "";
+      }
+    });
     if (inpSearch) {
       inpSearch.addEventListener("input", () => {
         cState.searchQuery = inpSearch.value || "";

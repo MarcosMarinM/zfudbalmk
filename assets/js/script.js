@@ -898,7 +898,9 @@ function initializePlayerProfileInteractions() {
             if (existing) return;
             const s = document.createElement('script');
             s.id = 'zf-player-contribute-script';
-            s.src = base + '/player-contribute.js';
+            const verEl = document.getElementById('site-last-updated');
+            const ver = verEl ? encodeURIComponent(verEl.getAttribute('datetime') || '') : '';
+            s.src = base + '/player-contribute.js' + (ver ? '?v=' + ver : '');
             s.onload = () => {
                 if (typeof window.zfOpenPlayerContribute === 'function') {
                     window.zfOpenPlayerContribute(contribBtn);

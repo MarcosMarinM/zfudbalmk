@@ -432,6 +432,28 @@
         </div>
 
         <div id="contrib-authed-area" class="hidden">
+          <!-- Staging tray (git add -> git commit batch for all player bio changes) -->
+          <div id="contrib-staging-bar" class="contrib-staging-bar hidden">
+            <div class="contrib-staging-head">
+              <div>
+                <strong id="contrib-staging-title">Lote preparado para commit (0)</strong>
+                <span id="contrib-staging-breakdown" class="muted"></span>
+              </div>
+              <div class="row-inline">
+                <button type="button" id="btn-staging-toggle" class="btn btn-sm">Ver detalle</button>
+                <button type="button" id="btn-staging-clear" class="btn btn-sm">Vaciar lote</button>
+                <button type="button" id="btn-staging-commit" class="btn btn-primary btn-sm">Commit de todo el lote</button>
+              </div>
+            </div>
+            <div id="contrib-staging-list" class="contrib-staging-list hidden"></div>
+            <div class="contrib-staging-foot">
+              <label class="contrib-check-label">
+                <input type="checkbox" id="chk-staging-rebuild">
+                Publicar automáticamente en la web tras el commit (requiere GitHub conectado)
+              </label>
+            </div>
+          </div>
+
           <div class="subtabs">
             <button type="button" id="btn-csub-pending" class="subtab-btn active">Pendientes (0)</button>
             <button type="button" id="btn-csub-approved" class="subtab-btn">Almacén privado aprobado (0)</button>
@@ -444,7 +466,11 @@
             </div>
             <label class="contrib-check-label">
               <input type="checkbox" id="chk-contrib-dups">
-              Solo jugadoras con varias propuestas pendientes
+              Solo varias propuestas
+            </label>
+            <label class="contrib-check-label">
+              <input type="checkbox" id="chk-contrib-hide-staged">
+              Ocultar ya en lote
             </label>
           </div>
 
