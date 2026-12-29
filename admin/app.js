@@ -6,6 +6,7 @@
   const CryptoMod = window.ZfAdminCrypto;
   const Validators = window.ZfAdminValidators;
   const Adapters = window.ZfAdminAdapters;
+  const Editor = window.ZfMatchEditor;
 
   const state = {
     meta: null,
@@ -14,6 +15,9 @@
     currentSeasonSlug: "",
     activeMatch: null,
     activeMatchDetail: null,
+    editorInitial: null,
+    editorCurrent: null,
+    manualState: Editor.createEmptyEditorState(),
     mode: "readonly", // "local" | "github" | "readonly"
     localToken: "",
     adapter: null,
@@ -76,6 +80,12 @@
     b.classList.remove("hidden");
   }
 
+  function optInt(val) {
+    if (val === "" || val === null || val === undefined) return null;
+    const n = Number(val);
+    return Number.isInteger(n) ? n : null;
+  }
+
   /* Theme toggle */
   function initTheme() {
     const saved = localStorage.getItem("zf_admin_theme") || "light";
@@ -103,7 +113,6 @@
     const urlTok = params.get("token") || "";
     if (urlTok) {
       sessionStorage.setItem("zf_admin_local_token", urlTok);
-      // Clean token out of visible URL bar to avoid Referer/history leakage
       if (window.history && window.history.replaceState) {
         params.delete("token");
         const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
@@ -128,7 +137,6 @@
       }
     }
 
-    // Hosted GitHub mode
     const savedRepo = localStorage.getItem("zf_admin_repo") || "MarcosMarinM/zfudbalmk";
     const savedBranch = localStorage.getItem("zf_admin_branch") || "main";
     const parts = savedRepo.split("/");
@@ -181,7 +189,7 @@
     const res = await fetch("data/meta.json", { cache: "no-store" });
     if (!res.ok) {
       showBanner(
-        "No se encontró data/meta.json. Ejecuta `zfudbalmk build` o `zfudbalmk build-admin` para generar el catálogo.",
+        "No se encontró data/meta.json. Ejecuta `zfudbalmk build-admin` para generar el catálogo.",
         "warn"
       );
       return;
@@ -203,6 +211,7 @@
     $("mm-id").value = String(state.meta.next_manual_id || 900000000);
     $("mm-season").value = state.meta.current_season || "";
     $("sn-season").value = state.meta.current_season || "";
+    renderManualVisualEditors();
 
     if (state.meta.seasons && state.meta.seasons.length > 0) {
       await selectSeason(state.meta.seasons[0].slug);
@@ -329,7 +338,7 @@
       if (m.has_penalty) tagsCell.appendChild(el("span", { class: "tag", text: "Pen." }));
       if (m.has_referee_note) tagsCell.appendChild(el("span", { class: "tag", text: "Nota" }));
 
-      const btn = el("button", { type: "button", class: "btn btn-sm", text: "Editar" });
+      const btn = el("button", { type: "button", class: "btn btn-sm", text: "Editar acta" });
       btn.addEventListener("click", () => openMatchModal(m));
 
       const tr = el("tr", null, [
@@ -356,7 +365,80 @@
     }
   }
 
-  /* Match detail modal */
+  /* -------------------------------------------------------------------------
+   * Visual Match Editor Modal (Zero JSON required)
+   * ------------------------------------------------------------------------- */
+  function buildFallbackEditorFromDetail(matchSummary, detail) {
+    const eff = (detail && detail.effective) || matchSummary;
+    if (eff && eff.editor) return Editor.normalizeEditorState(eff.editor);
+    return Editor.normalizeEditorState({
+      match: {
+        fecha: eff.fecha || "",
+        hora: eff.hora || "",
+        estadio: eff.estadio || "",
+        local: eff.local || "",
+        visitante: eff.visitante || "",
+        jornada: eff.jornada || "",
+        es_programado: Boolean(eff.es_programado),
+        es_cancelado: Boolean(eff.es_cancelado),
+      },
+      score: {
+        goles_local: eff.goles_local,
+        goles_visitante: eff.goles_visitante,
+        penales_local: eff.penales_local,
+        penales_visitante: eff.penales_visitante,
+      },
+    });
+  }
+
+  function updateEditorBadgesAndSummary() {
+    if (!state.activeMatch || !state.editorCurrent || !state.editorInitial) return;
+    const cur = state.editorCurrent;
+    $("ed-cnt-goals").textContent = String(cur.goals.length);
+    $("ed-cnt-cards").textContent = String(cur.cards.length);
+    $("ed-cnt-lineups").textContent = String(cur.lineups.length);
+    $("ed-cnt-subs").textContent = String(cur.substitutions.length);
+
+    const mid = String(state.activeMatch.id_partido);
+    const raw = state.activeMatchDetail && state.activeMatchDetail.raw;
+    const existingOv = state.activeMatchDetail && state.activeMatchDetail.override;
+    const { payload, changedSections } = Editor.buildMatchOverridePayload({
+      id_partido: mid,
+      reason: $("ed-reason").value,
+      base_payload_hash: raw && raw.payload_hash ? raw.payload_hash : null,
+      initial: state.editorInitial,
+      current: cur,
+      existingOverride: state.activeMatch.is_manual ? null : existingOv,
+      hasOfficialResult: state.officialIds.has(mid),
+    });
+
+    $("ed-json-preview").textContent = JSON.stringify(payload, null, 2);
+    const dirtyBox = $("ed-dirty-summary");
+    const saveBtn = $("btn-ed-save");
+    if (changedSections.length > 0) {
+      dirtyBox.textContent = `Secciones incluidas en el parche: ${changedSections.join(", ")}.`;
+      dirtyBox.className = "tag tag-override";
+      saveBtn.disabled = false;
+    } else {
+      dirtyBox.textContent = "Sin cambios en el acta todavía. Edita cualquier pestaña arriba y pulsa Guardar.";
+      dirtyBox.className = "muted";
+      saveBtn.disabled = true;
+    }
+  }
+
+  function renderMatchVisualSubtabs() {
+    const cur = state.editorCurrent;
+    const allPlayers = (state.meta && state.meta.players) || [];
+    const onChange = () => updateEditorBadgesAndSummary();
+
+    Editor.renderGoalsEditor($("msub-goals"), { state: cur, prefix: "ed", allPlayers, onChange });
+    Editor.renderCardsEditor($("msub-cards"), { state: cur, prefix: "ed", allPlayers, onChange });
+    Editor.renderLineupsEditor($("msub-lineups"), { state: cur, prefix: "ed", allPlayers, onChange });
+    Editor.renderSubsEditor($("msub-subs"), { state: cur, prefix: "ed", allPlayers, onChange });
+    Editor.renderRefsAndStaffEditor($("msub-refs"), { state: cur, onChange });
+    updateEditorBadgesAndSummary();
+  }
+
   async function openMatchModal(matchSummary) {
     state.activeMatch = matchSummary;
     try {
@@ -371,30 +453,52 @@
       return;
     }
 
+    const mid = String(matchSummary.id_partido);
     const eff = state.activeMatchDetail.effective || matchSummary;
     const raw = state.activeMatchDetail.raw;
     const existingOv = state.activeMatchDetail.override;
 
-    $("modal-match-title").textContent = `Partido #${matchSummary.id_partido}`;
+    $("modal-match-title").textContent = `Editar partido #${mid}`;
     $("match-summary").textContent =
       `${matchSummary.competicion_nombre} ${matchSummary.competicion_temporada} · J.${matchSummary.jornada || "-"} · ` +
-      `${matchSummary.local || "?"} vs ${matchSummary.visitante || "?"}`;
+      `${matchSummary.local || "?"} – ${matchSummary.visitante || "?"}`;
 
-    // Populate Official subtab
-    const existingOff = (state.meta.txt_state.official_results || []).find(
-      (e) => e.id_partido === String(matchSummary.id_partido)
-    );
-    const existingNote = (state.meta.txt_state.referee_notes || []).find(
-      (e) => e.id_partido === String(matchSummary.id_partido)
-    );
+    // Build initial + mutable editor states
+    state.editorInitial = buildFallbackEditorFromDetail(matchSummary, state.activeMatchDetail);
+    state.editorCurrent = Editor.deepClone(state.editorInitial);
+
+    // Populate General & Score inputs
+    const m = state.editorCurrent.match;
+    const sc = state.editorCurrent.score;
+    $("ed-fecha").value = m.fecha || "";
+    $("ed-hora").value = m.hora || "";
+    $("ed-estadio").value = m.estadio || "";
+    $("ed-jornada").value = m.jornada || "";
+    $("ed-local").value = m.local || "";
+    $("ed-visitante").value = m.visitante || "";
+    $("ed-gl").value = sc.goles_local !== null ? String(sc.goles_local) : "";
+    $("ed-gv").value = sc.goles_visitante !== null ? String(sc.goles_visitante) : "";
+    $("ed-pl").value = sc.penales_local !== null ? String(sc.penales_local) : "";
+    $("ed-pv").value = sc.penales_visitante !== null ? String(sc.penales_visitante) : "";
+    $("ed-programado").checked = Boolean(m.es_programado);
+    $("ed-cancelado").checked = Boolean(m.es_cancelado);
+
+    const hasOfficial = state.officialIds.has(mid);
+    $("ed-official-lock-banner").classList.toggle("hidden", !hasOfficial);
+    $("ed-gl").disabled = hasOfficial;
+    $("ed-gv").disabled = hasOfficial;
+
+    $("ed-reason").value = (existingOv && existingOv.reason) || "";
+    $("btn-ed-delete").classList.toggle("hidden", !existingOv);
+
+    // Populate Official & Penalty subtab
+    const existingOff = (state.meta.txt_state.official_results || []).find((e) => e.id_partido === mid);
+    const existingNote = (state.meta.txt_state.referee_notes || []).find((e) => e.id_partido === mid);
     $("mo-gl").value = existingOff ? String(existingOff.goles_local) : "3";
     $("mo-gv").value = existingOff ? String(existingOff.goles_visitante) : "0";
     $("mo-note").value = existingNote ? existingNote.note : "";
 
-    // Populate Penalty subtab
-    const existingPen = (state.meta.txt_state.penalty_results || []).find(
-      (e) => e.id_partido === String(matchSummary.id_partido)
-    );
+    const existingPen = (state.meta.txt_state.penalty_results || []).find((e) => e.id_partido === mid);
     $("mp-gl").value =
       existingPen && existingPen.goles_local !== null ? String(existingPen.goles_local) : "";
     $("mp-gv").value =
@@ -402,32 +506,12 @@
     $("mp-pl").value = existingPen ? String(existingPen.penales_local) : "";
     $("mp-pv").value = existingPen ? String(existingPen.penales_visitante) : "";
 
-    // Populate Override subtab
-    const baseTemplate = existingOv || {
-      schema: 1,
-      id_partido: Number(matchSummary.id_partido),
-      reason: "",
-      base_payload_hash: raw && raw.payload_hash ? `sha256:${raw.payload_hash}` : undefined,
-    };
-    $("mv-fecha").value = (baseTemplate.match && baseTemplate.match.fecha) || "";
-    $("mv-hora").value = (baseTemplate.match && baseTemplate.match.hora) || "";
-    $("mv-estadio").value = (baseTemplate.match && baseTemplate.match.estadio) || "";
-    $("mv-gl").value =
-      baseTemplate.score && baseTemplate.score.goles_local !== undefined
-        ? String(baseTemplate.score.goles_local)
-        : "";
-    $("mv-gv").value =
-      baseTemplate.score && baseTemplate.score.goles_visitante !== undefined
-        ? String(baseTemplate.score.goles_visitante)
-        : "";
-    $("mv-reason").value = baseTemplate.reason || "";
-    $("mv-json").value = JSON.stringify(baseTemplate, null, 2);
-
-    // Populate Raw vs Effective
+    // Raw vs Effective
     $("raw-json-view").textContent = JSON.stringify(raw, null, 2);
     $("eff-json-view").textContent = JSON.stringify(eff, null, 2);
 
-    switchMatchSubtab("official");
+    renderMatchVisualSubtabs();
+    switchMatchSubtab("general");
     $("modal-match").classList.remove("hidden");
   }
 
@@ -435,12 +519,49 @@
     for (const btn of $("match-subtabs").querySelectorAll(".subtab-btn")) {
       btn.classList.toggle("active", btn.getAttribute("data-subtab") === name);
     }
-    for (const sub of ["official", "penalty", "override", "raw"]) {
+    const allSubs = ["general", "goals", "cards", "lineups", "subs", "refs", "official", "raw"];
+    for (const sub of allSubs) {
       $(`msub-${sub}`).classList.toggle("hidden", sub !== name);
+    }
+    // Hide the override save bar only when inside the standalone Official/Penalties tab
+    $("ed-savebar").classList.toggle("hidden", name === "official");
+  }
+
+  /* -------------------------------------------------------------------------
+   * Manual Match Visual Sub-editors
+   * ------------------------------------------------------------------------- */
+  function updateManualCounts() {
+    $("mm-cnt-goals").textContent = String(state.manualState.goals.length);
+    $("mm-cnt-cards").textContent = String(state.manualState.cards.length);
+    $("mm-cnt-lineups").textContent = String(state.manualState.lineups.length);
+    $("mm-cnt-subs").textContent = String(state.manualState.substitutions.length);
+  }
+
+  function renderManualVisualEditors() {
+    const ms = state.manualState;
+    const allPlayers = (state.meta && state.meta.players) || [];
+    const onChange = () => updateManualCounts();
+
+    Editor.renderGoalsEditor($("mmsub-goals"), { state: ms, prefix: "mm", allPlayers, onChange });
+    Editor.renderCardsEditor($("mmsub-cards"), { state: ms, prefix: "mm", allPlayers, onChange });
+    Editor.renderLineupsEditor($("mmsub-lineups"), { state: ms, prefix: "mm", allPlayers, onChange });
+    Editor.renderSubsEditor($("mmsub-subs"), { state: ms, prefix: "mm", allPlayers, onChange });
+    Editor.renderRefsAndStaffEditor($("mmsub-refs"), { state: ms, onChange });
+    updateManualCounts();
+  }
+
+  function switchManualSubtab(name) {
+    for (const btn of $("mm-subtabs").querySelectorAll(".subtab-btn")) {
+      btn.classList.toggle("active", btn.getAttribute("data-mmsub") === name);
+    }
+    for (const sub of ["goals", "cards", "lineups", "subs", "refs"]) {
+      $(`mmsub-${sub}`).classList.toggle("hidden", sub !== name);
     }
   }
 
-  /* Tables for dictionaries */
+  /* -------------------------------------------------------------------------
+   * Tables for dictionaries
+   * ------------------------------------------------------------------------- */
   function renderOfficialsTable() {
     const entries = state.meta.txt_state.official_results || [];
     const notesMap = new Map(
@@ -781,6 +902,131 @@
     }
     $("btn-match-close").addEventListener("click", () => $("modal-match").classList.add("hidden"));
 
+    // Visual General & Score inputs -> sync into state.editorCurrent
+    const syncGeneralFromInputs = () => {
+      if (!state.editorCurrent) return;
+      const m = state.editorCurrent.match;
+      const sc = state.editorCurrent.score;
+      const teamsChanged = m.local !== $("ed-local").value.trim() || m.visitante !== $("ed-visitante").value.trim();
+      m.fecha = $("ed-fecha").value.trim();
+      m.hora = $("ed-hora").value.trim();
+      m.estadio = $("ed-estadio").value.trim();
+      m.jornada = $("ed-jornada").value.trim();
+      m.local = $("ed-local").value.trim();
+      m.visitante = $("ed-visitante").value.trim();
+      m.es_programado = $("ed-programado").checked;
+      m.es_cancelado = $("ed-cancelado").checked;
+      sc.goles_local = optInt($("ed-gl").value);
+      sc.goles_visitante = optInt($("ed-gv").value);
+      sc.penales_local = optInt($("ed-pl").value);
+      sc.penales_visitante = optInt($("ed-pv").value);
+      if (teamsChanged) {
+        renderMatchVisualSubtabs();
+      } else {
+        // Re-render goals tally bar if score changed
+        Editor.renderGoalsEditor($("msub-goals"), {
+          state: state.editorCurrent,
+          prefix: "ed",
+          allPlayers: (state.meta && state.meta.players) || [],
+          onChange: updateEditorBadgesAndSummary,
+        });
+        updateEditorBadgesAndSummary();
+      }
+    };
+    for (const id of [
+      "ed-fecha",
+      "ed-hora",
+      "ed-estadio",
+      "ed-jornada",
+      "ed-local",
+      "ed-visitante",
+      "ed-gl",
+      "ed-gv",
+      "ed-pl",
+      "ed-pv",
+      "ed-programado",
+      "ed-cancelado",
+    ]) {
+      $(id).addEventListener("input", syncGeneralFromInputs);
+      $(id).addEventListener("change", syncGeneralFromInputs);
+    }
+    $("ed-reason").addEventListener("input", updateEditorBadgesAndSummary);
+
+    // Save Visual Match Override (or Manual Match edit)
+    $("btn-ed-save").addEventListener("click", () => {
+      if (!state.activeMatch || !state.editorCurrent) return;
+      const mid = String(state.activeMatch.id_partido);
+      const raw = state.activeMatchDetail && state.activeMatchDetail.raw;
+      const existingOv = state.activeMatchDetail && state.activeMatchDetail.override;
+      const reason = $("ed-reason").value.trim();
+
+      if (state.activeMatch.is_manual) {
+        const payload = Editor.buildManualMatchPayload({
+          id_partido: mid,
+          reason,
+          competicion_nombre: state.activeMatch.competicion_nombre,
+          competicion_temporada: state.activeMatch.competicion_temporada,
+          current: state.editorCurrent,
+        });
+        const val = Validators.validateManualMatch(payload, { knownClubs: state.knownClubs });
+        prepareCommit(
+          [{ path: `overrides/manual_matches/${mid}.json`, intent: { op: "upsert", payload } }],
+          `admin: update manual match ${mid}`,
+          val
+        );
+        return;
+      }
+
+      const { payload, changedSections } = Editor.buildMatchOverridePayload({
+        id_partido: mid,
+        reason,
+        base_payload_hash: raw && raw.payload_hash ? raw.payload_hash : null,
+        initial: state.editorInitial,
+        current: state.editorCurrent,
+        existingOverride: existingOv,
+        hasOfficialResult: state.officialIds.has(mid),
+      });
+      const val = Validators.validateMatchOverride(payload, { officialIds: state.officialIds });
+      if (changedSections.length === 0) {
+        val.ok = false;
+        val.errors.push("No se ha detectado ningún cambio en el acta.");
+      }
+      prepareCommit(
+        [{ path: `overrides/matches/${mid}.json`, intent: { op: "upsert", payload } }],
+        `admin: update match override ${mid}`,
+        val
+      );
+    });
+
+    $("btn-ed-delete").addEventListener("click", () => {
+      if (!state.activeMatch) return;
+      const mid = String(state.activeMatch.id_partido);
+      const folder = state.activeMatch.is_manual ? "manual_matches" : "matches";
+      prepareCommit(
+        [{ path: `overrides/${folder}/${mid}.json`, intent: { op: "delete" } }],
+        `admin: delete match override ${mid}`,
+        { ok: true, errors: [], warnings: [] }
+      );
+    });
+
+    // Presets 3-0* / 0-3*
+    $("btn-mo-preset-30").addEventListener("click", () => {
+      $("mo-gl").value = "3";
+      $("mo-gv").value = "0";
+    });
+    $("btn-mo-preset-03").addEventListener("click", () => {
+      $("mo-gl").value = "0";
+      $("mo-gv").value = "3";
+    });
+    $("btn-of-preset-30").addEventListener("click", () => {
+      $("of-gl").value = "3";
+      $("of-gv").value = "0";
+    });
+    $("btn-of-preset-03").addEventListener("click", () => {
+      $("of-gl").value = "0";
+      $("of-gv").value = "3";
+    });
+
     // Match drawer: Official + note
     $("btn-mo-save").addEventListener("click", () => {
       if (!state.activeMatch) return;
@@ -843,101 +1089,47 @@
       );
     });
 
-    // Match drawer: Override JSON sync & save
-    $("btn-mv-sync").addEventListener("click", () => {
-      let obj;
-      try {
-        obj = JSON.parse($("mv-json").value || "{}");
-      } catch (err) {
-        showBanner(`JSON no válido: ${err.message}`, "err");
-        return;
+    // Manual Match visual subtabs & live team/score sync
+    for (const btn of $("mm-subtabs").querySelectorAll(".subtab-btn")) {
+      btn.addEventListener("click", () => switchManualSubtab(btn.getAttribute("data-mmsub")));
+    }
+    const syncManualHeader = () => {
+      state.manualState.match.fecha = $("mm-date").value.trim();
+      state.manualState.match.hora = $("mm-time").value.trim();
+      state.manualState.match.estadio = $("mm-stadium").value.trim();
+      state.manualState.match.jornada = $("mm-round").value.trim();
+      state.manualState.match.local = $("mm-local").value.trim();
+      state.manualState.match.visitante = $("mm-away").value.trim();
+      state.manualState.score.goles_local = optInt($("mm-gl").value);
+      state.manualState.score.goles_visitante = optInt($("mm-gv").value);
+      state.manualState.score.penales_local = optInt($("mm-pl").value);
+      state.manualState.score.penales_visitante = optInt($("mm-pv").value);
+      renderManualVisualEditors();
+    };
+    for (const id of ["mm-local", "mm-away", "mm-gl", "mm-gv"]) {
+      $(id).addEventListener("change", syncManualHeader);
+    }
+    $("btn-mm-reset").addEventListener("click", () => {
+      $("form-manual-match").reset();
+      if (state.meta) {
+        $("mm-id").value = String(state.meta.next_manual_id || 900000000);
+        $("mm-season").value = state.meta.current_season || "";
       }
-      obj.schema = 1;
-      obj.id_partido = Number(state.activeMatch.id_partido);
-      obj.reason = $("mv-reason").value.trim();
-      const matchPatch = Object.assign({}, obj.match || {});
-      if ($("mv-fecha").value.trim()) matchPatch.fecha = $("mv-fecha").value.trim();
-      if ($("mv-hora").value.trim()) matchPatch.hora = $("mv-hora").value.trim();
-      if ($("mv-estadio").value.trim()) matchPatch.estadio = $("mv-estadio").value.trim();
-      if (Object.keys(matchPatch).length) obj.match = matchPatch;
-      else delete obj.match;
-
-      const gl = $("mv-gl").value.trim();
-      const gv = $("mv-gv").value.trim();
-      if (gl !== "" || gv !== "") {
-        obj.score = Object.assign({}, obj.score || {});
-        if (gl !== "") obj.score.goles_local = Number(gl);
-        if (gv !== "") obj.score.goles_visitante = Number(gv);
-      }
-      $("mv-json").value = JSON.stringify(obj, null, 2);
+      state.manualState = Editor.createEmptyEditorState();
+      renderManualVisualEditors();
     });
 
-    $("btn-mv-save").addEventListener("click", () => {
-      if (!state.activeMatch) return;
-      const mid = String(state.activeMatch.id_partido);
-      let payload;
-      try {
-        payload = JSON.parse($("mv-json").value);
-      } catch (err) {
-        prepareCommit([], "", { ok: false, errors: [`JSON no válido: ${err.message}`], warnings: [] });
-        return;
-      }
-      if (!payload.reason && $("mv-reason").value.trim()) {
-        payload.reason = $("mv-reason").value.trim();
-      }
-      const val = Validators.validateMatchOverride(payload, { officialIds: state.officialIds });
-      prepareCommit(
-        [{ path: `overrides/matches/${mid}.json`, intent: { op: "upsert", payload } }],
-        `admin: save match override ${mid}`,
-        val
-      );
-    });
-
-    $("btn-mv-delete").addEventListener("click", () => {
-      if (!state.activeMatch) return;
-      const mid = String(state.activeMatch.id_partido);
-      prepareCommit(
-        [{ path: `overrides/matches/${mid}.json`, intent: { op: "delete" } }],
-        `admin: delete match override ${mid}`,
-        { ok: true, errors: [], warnings: [] }
-      );
-    });
-
-    // Standalone forms
     $("form-manual-match").addEventListener("submit", (ev) => {
       ev.preventDefault();
-      let extra = {};
-      const extraRaw = $("mm-extra-json").value.trim();
-      if (extraRaw) {
-        try {
-          extra = JSON.parse(extraRaw);
-        } catch (err) {
-          prepareCommit([], "", { ok: false, errors: [`JSON de eventos no válido: ${err.message}`], warnings: [] });
-          return;
-        }
-      }
+      syncManualHeader();
       const idNum = Number($("mm-id").value);
-      const payload = Object.assign(
-        {
-          schema: 1,
-          id_partido: idNum,
-          reason: $("mm-reason").value.trim(),
-          competicion_nombre: $("mm-comp").value.trim(),
-          competicion_temporada: $("mm-season").value.trim(),
-          jornada: $("mm-round").value.trim(),
-          local: $("mm-local").value.trim(),
-          visitante: $("mm-away").value.trim(),
-        },
-        extra
-      );
-      if ($("mm-date").value.trim()) payload.fecha = $("mm-date").value.trim();
-      if ($("mm-time").value.trim()) payload.hora = $("mm-time").value.trim();
-      if ($("mm-stadium").value.trim()) payload.estadio = $("mm-stadium").value.trim();
-      if ($("mm-gl").value !== "") payload.goles_local = Number($("mm-gl").value);
-      if ($("mm-gv").value !== "") payload.goles_visitante = Number($("mm-gv").value);
-      if ($("mm-pl").value !== "") payload.penales_local = Number($("mm-pl").value);
-      if ($("mm-pv").value !== "") payload.penales_visitante = Number($("mm-pv").value);
-
+      const payload = Editor.buildManualMatchPayload({
+        id_partido: idNum,
+        reason: $("mm-reason").value.trim(),
+        competicion_nombre: $("mm-comp").value.trim(),
+        competicion_temporada: $("mm-season").value.trim(),
+        current: state.manualState,
+      });
       const val = Validators.validateManualMatch(payload, { knownClubs: state.knownClubs });
       prepareCommit(
         [{ path: `overrides/manual_matches/${idNum}.json`, intent: { op: "upsert", payload } }],
@@ -946,6 +1138,7 @@
       );
     });
 
+    // Standalone dictionary forms
     $("form-official").addEventListener("submit", (ev) => {
       ev.preventDefault();
       const mid = $("of-id").value.trim();
@@ -1022,15 +1215,16 @@
                 `${prev.generated_placeholders_count} placeholders de 2.ª vuelta generados.`,
             })
           );
-          const pre = el("pre", {
-            class: "mono",
-            text: JSON.stringify(
-              { cancelados: prev.newly_cancelled, placeholders: prev.generated_placeholders },
-              null,
-              2
-            ),
-          });
-          box.appendChild(pre);
+          box.appendChild(
+            el("pre", {
+              class: "mono",
+              text: JSON.stringify(
+                { cancelados: prev.newly_cancelled, placeholders: prev.generated_placeholders },
+                null,
+                2
+              ),
+            })
+          );
         } catch (err) {
           box.className = "banner err";
           box.textContent = err.message;
@@ -1038,7 +1232,7 @@
       } else {
         box.className = "banner warn";
         box.textContent =
-          "La previsualización exacta de placeholders de 2.ª vuelta requiere modo local (`python -m zfudbalmk admin`) o una ejecución en canal preview.";
+          "La previsualización exacta de placeholders de 2.ª vuelta requiere modo local (`python -m zfudbalmk admin`).";
       }
     });
 

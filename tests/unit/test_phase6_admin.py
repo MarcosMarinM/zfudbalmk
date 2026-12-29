@@ -321,6 +321,13 @@ def test_admin_bundle_determinism_and_withdrawal_preview(tmp_path: Path) -> None
         out2 / "data" / "index-26_27.json"
     ).read_bytes()
 
+    # Verify visual editor snapshot is present in matches-<season>.json
+    matches_26_27 = json.loads((out1 / "data" / "matches-26_27.json").read_text(encoding="utf-8"))
+    sample_detail = next(iter(matches_26_27.values()))
+    editor = sample_detail["effective"]["editor"]
+    for key in ("match", "score", "goals", "cards", "lineups", "substitutions", "referees", "staff"):
+        assert key in editor, f"Missing visual editor key {key!r}"
+
     # Withdrawal placeholder preview runs cleanly without mutating disk
     prev = preview_withdrawal_placeholders(
         REPO_ROOT,

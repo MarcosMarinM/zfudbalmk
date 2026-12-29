@@ -21,6 +21,7 @@ const S = require(path.join(REPO_ROOT, "admin", "serializers.js"));
 const V = require(path.join(REPO_ROOT, "admin", "validators.js"));
 const CryptoMod = require(path.join(REPO_ROOT, "admin", "crypto.js"));
 const { GitHubAdapter, ConflictError } = require(path.join(REPO_ROOT, "admin", "github_adapter.js"));
+const Editor = require(path.join(REPO_ROOT, "admin", "match_editor.js"));
 
 async function testRoundTripAllSixTxtFiles() {
   const cases = [
@@ -312,11 +313,98 @@ async function testGitHubAdapterAtomicCommitAnd422Retry() {
   assert.equal(runs.runs[0].conclusion, "success");
 }
 
+async function testVisualMatchEditorDiffAndPayloads() {
+  const initial = Editor.normalizeEditorState({
+    match: {
+      fecha: "12.04.2026",
+      hora: "14:00",
+      estadio: "Тетово",
+      local: "Љуботен",
+      visitante: "Каменица Саса",
+      jornada: "15",
+      es_programado: false,
+      es_cancelado: false,
+    },
+    score: { goles_local: 2, goles_visitante: 1, penales_local: null, penales_visitante: null },
+    goals: [
+      { side: "L", jugadora: "Ана Стојанова", minuto: "22", dorsal: 9, tipo: "Normal" },
+      { side: "L", jugadora: "Марија Петрова", minuto: "90+2", dorsal: 10, tipo: "Penal" },
+      { side: "V", jugadora: "Елена Илиева", minuto: "51", dorsal: 7, tipo: "Normal" },
+    ],
+    cards: [{ side: "V", jugadora: "Елена Илиева", minuto: "70", dorsal: 7, tipo: "Amarilla" }],
+    lineups: [
+      { side: "L", nombre: "Ана Стојанова", dorsal: 9, rol: "Titular", es_portera: false, es_capitana: true },
+      { side: "V", nombre: "Елена Илиева", dorsal: 7, rol: "Titular", es_portera: false, es_capitana: false },
+    ],
+    substitutions: [
+      { side: "L", minuto: "65", entra_nombre: "Сара Николова", entra_dorsal: 16, sale_nombre: "Ана Стојанова", sale_dorsal: 9 },
+    ],
+    referees: { arbitro_principal_nombre: "Ивана Пројковска" },
+    staff: [{ side: "L", rol: "head_coach", nombre: "Тренер 1" }],
+  });
+
+  // 1. Unmodified -> zero changed sections
+  const unchanged = Editor.buildMatchOverridePayload({
+    id_partido: 1002364,
+    reason: "No change",
+    base_payload_hash: "abc123",
+    initial,
+    current: Editor.deepClone(initial),
+    existingOverride: null,
+    hasOfficialResult: false,
+  });
+  assert.deepEqual(unchanged.changedSections, []);
+  assert.equal(unchanged.payload.goals, undefined);
+  assert.equal(unchanged.payload.lineups, undefined);
+
+  // 2. Edit ONLY one goal minute + add referee assistant -> emits ONLY goals and referees (minimal diff!)
+  const edited = Editor.deepClone(initial);
+  edited.goals[0].minuto = "25";
+  edited.referees.arbitro_asist_1_nombre = "Елена Соклевска";
+  const built = Editor.buildMatchOverridePayload({
+    id_partido: 1002364,
+    reason: "Fix goal minute and assistant ref",
+    base_payload_hash: "abc123",
+    initial,
+    current: edited,
+    existingOverride: null,
+    hasOfficialResult: false,
+  });
+  assert.equal(built.payload.schema, 1);
+  assert.equal(built.payload.base_payload_hash, "sha256:abc123");
+  assert.ok(built.payload.goals && built.payload.goals.mode === "replace");
+  assert.equal(built.payload.goals.items[0].minuto, "25");
+  assert.ok(built.payload.referees && built.payload.referees.arbitro_asist_1_nombre === "Елена Соклевска");
+  assert.ok(Array.isArray(built.payload.referees.oficiales_delegacion));
+  assert.equal(built.payload.referees.oficiales_delegacion.length, 2);
+  // Untouched sections MUST remain omitted
+  assert.equal(built.payload.lineups, undefined);
+  assert.equal(built.payload.cards, undefined);
+  assert.equal(built.payload.substitutions, undefined);
+  assert.equal(built.payload.staff, undefined);
+  assert.equal(V.validateMatchOverride(built.payload).ok, true);
+
+  // 3. Manual match payload builder produces valid schema
+  const mm = Editor.buildManualMatchPayload({
+    id_partido: 900000001,
+    reason: "Missing Comet report",
+    competicion_nombre: "Прва лига",
+    competicion_temporada: "26/27",
+    current: edited,
+  });
+  assert.equal(mm.id_partido, 900000001);
+  assert.equal(mm.goals.length, 3);
+  assert.equal(mm.lineups.length, 2);
+  assert.equal(mm.substitutions.length, 1);
+  assert.equal(V.validateManualMatch(mm).ok, true);
+}
+
 (async () => {
   await testRoundTripAllSixTxtFiles();
   await testValidators();
   await testWebCryptoAesGcm();
   await testGitHubAdapterAtomicCommitAnd422Retry();
+  await testVisualMatchEditorDiffAndPayloads();
   console.log("ALL PHASE 6 JS TESTS PASSED");
 })().catch((err) => {
   console.error(err);

@@ -15,6 +15,7 @@ builds over unchanged data yield identical ``site_fingerprint`` hashes.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from collections import defaultdict
 from pathlib import Path
@@ -35,7 +36,194 @@ from ..dictionaries.models import CancelledMatchRule
 from ..overrides import export_json_schemas, load_overrides
 from ..pipeline.models import PipelineResult
 from ..stats.models import StatsResult
+from ..text.minutes import formatear_minuto_partido
 from ..text.slug import generar_id_seguro
+
+_RE_SUB_TEXT = re.compile(
+    r"(?:Min\s+[^:]+:\s*)?Entra\s+(.*?)\s*(?:\((\d*)\))?\s+por\s+(.*?)\s*(?:\((\d*)\))?\s*$",
+    re.IGNORECASE,
+)
+
+_REFEREE_FIELD_TO_ROLE: tuple[tuple[str, str], ...] = (
+    ("arbitro_principal_nombre", "Главен судија"),
+    ("arbitro_asist_1_nombre", "1. асистент судија"),
+    ("arbitro_asist_2_nombre", "2. асистент судија"),
+    ("arbitro_asist_4_nombre", "Четврти судија"),
+    ("delegado_nombre", "Делегат"),
+    ("kontrolor", "Контролор"),
+    ("var_1_nombre", "ВАР 1"),
+    ("var_2_nombre", "ВАР 2"),
+    ("var_3_nombre", "ВАР 3"),
+)
+
+
+def _fmt_editor_minute(val: Any) -> str:
+    if val is None or val == "":
+        return ""
+    if isinstance(val, str):
+        s = val.strip().rstrip("'")
+        if not s:
+            return ""
+        if "+" in s:
+            return s
+        try:
+            return formatear_minuto_partido(float(s), after_match_label="")
+        except ValueError:
+            return s
+    return formatear_minuto_partido(val, after_match_label="")
+
+
+def _parse_sub_row(side: str, row: dict[str, Any]) -> dict[str, Any]:
+    texto = str(row.get("texto") or "").strip()
+    m = _RE_SUB_TEXT.search(texto)
+    entra_nombre = m.group(1).strip() if m else texto
+    entra_dorsal = int(m.group(2)) if (m and m.group(2)) else None
+    sale_nombre = m.group(3).strip() if m else ""
+    sale_dorsal = int(m.group(4)) if (m and m.group(4)) else None
+    return {
+        "side": side,
+        "minuto": _fmt_editor_minute(row.get("minuto")),
+        "entra_nombre": entra_nombre,
+        "entra_dorsal": entra_dorsal,
+        "sale_nombre": sale_nombre,
+        "sale_dorsal": sale_dorsal,
+    }
+
+
+def _side_from_team(team: Any, local_name: Any, visit_name: Any) -> str:
+    t = str(team or "").strip()
+    v = str(visit_name or "").strip()
+    loc = str(local_name or "").strip()
+    if t and v and t == v and t != loc:
+        return "V"
+    return "L"
+
+
+def _build_editor_snapshot(
+    idx_item: dict[str, Any],
+    post_rec: dict[str, Any] | None,
+    eff_refs_list: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Build a ready-to-edit structured payload matching MatchOverride / ManualMatch forms."""
+    local_nm = idx_item.get("local") or ""
+    visit_nm = idx_item.get("visitante") or ""
+    rec = post_rec or {}
+    pi = rec.get("partido_info") or {}
+    rec_local = pi.get("local") or local_nm
+    rec_visit = pi.get("visitante") or visit_nm
+
+    goals: list[dict[str, Any]] = []
+    for g in rec.get("goles") or ():
+        g_tipo = str(g.get("tipo") or "Normal")
+        if g_tipo not in ("Normal", "Penal", "Autogol"):
+            g_tipo = "Normal"
+        goals.append(
+            {
+                "side": _side_from_team(g.get("equipo_jugadora"), rec_local, rec_visit),
+                "jugadora": str(g.get("jugadora") or ""),
+                "minuto": _fmt_editor_minute(g.get("minuto")),
+                "dorsal": g.get("dorsal"),
+                "tipo": g_tipo,
+            }
+        )
+
+    cards: list[dict[str, Any]] = []
+    for c in rec.get("tarjetas") or ():
+        c_tipo = str(c.get("tipo") or "Amarilla")
+        if c_tipo == "Roja" and str(c.get("motivo") or "").lower() == "doble amarilla":
+            c_tipo = "Doble Amarilla"
+        if c_tipo not in ("Amarilla", "Roja", "Doble Amarilla"):
+            c_tipo = "Amarilla"
+        cards.append(
+            {
+                "side": _side_from_team(c.get("equipo"), rec_local, rec_visit),
+                "jugadora": str(c.get("jugadora") or ""),
+                "minuto": _fmt_editor_minute(c.get("minuto")),
+                "dorsal": c.get("dorsal"),
+                "tipo": c_tipo,
+            }
+        )
+
+    lineups: list[dict[str, Any]] = []
+    for side, key in (("L", "alineacion_local"), ("V", "alineacion_visitante")):
+        for row in rec.get(key) or ():
+            rol = str(row.get("tipo") or "Titular")
+            if rol not in ("Titular", "Suplente"):
+                rol = "Titular"
+            lineups.append(
+                {
+                    "side": side,
+                    "nombre": str(row.get("nombre") or ""),
+                    "dorsal": row.get("dorsal"),
+                    "rol": rol,
+                    "es_portera": bool(row.get("es_portera")),
+                    "es_capitana": bool(row.get("es_capitana")),
+                }
+            )
+
+    substitutions: list[dict[str, Any]] = []
+    for side, key in (("L", "cambios_local"), ("V", "cambios_visitante")):
+        for row in rec.get(key) or ():
+            substitutions.append(_parse_sub_row(side, row))
+
+    referees: dict[str, Any] = {}
+    role_to_field = {
+        "referee_role_main": "arbitro_principal_nombre",
+        "referee_role_asist_1": "arbitro_asist_1_nombre",
+        "referee_role_asist_2": "arbitro_asist_2_nombre",
+        "referee_role_fourth": "arbitro_asist_4_nombre",
+        "referee_role_delegate": "delegado_nombre",
+        "referee_role_observer": "kontrolor",
+        "referee_role_var_1": "var_1_nombre",
+        "referee_role_var_2": "var_2_nombre",
+        "referee_role_var_3": "var_3_nombre",
+    }
+    for r_item in eff_refs_list:
+        fk = role_to_field.get(str(r_item.get("rol") or ""))
+        if fk and r_item.get("ime") and fk not in referees:
+            referees[fk] = str(r_item["ime"])
+    for fk, _lbl in _REFEREE_FIELD_TO_ROLE:
+        if fk not in referees:
+            v = rec.get(fk) or pi.get(fk)
+            referees[fk] = str(v) if v else ""
+
+    staff: list[dict[str, Any]] = []
+    for side, key in (("L", "staff_local"), ("V", "staff_visitante")):
+        for row in rec.get(key) or ():
+            nm = str(row.get("nombre") or "").strip()
+            if nm:
+                staff.append(
+                    {
+                        "side": side,
+                        "rol": str(row.get("rol") or "head_coach"),
+                        "nombre": nm,
+                    }
+                )
+
+    return {
+        "match": {
+            "fecha": idx_item.get("fecha") or "",
+            "hora": idx_item.get("hora") or "",
+            "estadio": idx_item.get("estadio") or "",
+            "local": local_nm,
+            "visitante": visit_nm,
+            "jornada": idx_item.get("jornada") or "",
+            "es_programado": bool(idx_item.get("es_programado")),
+            "es_cancelado": bool(idx_item.get("es_cancelado")),
+        },
+        "score": {
+            "goles_local": idx_item.get("goles_local"),
+            "goles_visitante": idx_item.get("goles_visitante"),
+            "penales_local": idx_item.get("penales_local"),
+            "penales_visitante": idx_item.get("penales_visitante"),
+        },
+        "goals": goals,
+        "cards": cards,
+        "lineups": lineups,
+        "substitutions": substitutions,
+        "referees": referees,
+        "staff": staff,
+    }
 
 
 def _season_slug(season: str) -> str:
@@ -235,7 +423,14 @@ def export_admin_data(
                 rec_copy["payload_hash"] = hashes.get(mid)
                 raw_by_id[mid] = _compact_raw_match(rec_copy)
 
-    # 2. Index effective events by match ID for detail drawer
+    # 2. Index post-override records + effective events by match ID for detail drawer
+    post_by_id: dict[str, dict[str, Any]] = {}
+    for res in pipe.resultados_exitosos:
+        pi_r = res.get("partido_info") or {}
+        mid_r = str(res.get("id_partido") or pi_r.get("id_partido") or "")
+        if mid_r:
+            post_by_id[mid_r] = res
+
     eff_goals: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for g in pipe.goles_df_unificado:
         mid = str(g.get("id_partido") or "")
@@ -394,6 +589,7 @@ def export_admin_data(
                 "arbitros": eff_refs.get(mid, []),
                 "staff": eff_staff.get(mid, []),
                 "referee_note": dicts.referee_notes.get(mid),
+                "editor": _build_editor_snapshot(idx_item, post_by_id.get(mid), eff_refs.get(mid, [])),
             },
             "override": ov_rec,
         }
@@ -433,7 +629,10 @@ def export_admin_data(
         index_by_season[season].append(idx_item)
         detail_by_season[season][mid] = {
             "raw": raw_rec,
-            "effective": idx_item,
+            "effective": {
+                **idx_item,
+                "editor": _build_editor_snapshot(idx_item, post_by_id.get(mid), eff_refs.get(mid, [])),
+            },
             "override": ov_matches_dict.get(mid),
         }
 

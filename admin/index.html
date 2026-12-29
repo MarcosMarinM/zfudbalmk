@@ -24,7 +24,7 @@
 
   <nav class="tabs" id="main-tabs" aria-label="Secciones del panel">
     <button type="button" class="tab-btn active" data-tab="matches">Partidos y actas</button>
-    <button type="button" class="tab-btn" data-tab="manual">Partido manual</button>
+    <button type="button" class="tab-btn" data-tab="manual">Nuevo partido manual</button>
     <button type="button" class="tab-btn" data-tab="officials">Resultados oficiales</button>
     <button type="button" class="tab-btn" data-tab="penalties">Penaltis</button>
     <button type="button" class="tab-btn" data-tab="sanctions">Sanciones</button>
@@ -57,12 +57,12 @@
             <label for="f-flag">Filtro</label>
             <select id="f-flag">
               <option value="">Todos</option>
-              <option value="override">Con parche JSON</option>
+              <option value="override">Con parche guardado</option>
               <option value="official">Resultado oficial (*)</option>
               <option value="penalty">Con penaltis</option>
               <option value="cancelled">Cancelados / retirados</option>
               <option value="scheduled">Programados</option>
-              <option value="manual">Manuales (>= 900M)</option>
+              <option value="manual">Manuales (&ge; 900M)</option>
             </select>
           </div>
           <div class="field grow">
@@ -81,7 +81,7 @@
                 <th>Fecha</th>
                 <th>Partido</th>
                 <th>Marcador</th>
-                <th>Etiquetas</th>
+                <th>Estado</th>
                 <th>Acciones</th>
               </tr>
             </thead>
@@ -91,76 +91,93 @@
       </div>
     </section>
 
-    <!-- 2. Alta de partido manual -->
+    <!-- 2. Nuevo partido manual (100 % visual, sin escribir JSON) -->
     <section id="tab-manual" class="tab-section hidden">
       <div class="panel">
-        <h2>Alta de partido manual (overrides/manual_matches/&lt;id&gt;.json)</h2>
-        <p class="muted">Crea un partido completo con ID sintético &ge; 900000000. Nunca es sobrescrito por el scraper.</p>
+        <h2>Dar de alta un partido manual</h2>
+        <p class="muted">Crea un acta completa en <code>overrides/manual_matches/&lt;id&gt;.json</code> (ID sintético &ge; 900000000). El scraper de FFM nunca la sobrescribe.</p>
         <form id="form-manual-match">
-          <div class="form-grid">
-            <div class="field">
-              <label for="mm-id">ID sintético (&ge; 900000000)</label>
-              <input id="mm-id" type="number" min="900000000" required>
+          <div class="section-card">
+            <h3>Datos generales y marcador</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label for="mm-id">ID sintético (&ge; 900000000)</label>
+                <input id="mm-id" type="number" min="900000000" required>
+              </div>
+              <div class="field">
+                <label for="mm-comp">Competición</label>
+                <input id="mm-comp" list="dl-comp-names" required>
+              </div>
+              <div class="field small">
+                <label for="mm-season">Temporada</label>
+                <input id="mm-season" list="dl-seasons" placeholder="26/27" required>
+              </div>
+              <div class="field small">
+                <label for="mm-round">Jornada</label>
+                <input id="mm-round" type="text" placeholder="1" required>
+              </div>
+              <div class="field">
+                <label for="mm-date">Fecha (dd.mm.yyyy)</label>
+                <input id="mm-date" type="text" placeholder="15.03.2027">
+              </div>
+              <div class="field small">
+                <label for="mm-time">Hora (HH:MM)</label>
+                <input id="mm-time" type="text" placeholder="14:00">
+              </div>
+              <div class="field">
+                <label for="mm-stadium">Estadio</label>
+                <input id="mm-stadium" type="text">
+              </div>
+              <div class="field">
+                <label for="mm-local">Equipo local</label>
+                <input id="mm-local" list="dl-clubs" required>
+              </div>
+              <div class="field">
+                <label for="mm-away">Equipo visitante</label>
+                <input id="mm-away" list="dl-clubs" required>
+              </div>
+              <div class="field small">
+                <label for="mm-gl">Goles L</label>
+                <input id="mm-gl" type="number" min="0" max="99">
+              </div>
+              <div class="field small">
+                <label for="mm-gv">Goles V</label>
+                <input id="mm-gv" type="number" min="0" max="99">
+              </div>
+              <div class="field small">
+                <label for="mm-pl">Pen. L</label>
+                <input id="mm-pl" type="number" min="0" max="50">
+              </div>
+              <div class="field small">
+                <label for="mm-pv">Pen. V</label>
+                <input id="mm-pv" type="number" min="0" max="50">
+              </div>
             </div>
             <div class="field">
-              <label for="mm-comp">Competición (nombre)</label>
-              <input id="mm-comp" list="dl-comp-names" required>
-            </div>
-            <div class="field">
-              <label for="mm-season">Temporada (AA/AA)</label>
-              <input id="mm-season" list="dl-seasons" placeholder="26/27" required>
-            </div>
-            <div class="field">
-              <label for="mm-round">Jornada</label>
-              <input id="mm-round" type="text" placeholder="1" required>
-            </div>
-            <div class="field">
-              <label for="mm-date">Fecha (dd.mm.yyyy)</label>
-              <input id="mm-date" type="text" placeholder="15.03.2027">
-            </div>
-            <div class="field">
-              <label for="mm-time">Hora (HH:MM)</label>
-              <input id="mm-time" type="text" placeholder="14:00">
-            </div>
-            <div class="field">
-              <label for="mm-stadium">Estadio</label>
-              <input id="mm-stadium" type="text">
-            </div>
-            <div class="field">
-              <label for="mm-local">Local (club canónico)</label>
-              <input id="mm-local" list="dl-clubs" required>
-            </div>
-            <div class="field">
-              <label for="mm-away">Visitante (club canónico)</label>
-              <input id="mm-away" list="dl-clubs" required>
-            </div>
-            <div class="field small">
-              <label for="mm-gl">Goles L</label>
-              <input id="mm-gl" type="number" min="0" max="99">
-            </div>
-            <div class="field small">
-              <label for="mm-gv">Goles V</label>
-              <input id="mm-gv" type="number" min="0" max="99">
-            </div>
-            <div class="field small">
-              <label for="mm-pl">Pen. L</label>
-              <input id="mm-pl" type="number" min="0" max="50">
-            </div>
-            <div class="field small">
-              <label for="mm-pv">Pen. V</label>
-              <input id="mm-pv" type="number" min="0" max="50">
+              <label for="mm-reason">Motivo del alta (obligatorio)</label>
+              <input id="mm-reason" type="text" placeholder="Partido disputado sin registro en Comet" required>
             </div>
           </div>
-          <div class="field">
-            <label for="mm-reason">Motivo del alta (obligatorio)</label>
-            <input id="mm-reason" type="text" placeholder="Partido disputado sin registro en Comet" required>
+
+          <div class="subtabs" id="mm-subtabs">
+            <button type="button" class="subtab-btn active" data-mmsub="goals">Goles (<span id="mm-cnt-goals">0</span>)</button>
+            <button type="button" class="subtab-btn" data-mmsub="cards">Tarjetas (<span id="mm-cnt-cards">0</span>)</button>
+            <button type="button" class="subtab-btn" data-mmsub="lineups">Alineaciones (<span id="mm-cnt-lineups">0</span>)</button>
+            <button type="button" class="subtab-btn" data-mmsub="subs">Cambios (<span id="mm-cnt-subs">0</span>)</button>
+            <button type="button" class="subtab-btn" data-mmsub="refs">Árbitros y cuerpo técnico</button>
           </div>
-          <div class="field">
-            <label for="mm-extra-json">Eventos y alineaciones opcionales (JSON: goals, cards, lineups, substitutions, referees, staff)</label>
-            <textarea id="mm-extra-json" class="mono" placeholder='{"goals": [], "cards": [], "lineups": []}'></textarea>
-          </div>
-          <div class="row-inline">
-            <button type="submit" class="btn btn-primary">Validar y preparar commit</button>
+
+          <div id="mmsub-goals"></div>
+          <div id="mmsub-cards" class="hidden"></div>
+          <div id="mmsub-lineups" class="hidden"></div>
+          <div id="mmsub-subs" class="hidden"></div>
+          <div id="mmsub-refs" class="hidden"></div>
+
+          <div class="editor-savebar">
+            <div class="row-inline">
+              <button type="submit" class="btn btn-primary">Validar y guardar partido manual</button>
+              <button type="button" id="btn-mm-reset" class="btn">Limpiar formulario</button>
+            </div>
           </div>
         </form>
       </div>
@@ -170,8 +187,12 @@
     <section id="tab-officials" class="tab-section hidden">
       <div class="panel">
         <h2>Registrar o editar resultado oficial y nota arbitral</h2>
-        <p class="muted">Escribe en <code>official_results.txt</code> (marca <code>*</code> y excluye estadísticas individuales) y opcionalmente en <code>referee_notes.txt</code>. Admite IDs sin izvestaj en Comet.</p>
+        <p class="muted">Escribe en <code>official_results.txt</code> (añade <code>*</code> y excluye estadísticas individuales) y opcionalmente en <code>referee_notes.txt</code>. Admite IDs sin izvestaj en Comet.</p>
         <form id="form-official">
+          <div class="preset-group">
+            <button type="button" id="btn-of-preset-30" class="btn btn-sm">Rápido: 3-0*</button>
+            <button type="button" id="btn-of-preset-03" class="btn btn-sm">Rápido: 0-3*</button>
+          </div>
           <div class="form-grid">
             <div class="field">
               <label for="of-id">ID de partido</label>
@@ -452,111 +473,157 @@
     </div>
   </div>
 
-  <!-- Match Detail & Override Editor Modal -->
+  <!-- Visual Match Editor Modal (Zero JSON required) -->
   <div id="modal-match" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-match-title">
     <div class="modal modal-wide">
       <div class="modal-header">
-        <h3 id="modal-match-title">Partido</h3>
+        <div>
+          <h3 id="modal-match-title">Partido</h3>
+          <div id="match-summary" class="muted"></div>
+        </div>
         <button type="button" class="btn btn-sm" id="btn-match-close">Cerrar</button>
       </div>
-      <div id="match-summary" class="muted"></div>
+
       <div class="subtabs" id="match-subtabs">
-        <button type="button" class="subtab-btn active" data-subtab="official">Resultado oficial y nota</button>
-        <button type="button" class="subtab-btn" data-subtab="penalty">Penaltis</button>
-        <button type="button" class="subtab-btn" data-subtab="override">Parche de acta (JSON)</button>
-        <button type="button" class="subtab-btn" data-subtab="raw">Crudo vs. efectivo</button>
+        <button type="button" class="subtab-btn active" data-subtab="general">Datos y marcador</button>
+        <button type="button" class="subtab-btn" data-subtab="goals">Goles (<span id="ed-cnt-goals">0</span>)</button>
+        <button type="button" class="subtab-btn" data-subtab="cards">Tarjetas (<span id="ed-cnt-cards">0</span>)</button>
+        <button type="button" class="subtab-btn" data-subtab="lineups">Alineaciones (<span id="ed-cnt-lineups">0</span>)</button>
+        <button type="button" class="subtab-btn" data-subtab="subs">Cambios (<span id="ed-cnt-subs">0</span>)</button>
+        <button type="button" class="subtab-btn" data-subtab="refs">Árbitros y staff</button>
+        <button type="button" class="subtab-btn" data-subtab="official">Oficial (3-0*) y penaltis</button>
+        <button type="button" class="subtab-btn" data-subtab="raw">Crudo / JSON</button>
       </div>
 
-      <!-- Subtab: Official -->
-      <div id="msub-official">
-        <div class="form-grid">
-          <div class="field small">
-            <label for="mo-gl">Goles local</label>
-            <input id="mo-gl" type="number" min="0" max="99" value="3">
-          </div>
-          <div class="field small">
-            <label for="mo-gv">Goles visitante</label>
-            <input id="mo-gv" type="number" min="0" max="99" value="0">
-          </div>
+      <!-- Subtab: General & Score -->
+      <div id="msub-general">
+        <div id="ed-official-lock-banner" class="banner warn hidden">
+          Este partido tiene resultado oficial en official_results.txt. Para cambiar el marcador oficial o quitarlo, usa la pestaña «Oficial (3-0*) y penaltis».
         </div>
-        <div class="field">
-          <label for="mo-note">Nota del árbitro (referee_notes.txt)</label>
-          <textarea id="mo-note"></textarea>
-        </div>
-        <div class="row-inline">
-          <button type="button" id="btn-mo-save" class="btn btn-primary">Guardar oficial y nota</button>
-          <button type="button" id="btn-mo-delete" class="btn btn-danger">Quitar resultado oficial</button>
-        </div>
-      </div>
-
-      <!-- Subtab: Penalty -->
-      <div id="msub-penalty" class="hidden">
-        <div class="form-grid">
-          <div class="field small">
-            <label for="mp-gl">Goles L (opc.)</label>
-            <input id="mp-gl" type="number" min="0" max="99">
-          </div>
-          <div class="field small">
-            <label for="mp-gv">Goles V (opc.)</label>
-            <input id="mp-gv" type="number" min="0" max="99">
-          </div>
-          <div class="field small">
-            <label for="mp-pl">Pen. local</label>
-            <input id="mp-pl" type="number" min="0" max="50">
-          </div>
-          <div class="field small">
-            <label for="mp-pv">Pen. visitante</label>
-            <input id="mp-pv" type="number" min="0" max="50">
-          </div>
-        </div>
-        <div class="row-inline">
-          <button type="button" id="btn-mp-save" class="btn btn-primary">Guardar penaltis</button>
-          <button type="button" id="btn-mp-delete" class="btn btn-danger">Quitar penaltis</button>
-        </div>
-      </div>
-
-      <!-- Subtab: Match Override -->
-      <div id="msub-override" class="hidden">
-        <p class="muted">Aplica correcciones declarativas en <code>overrides/matches/&lt;id&gt;.json</code> por encima de SQLite.</p>
         <div class="form-grid">
           <div class="field">
-            <label for="mv-fecha">Fecha (dd.mm.yyyy)</label>
-            <input id="mv-fecha" type="text" placeholder="Sin cambio">
-          </div>
-          <div class="field">
-            <label for="mv-hora">Hora (HH:MM)</label>
-            <input id="mv-hora" type="text" placeholder="Sin cambio">
-          </div>
-          <div class="field">
-            <label for="mv-estadio">Estadio</label>
-            <input id="mv-estadio" type="text" placeholder="Sin cambio">
+            <label for="ed-fecha">Fecha (dd.mm.yyyy)</label>
+            <input id="ed-fecha" type="text" placeholder="dd.mm.yyyy">
           </div>
           <div class="field small">
-            <label for="mv-gl">Marcador L</label>
-            <input id="mv-gl" type="number" min="0" max="99" placeholder="-">
+            <label for="ed-hora">Hora (HH:MM)</label>
+            <input id="ed-hora" type="text" placeholder="14:00">
+          </div>
+          <div class="field">
+            <label for="ed-estadio">Estadio</label>
+            <input id="ed-estadio" type="text">
           </div>
           <div class="field small">
-            <label for="mv-gv">Marcador V</label>
-            <input id="mv-gv" type="number" min="0" max="99" placeholder="-">
+            <label for="ed-jornada">Jornada</label>
+            <input id="ed-jornada" type="text">
           </div>
-        </div>
-        <div class="field">
-          <label for="mv-reason">Motivo de la corrección (obligatorio)</label>
-          <input id="mv-reason" type="text" placeholder="Ej. Corrección de minuto de gol según acta oficial">
-        </div>
-        <div class="field">
-          <label for="mv-json">Payload JSON completo (editable para goles, tarjetas, alineaciones, cambios, árbitros y staff)</label>
-          <textarea id="mv-json" class="mono" rows="12"></textarea>
+          <div class="field">
+            <label for="ed-local">Local</label>
+            <input id="ed-local" list="dl-clubs">
+          </div>
+          <div class="field">
+            <label for="ed-visitante">Visitante</label>
+            <input id="ed-visitante" list="dl-clubs">
+          </div>
+          <div class="field small">
+            <label for="ed-gl">Goles local</label>
+            <input id="ed-gl" type="number" min="0" max="99">
+          </div>
+          <div class="field small">
+            <label for="ed-gv">Goles visitante</label>
+            <input id="ed-gv" type="number" min="0" max="99">
+          </div>
+          <div class="field small">
+            <label for="ed-pl">Pen. local</label>
+            <input id="ed-pl" type="number" min="0" max="50">
+          </div>
+          <div class="field small">
+            <label for="ed-pv">Pen. visitante</label>
+            <input id="ed-pv" type="number" min="0" max="50">
+          </div>
         </div>
         <div class="row-inline">
-          <button type="button" id="btn-mv-sync" class="btn">Sincronizar campos arriba &rarr; JSON</button>
-          <button type="button" id="btn-mv-save" class="btn btn-primary">Validar y guardar parche</button>
-          <button type="button" id="btn-mv-delete" class="btn btn-danger">Eliminar parche</button>
+          <label class="checkbox-row">
+            <input id="ed-programado" type="checkbox">
+            <span>Partido programado (sin disputar)</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="ed-cancelado" type="checkbox">
+            <span>Partido cancelado</span>
+          </label>
         </div>
       </div>
 
-      <!-- Subtab: Raw vs Effective -->
+      <!-- Visual subtabs mounted by ZfMatchEditor -->
+      <div id="msub-goals" class="hidden"></div>
+      <div id="msub-cards" class="hidden"></div>
+      <div id="msub-lineups" class="hidden"></div>
+      <div id="msub-subs" class="hidden"></div>
+      <div id="msub-refs" class="hidden"></div>
+
+      <!-- Subtab: Official & Penalties -->
+      <div id="msub-official" class="hidden">
+        <div class="split-grid">
+          <div class="section-card">
+            <h3>Resultado oficial (official_results.txt) y nota arbitral</h3>
+            <p class="muted">Añade <code>*</code> al marcador y excluye las estadísticas individuales de este partido.</p>
+            <div class="preset-group">
+              <button type="button" id="btn-mo-preset-30" class="btn btn-sm">3-0* (local)</button>
+              <button type="button" id="btn-mo-preset-03" class="btn btn-sm">0-3* (visitante)</button>
+            </div>
+            <div class="form-grid">
+              <div class="field small">
+                <label for="mo-gl">Goles local</label>
+                <input id="mo-gl" type="number" min="0" max="99" value="3">
+              </div>
+              <div class="field small">
+                <label for="mo-gv">Goles visitante</label>
+                <input id="mo-gv" type="number" min="0" max="99" value="0">
+              </div>
+            </div>
+            <div class="field">
+              <label for="mo-note">Nota del árbitro (referee_notes.txt)</label>
+              <textarea id="mo-note"></textarea>
+            </div>
+            <div class="row-inline">
+              <button type="button" id="btn-mo-save" class="btn btn-primary">Guardar oficial y nota</button>
+              <button type="button" id="btn-mo-delete" class="btn btn-danger">Quitar resultado oficial</button>
+            </div>
+          </div>
+
+          <div class="section-card">
+            <h3>Tanda de penaltis (penalty_results.txt)</h3>
+            <p class="muted">Fija la tanda de penaltis sin marcar <code>*</code> ni excluir estadísticas de jugadoras.</p>
+            <div class="form-grid">
+              <div class="field small">
+                <label for="mp-gl">Goles L (opc.)</label>
+                <input id="mp-gl" type="number" min="0" max="99">
+              </div>
+              <div class="field small">
+                <label for="mp-gv">Goles V (opc.)</label>
+                <input id="mp-gv" type="number" min="0" max="99">
+              </div>
+              <div class="field small">
+                <label for="mp-pl">Pen. local</label>
+                <input id="mp-pl" type="number" min="0" max="50">
+              </div>
+              <div class="field small">
+                <label for="mp-pv">Pen. visitante</label>
+                <input id="mp-pv" type="number" min="0" max="50">
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="button" id="btn-mp-save" class="btn btn-primary">Guardar penaltis</button>
+              <button type="button" id="btn-mp-delete" class="btn btn-danger">Quitar penaltis</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtab: Raw vs Effective & Generated JSON -->
       <div id="msub-raw" class="hidden">
+        <h3>Parche generado automáticamente (overrides/matches/&lt;id&gt;.json)</h3>
+        <pre id="ed-json-preview" class="mono"></pre>
         <div class="split-grid">
           <div>
             <h3>Crudo (SQLite / FFM)</h3>
@@ -565,6 +632,21 @@
           <div>
             <h3>Efectivo (pipeline + overrides)</h3>
             <pre id="eff-json-view" class="mono"></pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified Save Bar for Visual Match Override -->
+      <div id="ed-savebar" class="editor-savebar">
+        <div id="ed-dirty-summary" class="muted">Sin cambios en el acta todavía.</div>
+        <div class="editor-savebar-row">
+          <div class="field grow">
+            <label for="ed-reason">Motivo de la corrección (obligatorio para guardar parche del acta)</label>
+            <input id="ed-reason" type="text" placeholder="Ej. Corrección de goleadora y minuto según vídeo/acta">
+          </div>
+          <div class="row-inline">
+            <button type="button" id="btn-ed-delete" class="btn btn-danger hidden">Eliminar parche</button>
+            <button type="button" id="btn-ed-save" class="btn btn-primary" disabled>Guardar correcciones del acta</button>
           </div>
         </div>
       </div>
@@ -580,7 +662,7 @@
       </div>
       <div id="commit-validation"></div>
       <div class="field">
-        <label for="commit-message">Mensaje de commit</label>
+        <label for="commit-message">Mensaje de commit (en inglés)</label>
         <input id="commit-message" type="text">
       </div>
       <div>
@@ -598,6 +680,7 @@
   <script src="serializers.js"></script>
   <script src="validators.js"></script>
   <script src="github_adapter.js"></script>
+  <script src="match_editor.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
