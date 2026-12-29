@@ -1,4 +1,4 @@
-"""Player bio processing and ADE ID reconciliation matching R/10_data_processing.R:1935-2040."""
+"""Player bio processing, homonym-safe ADE reconciliation, and private Firestore bio overlay."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -76,13 +76,11 @@ def _compute_positions(row: dict[str, Any]) -> tuple[str | None, str | None, lis
             continue
         if v > 0:
             scored.append((v, idx, col))
-        # Strictly greater keeps the first maximum (matching R's which.max)
         if best_val is None or v > best_val:
             best_val = v
             best_col = col
     if best_col is None:
         return None, None, []
-    # Secondary positions: competent/accomplished (>= 10) other than primary
     secondaries = [
         col
         for v, _idx, col in sorted(scored, key=lambda t: (-t[0], t[1]))
@@ -96,11 +94,116 @@ def _compute_position(row: dict[str, Any]) -> str | None:
     return group
 
 
+def _parse_dmy(val: Any) -> date | None:
+    if not val:
+        return None
+    s = str(val).strip()
+    if len(s) == 10 and s[2] == "." and s[5] == ".":
+        try:
+            return date(int(s[6:10]), int(s[3:5]), int(s[0:2]))
+        except ValueError:
+            return None
+    return None
+
+
+def _add_years(d: date, years: int) -> date:
+    try:
+        return date(d.year + years, d.month, d.day)
+    except ValueError:
+        return date(d.year + years, d.month, 28)
+
+
+def _bio_is_compatible_with_homonym(
+    rec: dict[str, Any],
+    aps: list[dict[str, Any]],
+    partidos_by_id: dict[str, dict[str, Any]],
+) -> tuple[bool, int, int]:
+    """Check whether an igracki.xlsx bio record is compatible with one homonym's appearances.
+
+    Returns (is_dob_compatible, gk_match_score, total_apps).
+    """
+    dob: date | None = rec.get("fecha_nacimiento")
+    is_gk_bio = rec.get("posicion_final_unificada") == "goalkeeper"
+    gk_apps = sum(1 for a in aps if bool(a.get("es_portera")))
+
+    if dob is not None and aps:
+        for a in aps:
+            p = partidos_by_id.get(str(a.get("id_partido") or ""))
+            if p is None:
+                continue
+            df: date | None = p.get("dob_from")
+            dt_lim: date | None = p.get("dob_to")
+            if df is not None and dob < df:
+                return False, 0, len(aps)
+            if dt_lim is not None and dob > dt_lim:
+                return False, 0, len(aps)
+            # Senior 14-year minimum age check (or obviously too young: < 10 years old in any match)
+            f_dt = _parse_dmy(p.get("fecha"))
+            if f_dt is not None:
+                cat = str(p.get("categoria") or "").lower()
+                min_age = 14 if ("сениор" in cat or "senior" in cat) else 10
+                if f_dt < _add_years(dob, min_age):
+                    return False, 0, len(aps)
+
+    gk_score = 0
+    if is_gk_bio:
+        gk_score = 1 if gk_apps > 0 else -1
+    elif rec.get("posicion_final_unificada") is not None:
+        # Outfield position in bio: heavily penalise a pure goalkeeper
+        if aps and gk_apps / len(aps) >= 0.5:
+            gk_score = -1
+        else:
+            gk_score = 1
+    return True, gk_score, len(aps)
+
+
+def _match_bio_to_homonyms(
+    rec: dict[str, Any],
+    ade_ids: list[str],
+    aps_by_id: dict[str, list[dict[str, Any]]],
+    partidos_by_id: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Select the unique matching homonym ID for an igracki.xlsx bio record, or [] if ambiguous.
+
+    Prevents blindly cloning one person's DOB, birthplace, and position onto multiple
+    distinct homonyms (e.g. sara_petkovska_1 GK vs sara_petkovska_2 outfield).
+    """
+    if len(ade_ids) <= 1:
+        return ade_ids
+
+    evals: list[tuple[str, bool, int, int]] = []
+    for aid in ade_ids:
+        aps = aps_by_id.get(aid, [])
+        compat, gk_sc, n_aps = _bio_is_compatible_with_homonym(rec, aps, partidos_by_id)
+        evals.append((aid, compat, gk_sc, n_aps))
+
+    # 1. Filter to DOB-compatible homonyms
+    dob_ok = [e for e in evals if e[1]]
+    if len(dob_ok) == 1:
+        return [dob_ok[0][0]]
+    if not dob_ok:
+        return []
+
+    # 2. Filter by goalkeeper vs outfield position signal
+    pos_ok = [e for e in dob_ok if e[2] >= 0]
+    if len(pos_ok) == 1:
+        return [pos_ok[0][0]]
+    strong_gk = [e for e in dob_ok if e[2] > 0]
+    if len(strong_gk) == 1:
+        return [strong_gk[0][0]]
+
+    # Ambiguous (multiple homonyms remain equally compatible): do not clone bio onto wrong person
+    return []
+
+
 def process_player_bio(
     dicts: Dictionaries,
     id_mapping_heuristic: list[dict[str, Any]],
+    *,
+    apariciones: list[dict[str, Any]] | None = None,
+    partidos_by_id: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/10_data_processing.R Step 10.4 + 10.4.1."""
+    """Process player bio rows from igracki.xlsx and reconcile safely with ADE IDs."""
     if not dicts.jugadoras_bio_raw:
         return []
 
@@ -142,10 +245,6 @@ def process_player_bio(
     if not id_mapping_heuristic:
         return raw_processed
 
-    # 10.4.1 Reconcile bio IDs with ADE IDs.
-    # PARITY-NOTE: In R, `is.na(bio_expanded$ade_ids)` is always FALSE on a list column,
-    # so all rows flow into `tidyr::unnest(ade_id_list)`, which drops unmatched rows
-    # (where `ade_ids` is NULL) and expands homonyms in `id_mapping_heuristic` order.
     ade_lookup: dict[str, list[str]] = defaultdict(list)
     seen_pairs: set[tuple[str, str]] = set()
     for m in id_mapping_heuristic:
@@ -155,13 +254,29 @@ def process_player_bio(
             seen_pairs.add((bid, fid))
             ade_lookup[bid].append(fid)
 
+    aps_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    if apariciones:
+        for a in apariciones:
+            aid = a.get("id")
+            if aid is not None:
+                aps_by_id[str(aid)].append(a)
+    p_map = partidos_by_id or {}
+
     reconciled: list[dict[str, Any]] = []
+    seen_final_ids: set[str] = set()
     for rec in raw_processed:
         bid = rec["id"]
         ade_ids = ade_lookup.get(bid) if bid is not None else None
         if not ade_ids:
             continue
-        for aid in ade_ids:
+        if len(ade_ids) > 1 and apariciones is not None:
+            target_ids = _match_bio_to_homonyms(rec, ade_ids, aps_by_id, p_map)
+        else:
+            target_ids = ade_ids
+        for aid in target_ids:
+            if aid in seen_final_ids:
+                continue
+            seen_final_ids.add(aid)
             new_rec = dict(rec)
             new_rec["id"] = aid
             reconciled.append(new_rec)
@@ -194,7 +309,6 @@ def merge_private_player_bios(
             cc = latin_to_cyrillic_pipeline(c)
             if cc and cc in known_cities_mk:
                 return cc
-        # Keep owner-accepted custom city verbatim (e.g. "Кисела Вода", "Hamburg")
         return c
 
     merged: list[dict[str, Any]] = []

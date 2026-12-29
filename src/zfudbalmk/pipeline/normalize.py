@@ -119,7 +119,7 @@ def normalize_raw_matches(
     raw_matches: list[dict[str, Any]],
     dicts: Dictionaries,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/10_data_processing.R Step 10.0.2–10.0.6."""
+    """Normalize raw match records, player names, clubs, and stadiums."""
     conv = dicts.mapa_conversiones
     continuity = dicts.club_continuity
 

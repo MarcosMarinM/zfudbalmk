@@ -1,4 +1,4 @@
-"""Default competition hub round selector matching R/08_functions.R::seleccionar_jornada_por_defecto_hub."""
+"""Default competition hub round selector."""
 from __future__ import annotations
 
 import math
@@ -28,7 +28,7 @@ def seleccionar_jornada_por_defecto_hub(
     jornadas_comp: Sequence[str] | None = None,
     fecha_ref_skopje: date | None = None,
 ) -> str | None:
-    """Exact port of R/08_functions.R::seleccionar_jornada_por_defecto_hub (L1476-1575)."""
+    """Select the most relevant round to display by default in a competition hub."""
     if not partidos_comp:
         if jornadas_comp:
             return str(jornadas_comp[0])

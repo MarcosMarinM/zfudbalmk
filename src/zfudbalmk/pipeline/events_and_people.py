@@ -1,4 +1,4 @@
-"""Build events, referees, stadiums, staff, minutes, and master entity tables (R/10 Steps 10.1.2–10.5)."""
+"""Build events, referees, stadiums, staff, minutes played, and master entity tables."""
 from __future__ import annotations
 
 import re
@@ -179,7 +179,7 @@ def build_arbitros_df(
     matches: list[dict[str, Any]],
     dicts: Dictionaries,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/10_data_processing.R:958-1088 (uses ONLY oficiales_delegacion)."""
+    """Build referee delegation table from `oficiales_delegacion`."""
     mapa_lat = dicts.mapa_nombres_latinos
     out: list[dict[str, Any]] = []
 
@@ -244,7 +244,7 @@ def build_estadios_df(
     partidos_by_id: dict[str, dict[str, Any]],
     dicts: Dictionaries,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/10_data_processing.R:1091-1099."""
+    """Build stadium appearances table from `partidos_df`."""
     continuity = dicts.club_continuity
     out: list[dict[str, Any]] = []
     for res in matches:
@@ -283,7 +283,7 @@ def build_staff_df(
     partidos_by_id: dict[str, dict[str, Any]],
     dicts: Dictionaries,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/10_data_processing.R:1102-1160 + continuity."""
+    """Build coaching/staff table with name desinversion and club continuity."""
     conv = dicts.mapa_conversiones
     continuity = dicts.club_continuity
     rows: list[dict[str, Any]] = []
@@ -384,7 +384,7 @@ def compute_minutes_and_attach(
     tarjetas_df: list[dict[str, Any]],
     dicts: Dictionaries,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/10_data_processing.R:1808-1931 (minutes math + non-squished join + role overrides)."""
+    """Compute per-appearance minutes played, substitutions, and role overrides."""
     # Build minutos_df_raw indexed by (id_partido, raw_nombre, dorsal, tipo) -> list of minute dicts
     # Preserving many-to-many join semantics and non-squished raw `nombre`!
     min_index: dict[tuple[str, str | None, Any, str], list[dict[str, Any]]] = defaultdict(list)
@@ -541,7 +541,7 @@ def normalize_reversed_staff_names(
     arbitros_df: list[dict[str, Any]],
     dicts: Dictionaries,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Exact port of R/10_data_processing.R Step 10.4.5."""
+    """Build unified goals, cards, and penalty shootout event tables."""
     if not staff_df:
         return staff_df, []
 
@@ -699,7 +699,7 @@ def build_entidades_maestro_df(
     staff_df: list[dict[str, Any]],
     dicts: Dictionaries,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/10_data_processing.R Step 10.5."""
+    """Build multilingual master entity lookup table for clubs, referees, stadiums, and staff."""
     names_ordered: list[str] = []
     seen: set[str] = set()
 

@@ -1,4 +1,4 @@
-"""Data processing pipeline matching R/10_data_processing.R."""
+"""Data processing pipeline for matches, lineups, events, and ADE disambiguation."""
 from __future__ import annotations
 
 from .models import PipelineResult

@@ -1,4 +1,4 @@
-"""Aggregated statistics matching R/11_aggregated_datasets.R (Sections 11.1–11.9)."""
+"""Aggregated player, team, competition, referee, stadium, and staff statistics."""
 from __future__ import annotations
 
 import math
@@ -78,6 +78,8 @@ def _normalizar_minuto_evento(val: Any) -> float | None:
         return None
     m_int_str = str(int(m_num))
     if m_num > 140 and len(m_int_str) >= 3:
+        if m_int_str.startswith(("105", "120")) and len(m_int_str) >= 4:
+            return float(m_int_str[:3])
         return float(m_int_str[:2])
     return m_num
 
@@ -138,7 +140,7 @@ def _orden_cronologico_forma_key(row: dict[str, Any]) -> tuple[float, float, flo
 
 
 def compute_jugadoras_stats_df(pipe: PipelineResult, clock: Clock) -> list[dict[str, Any]]:
-    """Exact port of R/11_aggregated_datasets.R Section 11.1."""
+    """Aggregate career statistics and bio metadata per player."""
     if not pipe.apariciones_df:
         return []
 
@@ -217,41 +219,39 @@ def compute_jugadoras_stats_df(pipe: PipelineResult, clock: Clock) -> list[dict[
                 "ciudad_nacimiento": None,
             }
         ]
-        for b in bios:
-            dob = b.get("fecha_nacimiento")
-            edad = math.floor((today - dob).days / 365.25) if dob is not None else None
-            nat = b.get("nacionalidad")
-            clave_l = nat.strip().lower() if isinstance(nat, str) else None
-            nat_matches = nat_by_lower.get(clave_l) if clave_l is not None else None
-            if not nat_matches:
-                nat_matches = [None]
-            for nm_entry in nat_matches:
-                rec: dict[str, Any] = {"id": pid}
-                rec["PlayerName_mk"] = names_langs["PlayerName_mk"]
-                for lg in other_langs:
-                    rec[f"PlayerName_{lg}"] = names_langs[f"PlayerName_{lg}"]
-                rec.update(
-                    {
-                        "Team": last_team,
-                        "posicion_final_unificada": b.get("posicion_final_unificada"),
-                        "primary_position": b.get("primary_position"),
-                        "secondary_positions": list(b.get("secondary_positions") or []),
-                        "fecha_nacimiento": dob,
-                        "ciudad_nacimiento": b.get("ciudad_nacimiento"),
-                        "nacionalidad": nat,
-                        "edad": edad,
-                        "codigo_iso": nm_entry.codigo_iso if nm_entry is not None else None,
-                        "nombre_macedonio": nm_entry.nombre_macedonio if nm_entry is not None else None,
-                        "CalledUp": called_up,
-                        "Played": played,
-                        "Starter": starter,
-                        "Minutes": minutes,
-                        "Goals": goals,
-                        "Yellows": yellows,
-                        "Reds": reds,
-                    }
-                )
-                rows.append(rec)
+        b = bios[0]
+        dob = b.get("fecha_nacimiento")
+        edad = math.floor((today - dob).days / 365.25) if dob is not None else None
+        nat = b.get("nacionalidad")
+        clave_l = nat.strip().lower() if isinstance(nat, str) else None
+        nat_matches = nat_by_lower.get(clave_l) if clave_l is not None else None
+        nm_entry = nat_matches[0] if nat_matches else None
+        rec: dict[str, Any] = {"id": pid}
+        rec["PlayerName_mk"] = names_langs["PlayerName_mk"]
+        for lg in other_langs:
+            rec[f"PlayerName_{lg}"] = names_langs[f"PlayerName_{lg}"]
+        rec.update(
+            {
+                "Team": last_team,
+                "posicion_final_unificada": b.get("posicion_final_unificada"),
+                "primary_position": b.get("primary_position"),
+                "secondary_positions": list(b.get("secondary_positions") or []),
+                "fecha_nacimiento": dob,
+                "ciudad_nacimiento": b.get("ciudad_nacimiento"),
+                "nacionalidad": nat,
+                "edad": edad,
+                "codigo_iso": nm_entry.codigo_iso if nm_entry is not None else None,
+                "nombre_macedonio": nm_entry.nombre_macedonio if nm_entry is not None else None,
+                "CalledUp": called_up,
+                "Played": played,
+                "Starter": starter,
+                "Minutes": minutes,
+                "Goals": goals,
+                "Yellows": yellows,
+                "Reds": reds,
+            }
+        )
+        rows.append(rec)
 
     # Stable sort: arrange(desc(Goals), desc(Minutes))
     rows.sort(key=lambda r: (-r["Goals"], -r["Minutes"]))
@@ -261,7 +261,7 @@ def compute_jugadoras_stats_df(pipe: PipelineResult, clock: Clock) -> list[dict[
 def compute_standings_and_form(
     pipe: PipelineResult,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Exact port of R/11_aggregated_datasets.R Sections 11.2 and 11.2b."""
+    """Compute league standings, last-5 competition form, and club category form."""
     partidos_by_comp: dict[tuple[str | None, str | None], list[dict[str, Any]]] = defaultdict(list)
     for p in pipe.partidos_df:
         partidos_by_comp[(p.get("competicion_nombre"), p.get("competicion_temporada"))].append(p)
@@ -302,7 +302,7 @@ def compute_standings_and_form(
         if not p_raw:
             continue
 
-        # Compute calc goals (PARITY-BUG-D16: official draw -> 3-0 local)
+        # Compute calculated goals (awarded matches become 3-0 / 0-3, official draws preserve gl, gv)
         p_calc: list[tuple[dict[str, Any], float | None, float | None]] = []
         for p in p_raw:
             gl = float(p["goles_local"]) if p.get("goles_local") is not None else None
@@ -313,12 +313,12 @@ def compute_standings_and_form(
                 elif gv > gl:
                     gl_c, gv_c = 0.0, 3.0
                 else:
-                    gl_c, gv_c = 3.0, 0.0  # PARITY-BUG-D16
+                    gl_c, gv_c = gl, gv
             else:
                 gl_c, gv_c = gl, gv
             p_calc.append((p, gl_c, gv_c))
 
-        # 11.2 Standings
+        # 11.2 Standings (ignore unplayed/scoreless matches with missing scores)
         team_stats: dict[str, list[float]] = {}
         # [P, Pts, W, D, L, GF, GA]
         for p, gl_c, gv_c in p_calc:
@@ -330,22 +330,19 @@ def compute_standings_and_form(
                 if st is None:
                     st = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
                     team_stats[t] = st
+                if gf is None or ga is None:
+                    continue
                 st[0] += 1.0
-                if gf is not None and ga is not None:
-                    if gf > ga:
-                        st[1] += 3.0
-                        st[2] += 1.0
-                    elif gf < ga:
-                        st[4] += 1.0
-                    else:
-                        st[1] += 1.0
-                        st[3] += 1.0
-                    st[5] += gf
-                    st[6] += ga
+                if gf > ga:
+                    st[1] += 3.0
+                    st[2] += 1.0
+                elif gf < ga:
+                    st[4] += 1.0
                 else:
-                    # R's case_when(GF > GA ~ 3, GF < GA ~ 0, TRUE ~ 1) gives 1 pt and "D" if NA
                     st[1] += 1.0
                     st[3] += 1.0
+                st[5] += gf
+                st[6] += ga
 
         comp_standings: list[dict[str, Any]] = []
         for t in sorted(team_stats.keys()):
@@ -380,6 +377,8 @@ def compute_standings_and_form(
         p_calc_ordered = sorted(p_calc, key=lambda item: _orden_cronologico_forma_key(item[0]))
         form_by_team: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for p, gl_c, gv_c in p_calc_ordered:
+            if gl_c is None or gv_c is None:
+                continue
             mid = str(p["id_partido"])
             fecha = str(p["fecha"]) if p.get("fecha") is not None else None
             jornada = str(p["jornada"]) if p.get("jornada") is not None else None
@@ -387,8 +386,8 @@ def compute_standings_and_form(
             vis = str(p["visitante"])
             es_of = p.get("es_resultado_oficial") is True
 
-            res_l = "W" if (gl_c is not None and gv_c is not None and gl_c > gv_c) else ("L" if (gl_c is not None and gv_c is not None and gl_c < gv_c) else "D")
-            res_v = "W" if (gl_c is not None and gv_c is not None and gv_c > gl_c) else ("L" if (gl_c is not None and gv_c is not None and gv_c < gl_c) else "D")
+            res_l = "W" if gl_c > gv_c else ("L" if gl_c < gv_c else "D")
+            res_v = "W" if gv_c > gl_c else ("L" if gv_c < gl_c else "D")
 
             form_by_team[loc].append(
                 {
@@ -513,7 +512,7 @@ def compute_standings_and_form(
 def compute_comp_player_tables(
     pipe: PipelineResult,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[tuple[str, str, str], tuple[str | None, str | None]]]:
-    """Compute scorers, sanctions, and goalkeepers tables per competition (R/11 Sections 11.2–11.3)."""
+    """Compute scorers, sanctions, and goalkeepers tables per competition."""
     conv = pipe.dictionaries.mapa_conversiones
     partidos_by_id: dict[str, dict[str, Any]] = {}
     for p in pipe.partidos_df:
@@ -1144,7 +1143,7 @@ def compute_profile_summaries(
 def compute_skip_lists(
     pipe: PipelineResult,
 ) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
-    """Exact port of R/11_aggregated_datasets.R Section 11.9."""
+    """Compute skip lists for incomplete or single-match entities."""
     ids_sel = {
         str(p["id_partido"])
         for p in pipe.partidos_df

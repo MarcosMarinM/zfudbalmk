@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
@@ -16,16 +15,10 @@ from ..dictionaries import obtener_aliases_club, resolver_club_canonico
 from ..text.names import str_squish
 from ..text.search_terms import generar_terminos_busqueda
 from ..text.slug import generar_id_seguro
-from .escape import json_dumps_r
+from .escape import json_dumps_safe
 
 if TYPE_CHECKING:
     from .context import SiteContext
-
-_RE_CSS_BLOCK_COMMENT = re.compile(r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/")
-_RE_LINE_EDGES = re.compile(r"(?m)^[ \t]+|[ \t]+$")
-_RE_JS_LINE_COMMENT = re.compile(r"(?m)^[ \t]*//[^\n]*$")
-_RE_LINE_LEAD = re.compile(r"(?m)^[ \t]+")
-_RE_MULTI_NL = re.compile(r"\n{2,}")
 
 SNAPSHOT_MARKERS: tuple[str, ...] = (
     "function roundRect(ctx, x, y, w, h, r) {",
@@ -33,37 +26,6 @@ SNAPSHOT_MARKERS: tuple[str, ...] = (
     "// >>> SCORERS_SNAPSHOT_RENDER_START",
     "// >>> SCORERS_SNAPSHOT_RENDER_END",
 )
-
-
-def compact_css_legacy(css_text: str) -> str:
-    """Exact port of R/12_assets.R:3059-3061 CSS compaction."""
-    # R's raw string had a single trailing newline before writeLines adds `\n`
-    raw = css_text.removesuffix("\n")
-    out = _RE_CSS_BLOCK_COMMENT.sub("", raw)
-    out = _RE_LINE_EDGES.sub("", out)
-    out = _RE_MULTI_NL.sub("\n", out)
-    return out + "\n"
-
-
-def compact_js_legacy(
-    js_text: str,
-    *,
-    build_ts_iso: str | None = None,
-    build_ts_mk: str | None = None,
-    cdn_search_url: str | None = None,
-) -> str:
-    """Exact port of R/12_assets.R:7636-7644 JS compaction."""
-    raw = js_text.removesuffix("\n")
-    if build_ts_iso is not None:
-        raw = raw.replace("__SITE_LAST_UPDATED_ISO__", build_ts_iso, 1)
-    if build_ts_mk is not None:
-        raw = raw.replace("__SITE_LAST_UPDATED_SKOPJE__", build_ts_mk, 1)
-    if cdn_search_url is not None:
-        raw = raw.replace("__CDN_SEARCH_DATA_URL__", cdn_search_url)
-    out = _RE_JS_LINE_COMMENT.sub("", raw)
-    out = _RE_LINE_LEAD.sub("", out)
-    out = _RE_MULTI_NL.sub("\n", out)
-    return out + "\n"
 
 
 def render_build_meta_js(clock: Clock) -> str:
@@ -84,7 +46,7 @@ def copiar_logos_compartidos(
     out_dir: Path,
     mapa_nombres_latinos: Mapping[str, str] | None = None,
 ) -> tuple[set[str], set[str]]:
-    """Exact port of R/08_functions.R::copiar_logos_compartidos (L2769-2818)."""
+    """Copy shared club logos into `out_dir/assets/logos/` and index 64px thumbnails."""
     logos_src = root_dir / "Logos"
     logos_dst = out_dir / "assets" / "logos"
     logos_dst.mkdir(parents=True, exist_ok=True)
@@ -119,8 +81,7 @@ def export_static_assets(
     *,
     mapa_nombres_latinos: Mapping[str, str] | None = None,
     cdn_search_url: str | None = None,
-    minify: bool = False,
-    embed_timestamp_in_script: bool = False,
+    minify: bool = True,
 ) -> tuple[set[str], set[str]]:
     """Write style.css, script.js, build-meta.js, favicon.png, and shared logos to out_dir."""
     assets_out = out_dir / "assets"
@@ -128,24 +89,15 @@ def export_static_assets(
 
     css_src = (root_dir / "assets" / "css" / "style.css").read_text(encoding="utf-8")
     js_src = (root_dir / "assets" / "js" / "script.js").read_text(encoding="utf-8")
+    if cdn_search_url is not None:
+        js_src = js_src.replace("__CDN_SEARCH_DATA_URL__", cdn_search_url)
 
     if minify:
         css_out = str(rcssmin.cssmin(css_src)) + "\n"
-        js_pre = js_src
-        if embed_timestamp_in_script:
-            js_pre = js_pre.replace("__SITE_LAST_UPDATED_ISO__", clock.build_timestamp_iso(), 1)
-            js_pre = js_pre.replace("__SITE_LAST_UPDATED_SKOPJE__", clock.build_timestamp_mk(), 1)
-        if cdn_search_url is not None:
-            js_pre = js_pre.replace("__CDN_SEARCH_DATA_URL__", cdn_search_url)
-        js_out = str(rjsmin.jsmin(js_pre)) + "\n"
+        js_out = str(rjsmin.jsmin(js_src)) + "\n"
     else:
-        css_out = compact_css_legacy(css_src)
-        js_out = compact_js_legacy(
-            js_src,
-            build_ts_iso=clock.build_timestamp_iso() if embed_timestamp_in_script else None,
-            build_ts_mk=clock.build_timestamp_mk() if embed_timestamp_in_script else None,
-            cdn_search_url=cdn_search_url,
-        )
+        css_out = css_src.rstrip("\n") + "\n"
+        js_out = js_src.rstrip("\n") + "\n"
 
     (assets_out / "style.css").write_bytes(css_out.encode("utf-8"))
     (assets_out / "script.js").write_bytes(js_out.encode("utf-8"))
@@ -226,7 +178,7 @@ def _build_compact_item(type_code: str, item_id: str, mk: Any, sq: Any, es: Any,
 
 
 def build_search_data_payload(ctx: SiteContext) -> dict[str, Any]:
-    """Exact port of R/13_html_generation.R:296-438 (compact search_data.json v2)."""
+    """Build compact v2 client-side search index payload (`search_data.json`)."""
     pipe = ctx.pipe
     stats = ctx.stats
     dicts = pipe.dictionaries
@@ -317,15 +269,15 @@ def build_search_data_payload(ctx: SiteContext) -> dict[str, Any]:
     }
     items_refs = _entity_items(ref_names, "r")
 
-    # Stadiums (only non-scheduled matches; drop empty slug "," when fix_broken_links=True)
+    # Stadiums (only non-scheduled matches with non-empty slugs)
     skip_stads = set(stats.stadium_ids_to_skip)
     stad_names = {
         str(e["estadio"])
         for e in pipe.estadios_df
         if e.get("estadio") is not None
         and e.get("es_programado") is not True
+        and bool(generar_id_seguro(str(e["estadio"]), mapa_lat))
         and (generar_id_seguro(str(e["estadio"]), mapa_lat) or "") not in skip_stads
-        and (not ctx.fix_broken_links or bool(generar_id_seguro(str(e["estadio"]), mapa_lat)))
     }
     items_stads = _entity_items(stad_names, "s")
 
@@ -380,7 +332,7 @@ def write_search_data(
     write_root_copy: Path | None = None,
 ) -> Path:
     payload = build_search_data_payload(ctx)
-    raw_json = json_dumps_r(payload) + "\n"
+    raw_json = json_dumps_safe(payload) + "\n"
     dst = out_dir / "assets" / "search_data.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(raw_json.encode("utf-8"))

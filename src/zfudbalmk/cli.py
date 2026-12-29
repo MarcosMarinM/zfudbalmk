@@ -5,7 +5,6 @@ import argparse
 import functools
 import http.server
 import json
-import subprocess
 import tempfile
 import time
 from datetime import datetime
@@ -18,12 +17,10 @@ from .db import (
     Database,
     check_cached_db,
     create_db_snapshot,
-    migrate_from_rds_python,
     restore_db_snapshot,
 )
 from .db.repo import SKOPJE_TZ
 from .overrides import export_json_schemas, validate_project
-from .parity import compare_docs_trees, write_parity_report_html
 from .pipeline import run_pipeline
 from .scraper.runner import ScrapeOptions, run_scrape
 from .scraper.state_machine import IdRange
@@ -36,7 +33,7 @@ def migrate_from_jsonl(
     tracking_jsonl: Path,
     out_db: Path,
     *,
-    source_label: str = "actas_cache.rds+tracking.rds",
+    source_label: str = "matches.jsonl+tracking.jsonl",
 ) -> dict:
     t0 = time.perf_counter()
     if out_db.exists():
@@ -108,31 +105,10 @@ def export_db_to_jsonl(db_path: Path, out_dir: Path) -> dict:
 
 
 def _cmd_migrate(args: argparse.Namespace) -> int:
-    if args.from_jsonl:
-        m_path, t_path = Path(args.from_jsonl[0]), Path(args.from_jsonl[1])
-        res = migrate_from_jsonl(m_path, t_path, Path(args.out), source_label=f"{m_path.name}+{t_path.name}")
-    elif args.from_rds_py:
-        actas_rds, tracking_rds = Path(args.from_rds_py[0]), Path(args.from_rds_py[1])
-        res = migrate_from_rds_python(actas_rds, tracking_rds, Path(args.out))
-    elif args.from_rds:
-        actas_rds, tracking_rds = Path(args.from_rds[0]), Path(args.from_rds[1])
-        exporter = Path(args.r_exporter)
-        with tempfile.TemporaryDirectory() as tmp:
-            subprocess.run(
-                ["Rscript", str(exporter), str(actas_rds), str(tracking_rds), tmp],
-                check=True,
-            )
-            res = migrate_from_jsonl(
-                Path(tmp) / "matches.jsonl",
-                Path(tmp) / "tracking.jsonl",
-                Path(args.out),
-                source_label=f"{actas_rds.name}+{tracking_rds.name}",
-            )
-    else:
-        raise SystemExit(
-            "Provide --from-rds ACTAS TRACKING, --from-rds-py ACTAS TRACKING, or --from-jsonl MATCHES TRACKING"
-        )
-
+    if not args.from_jsonl:
+        raise SystemExit("Provide --from-jsonl MATCHES_JSONL TRACKING_JSONL")
+    m_path, t_path = Path(args.from_jsonl[0]), Path(args.from_jsonl[1])
+    res = migrate_from_jsonl(m_path, t_path, Path(args.out), source_label=f"{m_path.name}+{t_path.name}")
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 
@@ -278,12 +254,10 @@ def _cmd_build(args: argparse.Namespace) -> int:
         clock=clk,
         cdn_search_data_url=args.cdn_url,
         minify=not args.no_minify,
-        minify_assets=args.minify_assets,
+        minify_assets=not args.no_minify_assets,
         workers=args.workers,
         clean=not args.no_clean,
         run_linkcheck=not args.skip_linkcheck,
-        use_build_meta_js=not args.legacy_inline_ts,
-        fix_broken_links=not args.keep_legacy_404s,
         include_admin=not args.no_admin,
         private_bio_path=Path(args.private_bio).resolve() if args.private_bio else None,
     )
@@ -364,22 +338,6 @@ def _cmd_admin(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_parity(args: argparse.Namespace) -> int:
-    sections = set(args.section) if args.section else None
-    report = compare_docs_trees(
-        Path(args.golden),
-        Path(args.docs),
-        sections=sections,
-        workers=args.workers,
-    )
-    print(report.summary_text())
-    if args.out:
-        out_p = Path(args.out)
-        write_parity_report_html(report, out_p)
-        print(f"HTML report written: {out_p}")
-    return 0 if report.ok else 1
-
-
 def _cmd_serve(args: argparse.Namespace) -> int:
     serve_dir = Path(args.dir).resolve()
     if not serve_dir.exists():
@@ -421,16 +379,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="zfudbalmk")
     sub = ap.add_subparsers(dest="command", required=True)
 
-    p_mig = sub.add_parser("migrate", help="Migrate actas_cache.rds + tracking.rds into SQLite")
-    p_mig.add_argument("--from-rds", nargs=2, metavar=("ACTAS_RDS", "TRACKING_RDS"))
-    p_mig.add_argument(
-        "--from-rds-py",
-        nargs=2,
-        metavar=("ACTAS_RDS", "TRACKING_RDS"),
-        help="Pure-Python RDS import via rdata (no R installation required)",
-    )
-    p_mig.add_argument("--from-jsonl", nargs=2, metavar=("MATCHES_JSONL", "TRACKING_JSONL"))
-    p_mig.add_argument("--r-exporter", default="tools/r_export/export_cache.R")
+    p_mig = sub.add_parser("migrate", help="Import matches and tracking JSONL dumps into SQLite")
+    p_mig.add_argument("--from-jsonl", nargs=2, required=True, metavar=("MATCHES_JSONL", "TRACKING_JSONL"))
     p_mig.add_argument("--out", default="data/zfudbalmk.sqlite")
     p_mig.set_defaults(func=_cmd_migrate)
 
@@ -502,11 +452,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_bld.add_argument("--now", default=None, help="Fixed ISO timestamp (Europe/Skopje)")
     p_bld.add_argument("--cdn-url", default=None, help="Override search_data.json CDN URL")
     p_bld.add_argument("--no-minify", action="store_true")
-    p_bld.add_argument("--minify-assets", action="store_true", help="Use rcssmin/rjsmin on CSS/JS")
+    p_bld.add_argument("--no-minify-assets", action="store_true", help="Skip rcssmin/rjsmin on CSS/JS")
     p_bld.add_argument("--no-clean", action="store_true")
     p_bld.add_argument("--skip-linkcheck", action="store_true")
-    p_bld.add_argument("--legacy-inline-ts", action="store_true")
-    p_bld.add_argument("--keep-legacy-404s", action="store_true")
     p_bld.add_argument("--no-admin", action="store_true", help="Skip generating docs/admin/ bundle")
     p_bld.add_argument("--private-bio", default=None, help="Path to private approved player bio JSON")
     p_bld.add_argument("--workers", type=int, default=4)
@@ -547,14 +495,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_adm.add_argument("--refresh-data", action="store_true", help="Regenerate admin data JSON on startup")
     p_adm.add_argument("--skip-data-export", action="store_true")
     p_adm.set_defaults(func=_cmd_admin)
-
-    p_par = sub.add_parser("parity", help="Compare generated docs/ against R golden/docs/")
-    p_par.add_argument("--golden", default="golden/docs")
-    p_par.add_argument("--docs", default="docs")
-    p_par.add_argument("--out", default=None, help="Write HTML parity report path")
-    p_par.add_argument("--section", action="append", default=None)
-    p_par.add_argument("--workers", type=int, default=4)
-    p_par.set_defaults(func=_cmd_parity)
 
     p_srv = sub.add_parser("serve", help="Serve generated static site locally")
     p_srv.add_argument("--dir", default="docs")

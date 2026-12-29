@@ -1,4 +1,4 @@
-"""Records base tables, honours, and winning/unbeaten streaks matching R/13_html_generation.R:1038-1180."""
+"""Records base tables, honours, and winning/unbeaten streaks."""
 from __future__ import annotations
 
 import re
@@ -54,7 +54,7 @@ def _safe_int(val: Any, default: int = 0) -> int:
 
 
 def build_rec_partidos_base(pipe: PipelineResult) -> list[dict[str, Any]]:
-    """Exact port of R/13_html_generation.R::rec_partidos_base (L1044-1075)."""
+    """Build base match records table for all-time record calculations."""
     continuity = pipe.dictionaries.club_continuity
     comp_lookup: dict[tuple[str, str], dict[str, Any]] = {}
     for c in pipe.competiciones_unicas_df:
@@ -118,7 +118,7 @@ def build_rec_honours_raw(
     champions: list[dict[str, Any]],
     pipe: PipelineResult,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/13_html_generation.R::rec_honours_raw (L1078-1114)."""
+    """Build raw honours table of competition winners."""
     continuity = pipe.dictionaries.club_continuity
     out: list[dict[str, Any]] = []
     for comp_r, ch in zip(competiciones_archivo, champions, strict=True):
@@ -164,7 +164,7 @@ def rec_compute_streaks(
     mode: str = "win",
     top_n: int = 8,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/13_html_generation.R::rec_compute_streaks (L1132-1178)."""
+    """Compute all-time winning and unbeaten streaks per scope."""
     if not p_df:
         return []
 

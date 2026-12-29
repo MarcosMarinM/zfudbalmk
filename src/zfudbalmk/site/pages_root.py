@@ -1,7 +1,4 @@
-"""Generators for root-level HTML pages: index, arhiva, klubovi, fudbalerki, za-proektot.
-
-Matches R/13_html_generation.R lines 495-1028 and R/08_functions.R lines 2107-2445.
-"""
+"""Generators for root-level HTML pages: index, arhiva, klubovi, fudbalerki, za-proektot."""
 
 from __future__ import annotations
 
@@ -24,7 +21,7 @@ from ..text.collation import mk_sort_key
 from ..text.names import str_squish
 from ..text.search_terms import generar_terminos_busqueda
 from .context import ARCHIVOS, CARPETAS, SiteContext
-from .escape import escape_html_attr, escape_html_text, json_dumps_r
+from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
     comp_name_spans,
     crear_pagina_html,
@@ -776,7 +773,7 @@ def render_teams_page(ctx: SiteContext) -> str:
                 active_clubs_mk.add(resolver_club_canonico(str(p["visitante"]), continuity))
 
     langs = dicts.idiomas_soportados
-    clubs_ph_json = json_dumps_r(
+    clubs_ph_json = json_dumps_safe(
         {lg: dicts.textos.get(lg, {}).get("clubs_search_placeholder") or "Filter club..." for lg in langs}
     )
 
@@ -865,7 +862,7 @@ def render_players_page(ctx: SiteContext) -> str:
         lat_v: Any = sq_n if (sq_n == es_n == en_n) else [sq_n, es_n, en_n]
         items.append([pid, mk_n, lat_v])
 
-    players_ph_json = json_dumps_r(
+    players_ph_json = json_dumps_safe(
         {lg: dicts.textos.get(lg, {}).get("players_search_placeholder") or "Filter player..." for lg in langs}
     )
     placeholder_mk = dicts.textos.get("mk", {}).get("players_search_placeholder") or "\u0424\u0438\u043b\u0442\u0440\u0438\u0440\u0430\u0458 \u0444\u0443\u0434\u0431\u0430\u043b\u0435\u0440\u043a\u0430..."
@@ -880,7 +877,7 @@ def render_players_page(ctx: SiteContext) -> str:
         "</div>"
         '<div id="players-letter-nav" class="letter-nav"></div>'
         '<div id="players-directory-list" class="player-list"></div>'
-        f'<script id="players-directory-data" type="application/json">{json_dumps_r(items)}</script>'
+        f'<script id="players-directory-data" type="application/json">{json_dumps_safe(items)}</script>'
     )
     return crear_pagina_html(
         ctx,

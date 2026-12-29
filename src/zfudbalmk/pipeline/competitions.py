@@ -1,4 +1,4 @@
-"""Competition disambiguation, naming, ordering, signatures, and sanctions (R/10 Steps 10.6, 10.7, 10.X)."""
+"""Competition disambiguation, naming, ordering, signatures, and club sanctions."""
 from __future__ import annotations
 
 import re
@@ -124,7 +124,7 @@ def apply_competition_disambiguation_and_build_unique(
     estadios_df: list[dict[str, Any]],
     dicts: Dictionaries,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/10_data_processing.R Step 10.6 (mutates partidos/apariciones/estadios comp names in place)."""
+    """Disambiguate competition names and build `competiciones_unicas_df`."""
     if not partidos_df:
         return []
 
@@ -380,7 +380,7 @@ def compute_partidos_firmas(
     tarjetas_df: list[dict[str, Any]],
     arbitros_df: list[dict[str, Any]],
 ) -> dict[str, str]:
-    """Exact port of R/10_data_processing.R:2637-2706 (`partidos_firmas_actuales`)."""
+    """Compute per-match content signatures (`partidos_firmas_actuales`)."""
     n_ap = Counter(r["id_partido"] for r in apariciones_df if r.get("id_partido") is not None)
     n_gol = Counter(r["id_partido"] for r in goles_df if r.get("id_partido") is not None)
     n_tar = Counter(r["id_partido"] for r in tarjetas_df if r.get("id_partido") is not None)
@@ -427,7 +427,7 @@ def resolve_sanciones_clubes(
     competiciones_unicas_df: list[dict[str, Any]],
     dicts: Dictionaries,
 ) -> list[dict[str, Any]]:
-    """Exact port of R/10_data_processing.R Step 10.X."""
+    """Resolve club point deductions against active competitions."""
     if not dicts.sanciones_clubes:
         return []
 

@@ -12,7 +12,7 @@ UTC_TZ = ZoneInfo("UTC")
 def obtener_temporada_actual(ref_date: date) -> str:
     """Return football season string (e.g. '26/27') for `ref_date`.
 
-    Matches R/08_functions.R::obtener_temporada_actual: a season starts in August.
+    A Macedonian football season starts in August (e.g. Aug 2026 -> 26/27).
     """
     start_year = ref_date.year if ref_date.month >= 8 else ref_date.year - 1
     return f"{start_year % 100:02d}/{(start_year + 1) % 100:02d}"

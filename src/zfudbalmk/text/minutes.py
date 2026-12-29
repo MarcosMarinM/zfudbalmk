@@ -18,30 +18,41 @@ def _num_str(val: float) -> str:
     return str(val)
 
 
+def _split_stoppage_minute(m_str: str) -> tuple[str, str]:
+    """Split a concatenated stoppage-time minute string into (base, added).
+
+    Handles both 2-digit regulation bases (45+N, 60+N, 80+N, 90+N) and
+    3-digit extra-time bases (105+N, 120+N).
+    """
+    if m_str.startswith(("105", "120")) and len(m_str) >= 4:
+        return m_str[:3], m_str[3:]
+    return m_str[:2], m_str[2:]
+
+
 def formatear_minuto_partido(
     minuto: float | None,
     after_match_label: str = "\u041f\u043e \u043d\u0430\u0442\u043f\u0440\u0435\u0432\u0430\u0440\u043e\u0442",
 ) -> str:
-    """Exact port of R/08_functions.R::formatear_minuto_partido (L1137-1154)."""
+    """Format a match minute, decoding concatenated stoppage time (e.g. 904 -> 90+4, 1202 -> 120+2)."""
     if _is_missing_num(minuto):
         return after_match_label
     assert minuto is not None
     m_str = _num_str(minuto)
     if minuto > 140 and len(m_str) >= 3:
-        return f"{m_str[:2]}+{m_str[2:]}"
+        base, added = _split_stoppage_minute(m_str)
+        return f"{base}+{added}"
     return m_str
 
 
 def calcular_minuto_sort(minuto: float | None) -> float:
-    """Exact port of R/08_functions.R::calcular_minuto_sort (L1160-1171)."""
+    """Return a chronological sort key for a match minute (e.g. 904 -> 90.004, 1202 -> 120.002)."""
     if _is_missing_num(minuto):
         return 999.0
     assert minuto is not None
     m_str = _num_str(minuto)
     if minuto > 140 and len(m_str) >= 3:
-        base = float(m_str[:2])
-        added = float(m_str[2:])
-        return base + added / 1000.0
+        base, added = _split_stoppage_minute(m_str)
+        return float(base) + float(added) / 1000.0
     return float(minuto)
 
 
@@ -49,7 +60,7 @@ def minuto_jugado_descanso(
     minuto: float | None,
     duracion_partido: float,
 ) -> int | float | None:
-    """Exact port of R/08_functions.R::minuto_jugado_descanso (L1183-1186)."""
+    """Normalize half-time substitution minute (half + 1 -> half)."""
     if _is_missing_num(minuto):
         return None
     medio = duracion_partido / 2

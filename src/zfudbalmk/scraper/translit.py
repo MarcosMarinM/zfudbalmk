@@ -78,7 +78,7 @@ def latin_to_cyrillic_scrape(text: str | None) -> str | None:
 def parsear_minuto_web(minuto_str: str | int | None) -> int | None:
     """Exact port of scrape.R::parsear_minuto_web (L84-98).
 
-    Preserves legacy PARITY-BUG-D4 concatenation (e.g. "90+5" -> 905).
+    Encodes stoppage time as concatenated integers (e.g. "90+5" -> 905, "120+2" -> 1202).
     """
     if minuto_str is None:
         return None

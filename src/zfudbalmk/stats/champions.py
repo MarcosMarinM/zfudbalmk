@@ -1,4 +1,4 @@
-"""Competition champions and archive logic matching R/13_html_generation.R:656-805."""
+"""Competition champions and archive logic."""
 from __future__ import annotations
 
 import re
@@ -39,7 +39,7 @@ def obtener_campeon_competicion(
     cancelled_competition_ids: set[str],
     temporada_actual_str: str,
 ) -> dict[str, str | None] | None:
-    """Exact port of R/13_html_generation.R::obtener_campeon_competicion (L737-801)."""
+    """Determine the champion of a finished league, cup, or Baraz competition."""
     cid = str(comp_row.get("competicion_id") or "")
     cname = str(comp_row.get("competicion_nombre") or "")
     ctemp = comp_row.get("competicion_temporada")
@@ -140,7 +140,7 @@ def compute_archive_and_champions(
     standings_df: list[dict[str, Any]],
     clock: Clock,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Build `competiciones_archivo` and `champions` table matching R/13_html_generation.R."""
+    """Build `competiciones_archivo` and `champions` tables."""
     competiciones_archivo = [
         dict(c) for c in pipe.competiciones_unicas_df if c.get("competicion_id") != "reprezentacija"
     ]

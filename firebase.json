@@ -48,6 +48,11 @@
         "type": 301
       },
       {
+        "source": "/igracki/aleyna_yldz.html",
+        "destination": "/igracki/aleyna_yildiz.html",
+        "type": 301
+      },
+      {
         "source": "/admin{,/**}",
         "destination": "https://zfudbalmk-admin.web.app/",
         "type": 302

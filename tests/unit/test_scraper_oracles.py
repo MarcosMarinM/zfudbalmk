@@ -1,14 +1,12 @@
-"""Phase 2 oracle and unit tests: scraper transliteration, state machine, HTTP rate limiter, and raw pages."""
+"""Unit tests for scraper transliteration, state machine, HTTP rate limiter, and raw pages."""
 from __future__ import annotations
 
-import json
 import random
 import zlib
 from datetime import datetime
 from pathlib import Path
 
 import httpx
-import pytest
 
 from zfudbalmk.db.raw_pages import RawPagesStore
 from zfudbalmk.scraper.http import FFMHttpClient
@@ -26,73 +24,63 @@ from zfudbalmk.scraper.state_machine import (
 from zfudbalmk.scraper.translit import latin_to_cyrillic_scrape, parsear_minuto_web
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-ORACLES_DIR = REPO_ROOT / "golden" / "oracles"
 
 
-@pytest.mark.skipif(
-    not (ORACLES_DIR / "latin_to_cyrillic.jsonl").exists(),
-    reason="Phase 0 oracle latin_to_cyrillic.jsonl missing",
-)
-def test_latin_to_cyrillic_scrape_oracle_100_percent() -> None:
-    rows = [
-        json.loads(line)
-        for line in (ORACLES_DIR / "latin_to_cyrillic.jsonl").read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    assert len(rows) >= 4900
-    diffs = []
-    for r in rows:
-        got = latin_to_cyrillic_scrape(r["input"])
-        exp = r["out_scrape"]
-        if got != exp:
-            diffs.append((r["input"], got, exp))
-    assert not diffs, f"{len(diffs)} mismatches, first 5: {diffs[:5]}"
+def test_scraper_translit_and_minute_parser() -> None:
+    assert latin_to_cyrillic_scrape("Skopje 2014") == "Скопје 2014"
+    assert latin_to_cyrillic_scrape("Ljuboten") == "Љуботен"
+    assert latin_to_cyrillic_scrape("Shkendija") == "Шкендија"
+    assert parsear_minuto_web("45'") == 45
+    assert parsear_minuto_web("90+4'") == 904
+    assert parsear_minuto_web("120+2'") == 1202
+    assert parsear_minuto_web("") is None
+    assert parsear_minuto_web(None) is None
 
 
-@pytest.mark.skipif(
-    not (ORACLES_DIR / "scraper_state_machine.jsonl").exists(),
-    reason="Phase 0 scraper_state_machine oracle missing",
-)
-def test_scraper_state_machine_oracle_100_percent() -> None:
-    fixture = json.loads((ORACLES_DIR / "scraper_state_machine_fixture.json").read_text(encoding="utf-8"))
-    expected_rows = [
-        json.loads(line)
-        for line in (ORACLES_DIR / "scraper_state_machine.jsonl").read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    ahora = datetime.fromisoformat(fixture["ahora"]).astimezone(SKOPJE_TZ)
-    tracking_by_id = {str(r["id_partido"]): r for r in fixture["tracking"]}
-    excl_ids = {str(x) for x in fixture["exclusiones_ids"]}
-    cache_ids = {str(x) for x in fixture["cache_ids"]}
+def test_scraper_state_machine_decisions() -> None:
+    ahora = datetime(2026, 12, 28, 12, 0, tzinfo=SKOPJE_TZ)
+    assert es_temporada_vigente_o_futura("26/27", ahora) is True
+    assert es_temporada_vigente_o_futura("27/28", ahora) is True
+    assert es_temporada_vigente_o_futura("25/26", ahora) is False
+
+    tracking_by_id = {
+        "100": {
+            "id_partido": "100",
+            "estado": "Archived",
+            "competicion_nombre": "Прва ЖФЛ",
+            "competicion_temporada": "26/27",
+            "jornada": "1",
+            "fecha_partido": "2026-09-01T14:00:00+02:00",
+            "ultima_consulta": "2026-09-02T14:00:00+02:00",
+            "intentos_izvestaj": 1,
+            "tiene_datos_completos": True,
+        },
+        "101": {
+            "id_partido": "101",
+            "estado": "Scheduled",
+            "competicion_nombre": "Прва ЖФЛ",
+            "competicion_temporada": "26/27",
+            "jornada": "15",
+            "fecha_partido": "2027-03-10T15:00:00+01:00",
+            "ultima_consulta": "2026-12-28T11:30:00+01:00",
+            "intentos_izvestaj": 0,
+            "tiene_datos_completos": False,
+        },
+    }
     arch_keys = build_archived_round_keys(tracking_by_id)
+    assert "прва жфл||26/27||1" in arch_keys
 
-    for exp in expected_rows:
-        tid = str(exp["id_partido"])
-        fc = bool(exp["force_schedule_check"])
-        got_act = decidir_accion(
-            tid,
-            tracking_by_id,
-            excl_ids,
-            cache_ids,
-            ahora,
-            force_schedule_check=fc,
-            archived_round_keys=arch_keys,
-        )
-        assert got_act == exp["action"], f"id={tid} force={fc}: {got_act} != {exp['action']}"
-        if tid in tracking_by_id:
-            row = tracking_by_id[tid]
-            got_ttl = calcular_ttl_minutos(tid, row["estado"], row.get("fecha_partido"), ahora)
-            assert got_ttl == exp["ttl_min"], f"id={tid} ttl: {got_ttl} != {exp['ttl_min']}"
-
-    # parsear_minuto_web oracle
-    for item in fixture["parsear_minuto_web"]:
-        got = parsear_minuto_web(item["input"])
-        assert got == item["output"], f"parsear_minuto_web({item['input']!r}): {got} != {item['output']}"
-
-    # es_temporada_vigente_o_futura oracle
-    for item in fixture["es_temporada_vigente_o_futura"]:
-        got = es_temporada_vigente_o_futura(item["input"], ahora)
-        assert got == item["output"], f"es_temporada({item['input']!r}): {got} != {item['output']}"
+    # Excluded match not yet cached scrapes najava only once; once cached it is skipped
+    assert decidir_accion("999", tracking_by_id, {"999"}, set(), ahora) == "scrape_najava_only"
+    assert decidir_accion("999", tracking_by_id, {"999"}, {"999"}, ahora) == "skip"
+    # Archived match is skipped
+    assert decidir_accion("100", tracking_by_id, set(), {"100"}, ahora) == "skip"
+    # Unknown match scrapes both
+    assert decidir_accion("200", tracking_by_id, set(), set(), ahora) == "scrape_ambos"
+    # Scheduled future match within TTL is skipped unless force_schedule_check=True
+    assert decidir_accion("101", tracking_by_id, set(), {"101"}, ahora, force_schedule_check=False) == "skip_scheduled_fresh"
+    assert decidir_accion("101", tracking_by_id, set(), {"101"}, ahora, force_schedule_check=True) == "scrape_programacion"
+    assert calcular_ttl_minutos("101", "Scheduled", "2027-03-10T15:00:00+01:00", ahora) > 0
 
 
 def test_config_readers_match_root_files() -> None:
@@ -107,7 +95,6 @@ def test_config_readers_match_root_files() -> None:
 
 
 def test_http_client_rate_limit_retries_and_raw_pages(tmp_path: Path) -> None:
-    # Simulated clock and transport: first call returns 503, second returns 200
     clock = [100.0]
     sleeps: list[float] = []
 
@@ -158,7 +145,7 @@ def test_http_client_rate_limit_retries_and_raw_pages(tmp_path: Path) -> None:
         min_gap = client.min_inter_request_interval()
         assert min_gap is not None and min_gap >= 0.35
 
-    assert store.count() == 2  # najava (200) + delegiranje ajax (200)
+    assert store.count() == 2
     row = store.conn.execute("SELECT body_zlib FROM raw_pages WHERE kind='najava'").fetchone()
     assert zlib.decompress(row[0]) == b"<html><body>ok</body></html>"
     store.close()

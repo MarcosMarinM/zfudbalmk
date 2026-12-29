@@ -1,7 +1,4 @@
-"""Generator for individual match profile pages (natprevari/<id>.html).
-
-Matches R/13_html_generation.R lines 3265-4155 and R/08_functions.R lines 1709-2095.
-"""
+"""Generator for individual match profile pages (natprevari/<id>.html)."""
 
 from __future__ import annotations
 
@@ -17,7 +14,7 @@ from ..text.minutes import calcular_minuto_sort, formatear_minuto_partido
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
 from .context import ARCHIVOS, CARPETAS, SiteContext
-from .escape import escape_html_attr, escape_html_text, json_dumps_r
+from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
     build_page_titles_map,
     comp_name_spans,
@@ -151,7 +148,7 @@ def _generar_cronologia(
     goles_raw: list[dict[str, Any]],
     tarjetas_raw: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Exact port of R/08_functions.R::generar_cronologia_df (L1709-2075) for timeline rendering."""
+    """Build chronological event list for match timeline rendering."""
     local_mk = str(partido_info.get("local") or "")
     visit_mk = str(partido_info.get("visitante") or "")
     local_norm = _norm_team_name(local_mk)
@@ -322,7 +319,7 @@ def _generar_cronologia(
 
 
 def list_matches_to_generate(ctx: SiteContext) -> list[dict[str, Any]]:
-    """Return list of partido rows matching R/13_html_generation.R L3267-3274."""
+    """Return list of match rows eligible for individual detail pages."""
     out: list[dict[str, Any]] = []
     for p in ctx.pipe.partidos_df:
         if p.get("id_partido") is None:
@@ -407,7 +404,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
     tarjetas_partido = [_with_player(r) for r in tarjetas_raw]
     penales_partido = [_with_player(r) for r in penales_raw]
 
-    # Classify goals into home vs away (matching R/13:3757-3855)
+    # Classify goals into home vs away
     raw_pi = resumen_partido.get("partido_info") if resumen_partido else None
     raw_loc_norm = _norm_team_name(raw_pi.get("local") if raw_pi else None)
     raw_vis_norm = _norm_team_name(raw_pi.get("visitante") if raw_pi else None)
@@ -724,7 +721,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             (is_nt_match and est_slug in ctx.stats.stadium_ids_to_skip)
             or not est_slug
             or est_slug.lower() == "na"
-            or (ctx.fix_broken_links and est_slug not in ctx.generated_stadium_slugs)
+            or est_slug not in ctx.generated_stadium_slugs
         )
         if not is_stad_excl:
             estadio_el = f'<a href="{escape_html_attr(pjoin("..", CARPETAS["estadios"], f"{est_slug}.html"))}">{estadio_name_spans}</a>'
@@ -1004,7 +1001,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
         else jornada_texto
     )
     contenido = (
-        f'<script type="application/json" id="match-snapshot-data">{json_dumps_r(snapshot_payload)}</script>'
+        f'<script type="application/json" id="match-snapshot-data">{json_dumps_safe(snapshot_payload)}</script>'
         f"{migas}"
         '<div class="mp-container">'
         '<section class="mp-competition-header">'

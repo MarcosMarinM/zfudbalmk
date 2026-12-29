@@ -106,12 +106,10 @@ class BuildOptions:
     clock: Clock
     cdn_search_data_url: str | None = None
     minify: bool = True
-    minify_assets: bool = False
+    minify_assets: bool = True
     workers: int = 4
     clean: bool = True
     run_linkcheck: bool = True
-    use_build_meta_js: bool = True
-    fix_broken_links: bool = True
     include_admin: bool = True
     private_bio_path: Path | None = None
 
@@ -186,7 +184,6 @@ def build_site(opts: BuildOptions) -> BuildReport:
         mapa_nombres_latinos=pipe.dictionaries.mapa_nombres_latinos,
         cdn_search_url=opts.cdn_search_data_url,
         minify=opts.minify_assets,
-        embed_timestamp_in_script=not opts.use_build_meta_js,
     )
     report.timings_s["assets"] = time.perf_counter() - t0
 
@@ -198,8 +195,6 @@ def build_site(opts: BuildOptions) -> BuildReport:
         clock=opts.clock,
         logos_existentes_slugs=logos_slugs,
         logos_64_existentes=logos_64,
-        use_build_meta_js=opts.use_build_meta_js,
-        fix_broken_links=opts.fix_broken_links,
     )
     team_shared = build_team_shared_data(ctx)
     write_search_data(ctx, out_dir)

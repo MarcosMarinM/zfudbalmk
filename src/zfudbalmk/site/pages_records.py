@@ -1,7 +1,4 @@
-"""Generator for records and honours page (rekordi.html).
-
-Matches R/13_html_generation.R lines 1029-1672.
-"""
+"""Generator for records and honours page (rekordi.html)."""
 
 from __future__ import annotations
 

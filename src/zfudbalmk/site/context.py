@@ -49,10 +49,6 @@ class SiteContext:
     logos_existentes_slugs: set[str]
     logos_64_existentes: set[str]
     use_logo_thumbnails: bool = True
-    # Decision D1: move build timestamp into assets/build-meta.js (deterministic HTML)
-    use_build_meta_js: bool = True
-    # Decision D2: fix legacy broken internal links D1-D3
-    fix_broken_links: bool = True
 
     # Precomputed indices (populated in __post_init__)
     temporada_actual: str = field(init=False)
@@ -362,8 +358,7 @@ class SiteContext:
             if e.nombre_macedonio and e.codigo_iso and e.nombre_macedonio not in self.iso_by_mk:
                 self.iso_by_mk[e.nombre_macedonio] = e.codigo_iso.lower()
 
-        # Generated match IDs (same filter as R/13 match loop: non-cancelled OR official result, non-scheduled, has goals or official)
-        # Let's check exact match generation filter in R/13!
+        # Generated match IDs (non-cancelled OR official result, non-scheduled, has goals or official)
         self.generated_match_ids = {
             str(p["id_partido"])
             for p in self.pipe.partidos_df
@@ -404,7 +399,7 @@ class SiteContext:
                 subs.add("golmanki")
             self.generated_comp_subpages[cid] = subs
 
-        # Cross-role links (player <-> staff <-> referee) matching R/13:4162-4215
+        # Cross-role links (player <-> staff <-> referee)
         non_sched_match_ids = {
             str(p["id_partido"])
             for p in self.pipe.partidos_df
@@ -460,7 +455,7 @@ class SiteContext:
             (str(nm).strip(), pt.lower()) for nm, pt in dicts.person_links_exclude
         }
 
-        # Goal team fallback by (competicion_id, id) matching R/13:74-126
+        # Goal team fallback by (competicion_id, id)
         conv = dicts.mapa_conversiones
         fallback_teams: dict[tuple[str, str], list[str]] = defaultdict(list)
         for g in self.pipe.goles_df_unificado:

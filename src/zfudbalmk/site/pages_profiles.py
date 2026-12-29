@@ -1,7 +1,4 @@
-"""Generators for referee (sudii/), stadium (stadioni/), and staff (staff/) profile pages.
-
-Matches R/13_html_generation.R lines 6119-6896.
-"""
+"""Generators for referee (sudii/), stadium (stadioni/), and staff (staff/) profile pages."""
 
 from __future__ import annotations
 
@@ -79,9 +76,7 @@ def _match_score_and_link(
 
     pid = partido.get("id_partido")
     pid_s = str(pid) if pid is not None else ""
-    has_link = (not is_cancelled or is_official) and bool(pid_s)
-    if ctx.fix_broken_links and has_link and pid_s not in ctx.generated_match_ids:
-        has_link = False
+    has_link = (not is_cancelled or is_official) and bool(pid_s) and pid_s in ctx.generated_match_ids
     href = pjoin("..", CARPETAS["partidos"], f"{pid_s}.html") if has_link else None
     return is_cancelled, is_official, href, res_html
 
@@ -358,7 +353,7 @@ def render_stadium_page(ctx: SiteContext, est_mk: str, id_e: str) -> str:
     est_name_spans = entity_name_spans(ctx, est_mk)
     est_rows = ctx.estadios_by_name.get(est_mk, [])
 
-    # Build historial rows matching R/13:6358-6375
+    # Build match history rows
     historial: list[dict[str, Any]] = []
     for er in est_rows:
         mid = er.get("id_partido")

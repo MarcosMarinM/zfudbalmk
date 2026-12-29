@@ -1,7 +1,4 @@
-"""Generators for competition hubs and all subpages in natprevaruvanja/.
-
-Matches R/13_html_generation.R lines 1675-3255 and R/08_functions.R lines 1609-1657.
-"""
+"""Generators for competition hubs and all subpages in natprevaruvanja/."""
 
 from __future__ import annotations
 
@@ -24,7 +21,7 @@ from ..text.minutes import calcular_minuto_sort, formatear_minuto_partido
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
 from .context import ARCHIVOS, CARPETAS, SiteContext
-from .escape import escape_html_attr, escape_html_text, json_dumps_r
+from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
     comp_name_spans,
     crear_migas_pan,
@@ -260,7 +257,7 @@ def renderizar_chips_forma_clasificacion(
     forma_rows: list[dict[str, Any]],
     path_to_root: str = "..",
 ) -> str:
-    """Exact port of R/08_functions.R::renderizar_chips_forma_clasificacion (L1609-1657)."""
+    """Render compact W/D/L recent-form chips for a league standings row."""
     n_show = min(len(forma_rows), 5)
     chips: list[str] = []
     t_key_map = {"W": "form_w", "D": "form_d", "L": "form_l"}
@@ -287,7 +284,7 @@ def renderizar_chips_forma_clasificacion(
 
         id_p = row_m.get("id_partido")
         id_s = str(id_p).strip() if id_p is not None else ""
-        has_link = bool(id_s) and (not ctx.fix_broken_links or id_s in ctx.generated_match_ids)
+        has_link = bool(id_s) and id_s in ctx.generated_match_ids
         if has_link:
             href_p = pjoin(path_to_root, CARPETAS["partidos"], f"{id_s}.html")
             chips.append(
@@ -586,9 +583,7 @@ def _construir_cuadro_copa_html(
         has_pen = has_score and pl is not None and pv is not None
         pid = row_m.get("id_partido")
         pid_s = str(pid) if pid is not None else ""
-        has_link = bool(pid_s) and not is_prog and (not is_canc or is_ofic)
-        if ctx.fix_broken_links and has_link and pid_s not in ctx.generated_match_ids:
-            has_link = False
+        has_link = bool(pid_s) and not is_prog and (not is_canc or is_ofic) and pid_s in ctx.generated_match_ids
 
         winner_side: str | None = None
         if has_score:
@@ -948,9 +943,7 @@ def render_competition_pages(
             )
             time_block = f'<div class="comp-hub-match-time">{date_html}{stad_html}</div>' if (date_html or stad_html) else ""
 
-            is_clickable = not is_ph and not is_sched and not is_canc
-            if ctx.fix_broken_links and is_clickable and pid_s not in ctx.generated_match_ids:
-                is_clickable = False
+            is_clickable = not is_ph and not is_sched and not is_canc and pid_s in ctx.generated_match_ids
             w_cls = "comp-hub-match-row clickable" if is_clickable else "comp-hub-match-row"
             inner = (
                 f"{time_block}"
@@ -1026,7 +1019,7 @@ def render_competition_pages(
                     "share_label": t_html(ctx, "share_round"),
                 },
             }
-            scorers_snap_script = f'<script type="application/json" id="scorers-snapshot-data">{json_dumps_r(payload)}</script>'
+            scorers_snap_script = f'<script type="application/json" id="scorers-snapshot-data">{json_dumps_safe(payload)}</script>'
             scorers_share_btn = (
                 f'<button id="scorers-share-btn" class="comp-hub-share-btn" type="button">'
                 f'{_SHARE_SVG_SUBPAGE}<span>{t_html(ctx, "share_round")}</span></button>'
@@ -1163,7 +1156,7 @@ def render_competition_pages(
                     "share_label": t_html(ctx, "share_round"),
                 },
             }
-            st_snap_script = f'<script type="application/json" id="standings-snapshot-data">{json_dumps_r(st_payload)}</script>'
+            st_snap_script = f'<script type="application/json" id="standings-snapshot-data">{json_dumps_safe(st_payload)}</script>'
             st_share_btn = (
                 f'<button id="standings-share-btn" class="comp-hub-share-btn" type="button">'
                 f'{_SHARE_SVG_SUBPAGE}<span>{t_html(ctx, "share_round")}</span></button>'
@@ -1234,7 +1227,7 @@ def render_competition_pages(
                         "share_label": t_html(ctx, "share_round"),
                     },
                 }
-                gk_snap_script = f'<script type="application/json" id="goalkeepers-snapshot-data">{json_dumps_r(gk_payload)}</script>'
+                gk_snap_script = f'<script type="application/json" id="goalkeepers-snapshot-data">{json_dumps_safe(gk_payload)}</script>'
                 gk_share_btn = (
                     f'<button id="goalkeepers-share-btn" class="comp-hub-share-btn" type="button">'
                     f'{_SHARE_SVG_SUBPAGE}<span>{t_html(ctx, "share_round")}</span></button>'
@@ -1591,11 +1584,10 @@ def render_competition_pages(
             f"{standings_block_html}"
         )
 
-    # Decision D2 fix D3: only link subpages that actually exist
     hub_links = {
-        "goleadoras": nombre_archivo_goleadoras if (not ctx.fix_broken_links or has_scorers_sub) else None,
-        "tarjetas": nombre_archivo_sanciones if (not ctx.fix_broken_links or has_cards_sub) else None,
-        "porteras": nombre_archivo_porteras if (not ctx.fix_broken_links or has_goalkeepers_sub) else None,
+        "goleadoras": nombre_archivo_goleadoras if has_scorers_sub else None,
+        "tarjetas": nombre_archivo_sanciones if has_cards_sub else None,
+        "porteras": nombre_archivo_porteras if has_goalkeepers_sub else None,
         "clasificacion": nombre_archivo_clasif if bloque_html_clasif_hub else None,
     }
 
@@ -1629,7 +1621,7 @@ def render_competition_pages(
             "season": t_html(ctx, "player_season"),
         },
     }
-    script_hub = f'<script id="competition-hub-data" type="application/json">{json_dumps_r(hub_payload)}</script>'
+    script_hub = f'<script id="competition-hub-data" type="application/json">{json_dumps_safe(hub_payload)}</script>'
 
     cab_hub = _crear_cabecera_competicion(
         ctx, comp_info, editions_by_series, "hub",

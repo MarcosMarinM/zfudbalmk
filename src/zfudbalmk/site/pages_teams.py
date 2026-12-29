@@ -1,7 +1,4 @@
-"""Generator for club profile pages (timovi/<slug>.html) and historical alias redirect stubs.
-
-Matches R/13_html_generation.R lines 5036-6138.
-"""
+"""Generator for club profile pages (timovi/<slug>.html) and historical alias redirect stubs."""
 
 from __future__ import annotations
 
@@ -22,7 +19,7 @@ from ..text.collation import uca_root_sort_key
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
 from .context import ARCHIVOS, CARPETAS, SiteContext
-from .escape import escape_html_attr, escape_html_text, json_dumps_r
+from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
     comp_name_spans,
     crear_migas_pan,
@@ -187,7 +184,7 @@ class TeamSharedData:
 
 
 def build_team_shared_data(ctx: SiteContext) -> TeamSharedData:
-    """Precompute shared tables matching R/13_html_generation.R lines 5092-5350."""
+    """Precompute shared team-level match, player, and rivalry tables."""
     dicts = ctx.pipe.dictionaries
     continuity = dicts.club_continuity
     cancelled_ids = set(dicts.cancelled_competition_ids)
@@ -549,7 +546,7 @@ def _find_main_stadium(
 
 
 def list_teams_to_generate(ctx: SiteContext) -> list[str]:
-    """Return canonical club names to generate in timovi/ (matches R/13:5352-5356)."""
+    """Return canonical club names to generate in `timovi/`."""
     continuity = ctx.pipe.dictionaries.club_continuity
     skip_teams = set(ctx.stats.team_names_to_skip_mk)
     seen: set[str] = set()
@@ -592,7 +589,7 @@ def render_team_page(
     if (
         stad_slug
         and stad_slug not in ctx.stats.stadium_ids_to_skip
-        and (not ctx.fix_broken_links or stad_slug in ctx.generated_stadium_slugs)
+        and stad_slug in ctx.generated_stadium_slugs
     ):
         stad_href = pjoin("..", CARPETAS["estadios"], f"{stad_slug}.html")
 
@@ -904,7 +901,7 @@ def render_team_page(
         "rivals_recent_form": rivals_form_compact,
         "translations": shared.translations_list,
     }
-    script_team_json = f'<script id="team-page-data" type="application/json">{json_dumps_r(team_json_payload)}</script>'
+    script_team_json = f'<script id="team-page-data" type="application/json">{json_dumps_safe(team_json_payload)}</script>'
 
     # Formerly note
     formerly_html = ""
@@ -1177,7 +1174,7 @@ def render_team_page(
 
 
 def render_club_redirect_stubs(ctx: SiteContext) -> dict[str, str]:
-    """Generate HTML redirect stubs for historical club aliases matching R/13:6092-6115."""
+    """Generate HTML redirect stubs for historical club aliases."""
     continuity = ctx.pipe.dictionaries.club_continuity
     mapa_lat = ctx.pipe.dictionaries.mapa_nombres_latinos
     stubs: dict[str, str] = {}

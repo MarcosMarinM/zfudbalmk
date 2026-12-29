@@ -1,4 +1,4 @@
-"""5-level event ID resolution cascade matching R/10_data_processing.R:1702-1806."""
+"""5-level event ID resolution cascade for goals, cards, and penalties."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -24,13 +24,13 @@ class EventIdResolver:
     def __init__(self, apariciones: list[dict[str, Any]], dicts: Dictionaries) -> None:
         self._mapa_lat = dicts.mapa_nombres_latinos
 
-        # 1. id_mapping: (nombre_key, equipo_key) -> canonical_id (only if n_distinct(id) == 1)
+        # 1. id_mapping: (nombre_key, equipo_key) -> canonical_id (only if unique)
         by_nm_eq: dict[tuple[str, str], set[str]] = defaultdict(set)
-        # 2. id_mapping_dorsal: (id_partido, equipo_key, dorsal) -> list of distinct IDs (left_join can expand if >1!)
+        # 2. id_mapping_dorsal: (id_partido, equipo_key, dorsal) -> distinct IDs in appearance order
         by_p_eq_dorsal: dict[tuple[str, str, float], list[str]] = defaultdict(list)
-        # 3. id_mapping_partido_nombre: (id_partido, nombre_key) -> set of IDs (unique only)
+        # 3. id_mapping_partido_nombre: (id_partido, nombre_key) -> unique ID
         by_p_nm: dict[tuple[str, str], set[str]] = defaultdict(set)
-        # 4. id_mapping_partido_dorsal: (id_partido, dorsal) -> set of IDs (unique only)
+        # 4. id_mapping_partido_dorsal: (id_partido, dorsal) -> unique ID
         by_p_dorsal: dict[tuple[str, float], set[str]] = defaultdict(set)
 
         for ap in apariciones:
@@ -68,7 +68,12 @@ class EventIdResolver:
         *,
         team_col: str,
     ) -> list[dict[str, Any]]:
-        """Resolve `id` on goals/cards/penalties replicating R's exact 4-join + coalesce."""
+        """Resolve `id` on goals/cards/penalties with a strict 1:1 row mapping.
+
+        Never duplicates an event row even if two players share a shirt number in
+        a malformed match sheet; when the dorsal lookup is ambiguous, prefers
+        match-name (`c3`) or slug match (`c5`) before falling back to the first ID.
+        """
         out: list[dict[str, Any]] = []
         for ev in events:
             jug = ev.get("jugadora")
@@ -89,19 +94,29 @@ class EventIdResolver:
             c4 = self.id_mapping_partido_dorsal.get((mid, dorsal)) if (mid is not None and dorsal is not None) else None
             c5 = generar_id_seguro(jug, self._mapa_lat) if jug is not None else None
 
-            if c2_list and len(c2_list) > 1:
-                # Replicate R's left_join expansion if id_mapping_dorsal has >1 distinct ID for same (match, team, dorsal)
-                for c2 in c2_list:
-                    rec = dict(ev)
-                    rec.pop("id_jugadora", None)
-                    rec["id"] = c1 or c2 or c3 or c4 or c5
-                    out.append(rec)
+            if c1:
+                resolved_id: str | None = c1
+            elif c2_list and len(c2_list) == 1:
+                resolved_id = c2_list[0]
+            elif c2_list and len(c2_list) > 1:
+                # Ambiguous dorsal within same (match, team): disambiguate by c3 or slug match
+                if c3:
+                    resolved_id = c3
+                elif c5:
+                    slug_match = next(
+                        (cid for cid in c2_list if cid == c5 or cid.startswith(f"{c5}_")),
+                        None,
+                    )
+                    resolved_id = slug_match or c2_list[0]
+                else:
+                    resolved_id = c2_list[0]
             else:
-                c2 = c2_list[0] if c2_list else None
-                rec = dict(ev)
-                rec.pop("id_jugadora", None)
-                rec["id"] = c1 or c2 or c3 or c4 or c5
-                out.append(rec)
+                resolved_id = c3 or c4 or c5
+
+            rec = dict(ev)
+            rec.pop("id_jugadora", None)
+            rec["id"] = resolved_id
+            out.append(rec)
         return out
 
 

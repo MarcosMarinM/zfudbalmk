@@ -1,4 +1,4 @@
-"""HTML escaping, JSON serialization, and whitespace compaction matching R htmltools/jsonlite."""
+"""HTML escaping, script-safe JSON serialization, and HTML whitespace compaction."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ _RE_MULTI_NL = re.compile(r"\n{2,}")
 
 
 def escape_html_text(val: Any) -> str:
-    """Escape text content matching htmltools::htmlEscape(x, attribute = FALSE)."""
+    """Escape HTML text content."""
     if val is None:
         return ""
     s = str(val)
@@ -27,7 +27,7 @@ def escape_html_text(val: Any) -> str:
 
 
 def escape_html_attr(val: Any) -> str:
-    """Escape HTML attribute value matching htmltools::htmlEscape(x, attribute = TRUE)."""
+    """Escape an HTML attribute value."""
     if val is None:
         return ""
     s = escape_html_text(val)
@@ -60,14 +60,15 @@ def _normalize_for_json(obj: Any, *, digits: int | None = 4) -> Any:
     return str(obj)
 
 
-def json_dumps_r(obj: Any, *, digits: int | None = 4) -> str:
-    """Serialize to compact JSON matching jsonlite::toJSON(..., auto_unbox = TRUE)."""
+def json_dumps_safe(obj: Any, *, digits: int | None = 4) -> str:
+    """Serialize compact JSON safe for embedding inside HTML ``<script>`` tags."""
     norm = _normalize_for_json(obj, digits=digits)
-    return json.dumps(norm, ensure_ascii=False, separators=(",", ":"))
+    raw = json.dumps(norm, ensure_ascii=False, separators=(",", ":"))
+    return raw.replace("</", "<\\/")
 
 
 def compact_html_whitespace(html_str: str) -> str:
-    """Exact port of R/13_html_generation.R::compact_html_whitespace (L149-185)."""
+    """Strip leading indentation and collapse blank lines outside raw tags."""
     if not html_str:
         return html_str
 

@@ -1,4 +1,4 @@
-"""Cup round key inference matching R/08_functions.R::crear_mapa_claves_ronda_copa."""
+"""Cup round key inference for knockout brackets."""
 from __future__ import annotations
 
 import math
@@ -13,7 +13,7 @@ _RE_NUMERIC_ROUND = re.compile(r"^\d+$")
 
 
 def crear_mapa_claves_ronda_copa(partidos_comp: list[dict[str, Any]]) -> dict[str, str | None]:
-    """Exact port of R/08_functions.R::crear_mapa_claves_ronda_copa (L1331-1378)."""
+    """Map raw cup round names to canonical bracket stages (final, sf, qf, r16)."""
     if not partidos_comp:
         return {}
 

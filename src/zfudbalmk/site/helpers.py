@@ -1,4 +1,4 @@
-"""Shared HTML rendering helpers matching R/08_functions.R and R/13_html_generation.R."""
+"""Shared HTML rendering helpers, multilingual spans, navigation, and snapshot palettes."""
 from __future__ import annotations
 
 import math
@@ -14,7 +14,7 @@ from ..dictionaries import (
 from ..text.names import normalize_for_join, str_squish
 from ..text.slug import generar_id_seguro
 from .context import ARCHIVOS, CARPETAS, CDN_LOGOS_URL, SiteContext
-from .escape import escape_html_attr, escape_html_text, json_dumps_r
+from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .seo import (
     DEFAULT_DESCRIPTION,
     DEFAULT_OG_IMAGE_ALT,
@@ -114,7 +114,7 @@ def render_multilang_spans(
     *,
     is_html: bool = False,
 ) -> str:
-    """Exact port of R/08_functions.R::render_multilang_spans (collapses identical Latin variants to .lang-lat)."""
+    """Render multilingual `<span>` markup, collapsing identical Latin variants to `.lang-lat`."""
     lat_langs = [lg for lg in langs if lg != "mk"]
     if "mk" in vals_by_lang and len(lat_langs) >= 2 and all(lg in vals_by_lang for lg in lat_langs):
         lat_vals = [str(vals_by_lang[lg] or "") for lg in lat_langs]
@@ -460,7 +460,7 @@ def render_person_role_links(
     current_role: str,
     path_to_root: str = "..",
 ) -> str:
-    """Exact port of R/13_html_generation.R::render_person_role_links (L4218-4258)."""
+    """Render cross-role profile links (player <-> staff <-> referee)."""
     if not person_mk or not str(person_mk).strip():
         return ""
     nm = str(person_mk).strip()
@@ -500,7 +500,7 @@ def ordenar_nombres_club_cronologico(
     names_used: list[str],
     canon_mk: str,
 ) -> list[str]:
-    """Exact port of R/13_html_generation.R::ordenar_nombres_club_cronologico (L4260-4267)."""
+    """Order historical and canonical club names chronologically."""
     u: list[str] = []
     seen: set[str] = set()
     for nm in names_used:
@@ -519,7 +519,7 @@ def ordenar_nombres_club_cronologico(
 
 
 def render_club_spans_unificados(ctx: SiteContext, names_ordered: list[str]) -> str:
-    """Exact port of R/13_html_generation.R::render_club_spans_unificados (L4269-4273)."""
+    """Render ordered club names joined with ` / ` as multilingual spans."""
     if len(names_ordered) <= 1:
         return entity_name_spans(ctx, names_ordered[0] if names_ordered else "")
     parts = [
@@ -583,7 +583,7 @@ def _es_categoria_mladinska_nav(cat_raw: str, comp_name: str, full_mk: str) -> b
 
 
 def crear_barra_navegacion(ctx: SiteContext, path_to_root: str = ".", current_page_id: str = "home") -> str:
-    """Cached port of R/08_functions.R::crear_barra_navegacion (rendered ONCE per (root, page_id))."""
+    """Render and cache the top navigation bar (rendered once per `(root, page_id)`)."""
     cache_key = (path_to_root, current_page_id)
     cached = ctx.nav_cache.get(cache_key)
     if cached is not None:
@@ -786,8 +786,6 @@ def crear_footer_html(ctx: SiteContext, path_to_assets: str = ".") -> str:
     cached = ctx.footer_cache.get(path_to_assets)
     if cached is not None:
         return cached
-    iso_ts = "" if ctx.use_build_meta_js else ctx.clock.build_timestamp_iso()
-    display_ts = "" if ctx.use_build_meta_js else ctx.clock.build_timestamp_mk()
     clock_svg = '<svg class="site-footer-clock" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>'
     about_href = pjoin(path_to_assets, f"{ARCHIVOS['about']}.html")
     html = (
@@ -796,7 +794,7 @@ def crear_footer_html(ctx: SiteContext, path_to_assets: str = ".") -> str:
         '<div class="site-footer-updated">'
         f"{clock_svg}"
         f'<span class="site-footer-updated-label">{t_html(ctx, "footer_last_updated")}</span> '
-        f'<time id="site-last-updated" datetime="{escape_html_attr(iso_ts)}">{escape_html_text(display_ts)}</time>'
+        '<time id="site-last-updated" datetime=""></time>'
         "</div>"
         f'<div class="site-footer-source">{t_html(ctx, "footer_data_source")}</div>'
         "</div>"
@@ -826,7 +824,7 @@ def crear_pagina_html(
     textos = ctx.pipe.dictionaries.textos
 
     def _lang_json(key: str, fb: str) -> str:
-        return json_dumps_r({lg: textos.get(lg, {}).get(key) or fb for lg in langs})
+        return json_dumps_safe({lg: textos.get(lg, {}).get(key) or fb for lg in langs})
 
     resolved_title = (
         title_by_lang["mk"] if (title_by_lang and title_by_lang.get("mk")) else titulo_pagina
@@ -871,7 +869,7 @@ def crear_pagina_html(
         json_ld_script=json_ld_str,
         anti_fouc_script=_ANTI_FOUC_SCRIPT,
         style_href=escape_html_attr(pjoin(path_to_assets, CARPETAS["assets"], "style.css")),
-        page_title_attr=escape_html_attr(json_dumps_r(title_by_lang)) if title_by_lang else None,
+        page_title_attr=escape_html_attr(json_dumps_safe(title_by_lang)) if title_by_lang else None,
         search_results_attr=escape_html_attr(_lang_json("search_results_for", "Search results for")),
         no_search_results_attr=escape_html_attr(_lang_json("no_search_results", "No results")),
         search_prompt_attr=escape_html_attr(_lang_json("search_prompt", "Enter at least 2 characters")),
@@ -885,18 +883,14 @@ def crear_pagina_html(
         main_content_html=contenido_principal,
         footer_html=crear_footer_html(ctx, path_to_assets=path_to_assets),
         script_href=escape_html_attr(pjoin(path_to_assets, CARPETAS["assets"], "script.js")),
-        build_meta_href=(
-            escape_html_attr(pjoin(path_to_assets, CARPETAS["assets"], "build-meta.js"))
-            if ctx.use_build_meta_js
-            else None
-        ),
+        build_meta_href=escape_html_attr(pjoin(path_to_assets, CARPETAS["assets"], "build-meta.js")),
         body_extra_html=body_extra_html,
         sw_href="/sw.js",
     )
 
 
 # ---------------------------------------------------------------------------
-# Snapshot card color palettes (exact port of R/08_functions.R:149-236)
+# Snapshot card color palettes
 # ---------------------------------------------------------------------------
 def tema_tarjeta_partido(competicion_nombre: str | None) -> dict[str, str]:
     nm = str(competicion_nombre or "").lower()

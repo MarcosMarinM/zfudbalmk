@@ -1,4 +1,4 @@
-"""Club continuity resolution and historical name mapping matching R/08_functions.R."""
+"""Club continuity resolution and historical name mapping."""
 from __future__ import annotations
 
 import re

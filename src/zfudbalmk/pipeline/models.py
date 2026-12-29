@@ -10,7 +10,7 @@ from ..overrides import OverridesBundle
 
 @dataclass
 class PipelineResult:
-    """All master tables produced by R/10_data_processing.R (exact column parity)."""
+    """All master tables produced by the data processing pipeline."""
 
     dictionaries: Dictionaries
     overrides: OverridesBundle

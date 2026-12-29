@@ -21,16 +21,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-rds = [
-    "rdata>=0.11",
-    "pandas>=2.2",
-]
 dev = [
     "pytest>=8.2",
     "pytest-xdist>=3.6",
     "hypothesis>=6.100",
-    "rdata>=0.11",
-    "pandas>=2.2",
     "ruff>=0.6",
 ]
 
@@ -46,7 +40,6 @@ zfudbalmk = ["db/*.sql"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "parity: parity checks against R golden snapshot",
     "slow: slow integration checks",
 ]
 

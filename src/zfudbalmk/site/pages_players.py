@@ -1,7 +1,4 @@
-"""Generator for individual player profile pages (igracki/<id>.html).
-
-Matches R/13_html_generation.R lines 4280-5035.
-"""
+"""Generator for individual player profile pages (igracki/<id>.html)."""
 
 from __future__ import annotations
 
@@ -677,9 +674,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
             t_pl = ctx.tarjetas_by_match_player.get((mid_s, id_j), ()) if mid_s else ()
 
             is_canc = row_m["es_cancelado"] and not row_m["es_resultado_oficial"]
-            has_link = bool(mid_s) and not is_canc
-            if ctx.fix_broken_links and has_link and mid_s not in ctx.generated_match_ids:
-                has_link = False
+            has_link = bool(mid_s) and not is_canc and mid_s in ctx.generated_match_ids
             row_cls = "match-list-row cancelled" if is_canc else ("match-list-row clickable-row" if has_link else "match-list-row")
 
             score_suf = "*" if row_m["es_resultado_oficial"] else ""

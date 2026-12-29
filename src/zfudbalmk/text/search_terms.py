@@ -1,4 +1,4 @@
-"""Search-term normalizer matching R/08_functions.R::generar_terminos_busqueda."""
+"""Search-term normalizer for multilingual client-side indexing."""
 from __future__ import annotations
 
 _SEARCH_CYR_TABLE = str.maketrans(
@@ -115,7 +115,7 @@ _DOUBLES: tuple[tuple[str, str], ...] = (
 
 
 def generar_terminos_busqueda(nombre: str | None) -> str:
-    """Exact port of R/08_functions.R::generar_terminos_busqueda (L21-86)."""
+    """Normalize a string into space-separated ASCII search tokens."""
     if nombre is None or nombre.strip() == "":
         return ""
     # R's tolower() uses 1:1 Unicode case folding (U+0130 İ -> 'i', not 'i\u0307').

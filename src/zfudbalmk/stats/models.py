@@ -7,7 +7,7 @@ from typing import Any
 
 @dataclass
 class StatsResult:
-    """All aggregated datasets matching R/11_aggregated_datasets.R and R/13 (archive/champions/records)."""
+    """All aggregated datasets, archive tables, champions, and records."""
 
     jugadoras_stats_df: list[dict[str, Any]]
     stats_clasificacion_por_comp_df: list[dict[str, Any]]
@@ -29,7 +29,7 @@ class StatsResult:
     referee_ids_to_skip: list[str] = field(default_factory=list)
     stadium_ids_to_skip: list[str] = field(default_factory=list)
     staff_names_to_skip: list[str] = field(default_factory=list)
-    # Archive, champions & records (from R/13_html_generation.R)
+    # Archive, champions & records
     competiciones_archivo: list[dict[str, Any]] = field(default_factory=list)
     champions: list[dict[str, Any]] = field(default_factory=list)
     rec_partidos_base: list[dict[str, Any]] = field(default_factory=list)

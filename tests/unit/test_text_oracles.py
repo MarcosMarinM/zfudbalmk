@@ -1,12 +1,12 @@
-"""Oracle tests verifying 100% parity for clock and text utilities against R golden oracles."""
+"""Unit tests for clock, text normalization, transliteration, minutes, collation, and safe JSON."""
 from __future__ import annotations
 
-import json
-from pathlib import Path
+from datetime import date
 
 import pytest
 
 from zfudbalmk.clock import Clock, obtener_temporada_actual
+from zfudbalmk.site.escape import escape_html_attr, escape_html_text, json_dumps_safe
 from zfudbalmk.text import (
     calcular_minuto_sort,
     cyr_to_lat_diacritics,
@@ -20,119 +20,106 @@ from zfudbalmk.text import (
     sort_mk,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-ORACLES_DIR = REPO_ROOT / "golden" / "oracles"
-GOLDEN_DATA_DIR = REPO_ROOT / "golden" / "data"
+
+def test_generar_id_seguro_cyrillic_and_diacritics() -> None:
+    assert generar_id_seguro(None) is None
+    assert generar_id_seguro("Скопје 2014") == "skopje_2014"
+    assert generar_id_seguro("Љуботен") == "ljuboten"
+    assert generar_id_seguro("Ѓорѓиоска Блажеска") == "gjorgjioska_blazeska"
+    assert generar_id_seguro("АС Јунајтед", {"ас јунајтед": "AS United"}) == "as_united"
+    # Turkish dotless ı, dotted İ, Welsh ŵ/ŷ, Polish ż
+    assert generar_id_seguro("Aleyna Yıldız") == "aleyna_yildiz"
+    assert generar_id_seguro("Sevim İlyaz") == "sevim_ilyaz"
+    assert generar_id_seguro("Aŵ Bŷ Cż") == "aw_by_cz"
+    assert generar_id_seguro("  Foo / Bar  ") == "foo_bar"
 
 
-def _read_jsonl(path: Path) -> list[dict]:
-    with path.open("r", encoding="utf-8") as fh:
-        return [json.loads(line) for line in fh if line.strip()]
+def test_latin_to_cyrillic_and_back() -> None:
+    assert is_latin("Skopje") is True
+    assert is_latin("Скопје") is False
+    assert is_latin("12345") is False
+    assert latin_to_cyrillic_pipeline("Skopje") == "Скопје"
+    assert latin_to_cyrillic_pipeline("Ljuboten") == "Љуботен"
+    assert cyr_to_lat_diacritics("Каменица Саса") == "Kamenica Sasa"
+    assert cyr_to_lat_diacritics("Шкендија") == "Škendija"
+    assert cyr_to_lat_diacritics("Љуботен") == "Ljuboten"
 
 
-_SKIP_NO_ORACLES = pytest.mark.skipif(not ORACLES_DIR.exists(), reason="R golden oracles not present")
+def test_generar_terminos_busqueda() -> None:
+    terms = generar_terminos_busqueda("Шкендија Тетово")
+    assert "skendija" in terms
+    assert "tetovo" in terms
+    assert generar_terminos_busqueda("Aleyna Yıldız") != ""
 
 
-@pytest.mark.parity
-@_SKIP_NO_ORACLES
-def test_generar_id_seguro_oracle() -> None:
-    mapa_lat = json.loads((GOLDEN_DATA_DIR / "mapa_nombres_latinos.json").read_text(encoding="utf-8"))
-    rows = _read_jsonl(ORACLES_DIR / "generar_id_seguro.jsonl")
-    assert len(rows) == 4855
-    diffs = []
-    for r in rows:
-        got = generar_id_seguro(r["input"], mapa_lat)
-        if got != r["output"]:
-            diffs.append((r["input"], r["output"], got))
-    assert diffs == [], f"{len(diffs)} diffs, first 10: {diffs[:10]}"
+def test_minutes_formatting_sorting_and_extra_time() -> None:
+    assert formatear_minuto_partido(None) == "По натпреварот"
+    assert formatear_minuto_partido(45) == "45"
+    assert formatear_minuto_partido(451) == "45+1"
+    assert formatear_minuto_partido(904) == "90+4"
+    assert formatear_minuto_partido(9012) == "90+12"
+    # Extra-time 3-digit stoppage bases
+    assert formatear_minuto_partido(1051) == "105+1"
+    assert formatear_minuto_partido(10512) == "105+12"
+    assert formatear_minuto_partido(1202) == "120+2"
+
+    assert calcular_minuto_sort(None) == 999.0
+    assert calcular_minuto_sort(90) == 90.0
+    assert calcular_minuto_sort(904) == pytest.approx(90.004)
+    assert calcular_minuto_sort(1051) == pytest.approx(105.001)
+    assert calcular_minuto_sort(1202) == pytest.approx(120.002)
+    assert calcular_minuto_sort(105) < calcular_minuto_sort(1051) < calcular_minuto_sort(106)
+    assert calcular_minuto_sort(120) < calcular_minuto_sort(1202) < calcular_minuto_sort(None)
+
+    assert minuto_jugado_descanso(31, 60) == 30
+    assert minuto_jugado_descanso(41, 80) == 40
+    assert minuto_jugado_descanso(46, 90) == 45
+    assert minuto_jugado_descanso(47, 90) == 47
+    assert minuto_jugado_descanso(None, 90) is None
 
 
-@pytest.mark.parity
-@_SKIP_NO_ORACLES
-def test_latin_to_cyrillic_pipeline_oracle() -> None:
-    rows = _read_jsonl(ORACLES_DIR / "latin_to_cyrillic.jsonl")
-    assert len(rows) == 4942
-    diffs_is = []
-    diffs_out = []
-    for r in rows:
-        inp = r["input"]
-        if is_latin(inp) != r["is_latin"]:
-            diffs_is.append((inp, r["is_latin"], is_latin(inp)))
-        got = latin_to_cyrillic_pipeline(inp)
-        if got != r["out_10"]:
-            diffs_out.append((inp, r["out_10"], got))
-    assert diffs_is == [], f"{len(diffs_is)} is_latin diffs, first 10: {diffs_is[:10]}"
-    assert diffs_out == [], f"{len(diffs_out)} out_10 diffs, first 10: {diffs_out[:10]}"
+def test_mk_collation_order() -> None:
+    sample = ["Шкендија", "Атлетико", "Љуботен", "Ѓорче", "Борец", "Џи-Џи", "Вардар"]
+    ordered = sort_mk(sample)
+    assert ordered.index("Атлетико") < ordered.index("Борец") < ordered.index("Вардар")
+    assert ordered.index("Вардар") < ordered.index("Ѓорче") < ordered.index("Љуботен")
+    assert ordered.index("Љуботен") < ordered.index("Џи-Џи") < ordered.index("Шкендија")
 
 
-@pytest.mark.parity
-@_SKIP_NO_ORACLES
-def test_generar_terminos_busqueda_oracle() -> None:
-    rows = _read_jsonl(ORACLES_DIR / "generar_terminos_busqueda.jsonl")
-    assert len(rows) == 9173
-    diffs = []
-    for r in rows:
-        got = generar_terminos_busqueda(r["input"])
-        if got != r["output"]:
-            diffs.append((r["input"], r["output"], got))
-    assert diffs == [], f"{len(diffs)} diffs, first 10: {diffs[:10]}"
+def test_temporada_actual_boundary() -> None:
+    assert obtener_temporada_actual(date(2026, 7, 31)) == "25/26"
+    assert obtener_temporada_actual(date(2026, 8, 1)) == "26/27"
+    assert Clock.fixed("2026-12-28T12:00:00+01:00").current_season() == "26/27"
 
 
-@pytest.mark.parity
-@_SKIP_NO_ORACLES
-def test_cyr_to_lat_diacritics_oracle() -> None:
-    rows = _read_jsonl(ORACLES_DIR / "cyr_to_lat_diacritics.jsonl")
-    assert len(rows) == 4451
-    diffs = []
-    for r in rows:
-        got = cyr_to_lat_diacritics(r["input"])
-        if got != r["output"]:
-            diffs.append((r["input"], r["output"], got))
-    assert diffs == [], f"{len(diffs)} diffs, first 10: {diffs[:10]}"
-
-
-@pytest.mark.parity
-@_SKIP_NO_ORACLES
-def test_minutes_oracle() -> None:
-    rows = _read_jsonl(ORACLES_DIR / "minutes.jsonl")
-    assert len(rows) == 117
-    for r in rows:
-        m = r["minuto"]
-        assert formatear_minuto_partido(m) == r["formatted"], r
-        assert calcular_minuto_sort(m) == pytest.approx(r["sort_val"]), r
-        assert minuto_jugado_descanso(m, 60) == r["descanso_60"], r
-        assert minuto_jugado_descanso(m, 80) == r["descanso_80"], r
-        assert minuto_jugado_descanso(m, 90) == r["descanso_90"], r
-
-
-@pytest.mark.parity
-@_SKIP_NO_ORACLES
-def test_mk_collation_oracle() -> None:
-    data = json.loads((ORACLES_DIR / "mk_collation.json").read_text(encoding="utf-8"))
-    for key in ("edges_sorted_mk", "clubs_sorted_mk", "players_sorted_mk"):
-        expected = data[key]
-        # Reverse before sorting to ensure sort actually works rather than preserving input order
-        got = sort_mk(list(reversed(expected)))
-        if got != expected:
-            for i, (e, g) in enumerate(zip(expected, got, strict=True)):
-                if e != g:
-                    pytest.fail(f"{key} mismatch at index {i}: expected={e!r}, got={g!r}")
-
-
-@pytest.mark.parity
-@_SKIP_NO_ORACLES
-def test_temporada_actual_oracle() -> None:
-    rows = _read_jsonl(ORACLES_DIR / "temporada_actual.jsonl")
-    assert len(rows) == 13
-    for r in rows:
-        clk = Clock.fixed(r["date"])
-        assert clk.current_season() == r["season"], r
-        assert obtener_temporada_actual(clk.today) == r["season"], r
-
-
-def test_reordenar_nombre_idempotente_parity_bug_d9() -> None:
+def test_reordenar_nombre_idempotente_two_and_three_word_names() -> None:
     assert reordenar_nombre_idempotente(None) is None
     assert reordenar_nombre_idempotente("Ангела") == "Ангела"
     assert reordenar_nombre_idempotente("Стојанова Ана") == "Ана Стојанова"
-    # Multi-word: last token moves to front
+
+    # 3-word SURNAME FIRST1 FIRST2 -> FIRST1 FIRST2 SURNAME
+    assert reordenar_nombre_idempotente("Цветкоска Ана Марија") == "Ана Марија Цветкоска"
+    assert reordenar_nombre_idempotente("Здравковска Ана Марија") == "Ана Марија Здравковска"
+    assert reordenar_nombre_idempotente("Марковска Симона Јована") == "Симона Јована Марковска"
+    assert reordenar_nombre_idempotente("Горгиоски Киара Викторија") == "Киара Викторија Горгиоски"
+    assert reordenar_nombre_idempotente("Зврлевска Јана Љуба") == "Јана Љуба Зврлевска"
+    assert reordenar_nombre_idempotente("Шаханска Роксана Владимирова") == "Роксана Владимирова Шаханска"
+
+    # 3-word SURNAME1 SURNAME2 FIRST -> FIRST SURNAME1 SURNAME2
+    assert reordenar_nombre_idempotente("Ѓорѓиоска Блажеска Јована") == "Јована Ѓорѓиоска Блажеска"
+    assert reordenar_nombre_idempotente("Соклевска Илиевски Елена") == "Елена Соклевска Илиевски"
+    assert reordenar_nombre_idempotente("Спиркоска Тофилоска Весна") == "Весна Спиркоска Тофилоска"
+    assert reordenar_nombre_idempotente("Илиева Кочанковска Анастасија") == "Анастасија Илиева Кочанковска"
+    assert reordenar_nombre_idempotente("Поп Костов Илија") == "Илија Поп Костов"
     assert reordenar_nombre_idempotente("А Б В") == "В А Б"
+
+
+def test_html_and_script_safe_json_escaping() -> None:
+    assert escape_html_text("A & <B>") == "A &amp; &lt;B&gt;"
+    assert escape_html_attr('x="1"\'2\'') == "x=&quot;1&quot;&#39;2&#39;"
+
+    dumped = json_dumps_safe({"x": "</script><script>alert(1)</script>", "n": 3.0, "bad": float("nan")})
+    assert "</script>" not in dumped
+    assert "<\\/script>" in dumped
+    assert '"n":3' in dumped
+    assert '"bad":null' in dumped

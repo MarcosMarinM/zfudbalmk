@@ -1,4 +1,4 @@
-"""Safe URL/filename slug generator matching R/08_functions.R::generar_id_seguro."""
+"""Safe URL/filename slug generator."""
 from __future__ import annotations
 
 import re
@@ -38,9 +38,6 @@ MAP_ID_PLAIN: dict[str, str] = {
     "\u0448": "s",
 }
 
-# PARITY-BUG-D10: preserves R's exact diacritic map including `\u017bc` -> `z`
-# (2-char key instead of `\u017c`), `\u0177` -> `w` (ŷ -> w instead of ŵ), and
-# omitting Turkish dotless `ı` (`\u0131`), which gets stripped by `[^a-z0-9_-]+`.
 MAP_LATIN_DIACRITICS: dict[str, str] = {
     "\u00e0": "a",
     "\u00e1": "a",
@@ -73,6 +70,7 @@ MAP_LATIN_DIACRITICS: dict[str, str] = {
     "\u00ef": "i",
     "\u012b": "i",
     "\u012f": "i",
+    "\u0131": "i",
     "\u0137": "k",
     "\u013a": "l",
     "\u013c": "l",
@@ -107,16 +105,17 @@ MAP_LATIN_DIACRITICS: dict[str, str] = {
     "\u016b": "u",
     "\u016f": "u",
     "\u0171": "u",
-    "\u0177": "w",  # PARITY-BUG-D10
+    "\u0175": "w",
+    "\u0177": "y",
     "\u00fd": "y",
     "\u00ff": "y",
     "\u017e": "z",
     "\u017a": "z",
-    "\u017bc": "z",  # PARITY-BUG-D10
+    "\u017c": "z",
 }
 
 _MAP_ID_PLAIN_TABLE = str.maketrans(MAP_ID_PLAIN)
-_SINGLE_CHAR_DIACRITICS = str.maketrans({k: v for k, v in MAP_LATIN_DIACRITICS.items() if len(k) == 1})
+_SINGLE_CHAR_DIACRITICS = str.maketrans(MAP_LATIN_DIACRITICS)
 
 _RE_SPACES_SLASH = re.compile(r"[\s/]+")
 _RE_INVALID_ID = re.compile(r"[^a-z0-9_\-]+")
@@ -124,11 +123,16 @@ _RE_MULTI_UNDERSCORE = re.compile(r"_{2,}")
 _RE_EDGE_UNDERSCORE = re.compile(r"^_+|_+$")
 
 
+def _lower_latin(text: str) -> str:
+    # Handle Turkish dotted capital İ (`\u0130`) before `.lower()` to avoid trailing U+0307.
+    return text.replace("\u0130", "i").lower()
+
+
 def generar_id_seguro(
     nombre: str | None,
     mapa_nombres_latinos: Mapping[str, str] | None = None,
 ) -> str | None:
-    """Exact port of R/08_functions.R::generar_id_seguro (L93-146)."""
+    """Generate a URL- and filename-safe ASCII slug from a Cyrillic or Latin name."""
     if nombre is None:
         return None
     nombre_latin: str
@@ -136,16 +140,12 @@ def generar_id_seguro(
         clave = " ".join(nombre.split()).lower()
         matched = mapa_nombres_latinos.get(clave)
         if matched is not None and matched.strip() != "":
-            nombre_latin = matched.lower()
+            nombre_latin = _lower_latin(matched)
         else:
-            nombre_latin = nombre.lower().translate(_MAP_ID_PLAIN_TABLE)
+            nombre_latin = _lower_latin(nombre).translate(_MAP_ID_PLAIN_TABLE)
     else:
-        nombre_latin = nombre.lower().translate(_MAP_ID_PLAIN_TABLE)
+        nombre_latin = _lower_latin(nombre).translate(_MAP_ID_PLAIN_TABLE)
 
-    # Apply the 2-char PARITY-BUG-D10 pattern `\u017bc` -> `z` before single-char map
-    # (note: `\u017b` is uppercase Ż and lowercase `\u017c` is not in the single-char map).
-    if "\u017bc" in nombre_latin:
-        nombre_latin = nombre_latin.replace("\u017bc", "z")
     nombre_latin = nombre_latin.translate(_SINGLE_CHAR_DIACRITICS)
 
     s = _RE_SPACES_SLASH.sub("_", nombre_latin)

@@ -112,8 +112,13 @@ def run_pipeline_from_matches(
         matches, apariciones_dob, partidos_by_id, tarjetas_df, dicts
     )
 
-    # Step 10.4: Player bio data + ADE reconciliation + private approved bios overlay
-    posiciones_procesadas_df = process_player_bio(dicts, id_mapping_heuristic)
+    # Step 10.4: Player bio data + homonym-safe ADE reconciliation + private approved bios overlay
+    posiciones_procesadas_df = process_player_bio(
+        dicts,
+        id_mapping_heuristic,
+        apariciones=apariciones_dob,
+        partidos_by_id=partidos_by_id,
+    )
     if private_bios:
         posiciones_procesadas_df = merge_private_player_bios(
             posiciones_procesadas_df, private_bios, dicts

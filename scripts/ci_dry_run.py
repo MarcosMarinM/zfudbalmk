@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end local simulation of the Phase 5 CI/CD pipeline and rollback drill.
+"""End-to-end local simulation of the CI/CD pipeline and rollback drill.
 
 Validates and times every CI stage without touching production releases or Firebase:
 1. Snapshot creation (`VACUUM INTO` -> `db-cache.tar.gz` + `db-cache.meta.json`).

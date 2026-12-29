@@ -1,4 +1,4 @@
-"""Cyrillic <-> Latin transliteration helpers matching R/08_functions.R and R/10_data_processing.R."""
+"""Cyrillic <-> Latin transliteration helpers."""
 from __future__ import annotations
 
 import re
@@ -96,7 +96,7 @@ _PIPELINE_SIMPLE_TABLE = str.maketrans(
 
 @lru_cache(maxsize=16384)
 def is_latin(text: str | None) -> bool:
-    """Exact port of R/10_data_processing.R::is_latin (L33-39)."""
+    """Return True if the string contains Latin letters and no Cyrillic letters."""
     if text is None or text == "":
         return False
     return bool(_RE_IS_LATIN.search(text))
@@ -109,7 +109,7 @@ def _upper_if_lower(match: re.Match[str]) -> str:
 
 @lru_cache(maxsize=16384)
 def latin_to_cyrillic_pipeline(text: str | None) -> str | None:
-    """Exact port of R/10_data_processing.R::latin_to_cyrillic (L41-64)."""
+    """Transliterate a Latin Macedonian string into Cyrillic."""
     if text is None or text.strip() == "":
         return text
     s = text.lower()

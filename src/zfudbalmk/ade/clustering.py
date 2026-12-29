@@ -108,7 +108,7 @@ def es_categoria_menor(cat: str | None) -> bool:
 
 
 def es_ventana_fichajes(fecha_a: date | None, fecha_b: date | None) -> bool:
-    """Exact port of R/10_data_processing.R::es_ventana_fichajes (L1305-1319)."""
+    """Return True if the date falls inside a Macedonian football transfer window."""
     if fecha_a is None or fecha_b is None:
         return False
     ma, mb = fecha_a.month, fecha_b.month

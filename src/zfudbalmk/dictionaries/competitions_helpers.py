@@ -1,4 +1,4 @@
-"""Competition category, round ordering, and Baraz season helpers matching R/08_functions.R."""
+"""Competition category, round ordering, and Baraz season helpers."""
 from __future__ import annotations
 
 import math
@@ -9,7 +9,7 @@ from datetime import datetime
 from ..text.collation import uca_root_sort_key
 from ..text.names import str_squish
 
-# Category normalization regexes (R/08_functions.R:1286-1315)
+# Category normalization regexes
 _RE_CAT_POMALI_PETLINJA = re.compile(
     r"(\u043f\u043e\u043c\u0430\u043b\u0438|pomali).{0,10}(\u043f\u0435\u0442\u043b\u0438|petli)"
     r"|(\u043f\u0435\u0442\u043b\u0438|petli).{0,10}(\u043f\u043e\u043c\u0430\u043b\u0438|pomali)"
@@ -25,7 +25,7 @@ _RE_CAT_MLADINCI = re.compile(r"\u043c\u043b\u0430\u0434\u0438\u043d|mladin|yout
 _RE_CAT_DETSKA = re.compile(r"\u0434\u0435\u0442\u0441\u043a\u0430|kids?|child")
 _RE_CAT_SENIORI = re.compile(r"\u0441\u0435\u043d\u0438\u043e\u0440|senior")
 
-# Category key regexes (R/08_functions.R:1584-1602)
+# Category key regexes
 _RE_KEY_POMALI_PETLINJA = re.compile(
     r"\u043f\u043e\u043c\u0430\u043b\u0438\s*\u043f\u0435\u0442\u043b\u0438\u045a\u0430"
     r"|\u043f\u043e\u043c\u0430\u043b\u0438\s*\u043f\u0435\u0442\u043b\u0438\u043d\u0458\u0430"
@@ -65,7 +65,7 @@ def normalizar_categoria_competicion(
     categoria_raw: str | None,
     nombre_comp: str | None = "",
 ) -> str:
-    """Exact port of R/08_functions.R::normalizar_categoria_competicion (L1282-1316)."""
+    """Normalize a competition's age/tier category label."""
     cat_chr = str_squish(str(categoria_raw)) if categoria_raw is not None else ""
     comp_chr = str_squish(str(nombre_comp)) if nombre_comp is not None else ""
     assert cat_chr is not None and comp_chr is not None
@@ -94,7 +94,7 @@ def obtener_clave_categoria_partido(
     categoria: str | None,
     competicion_nombre: str | None,
 ) -> str:
-    """Exact port of R/08_functions.R::obtener_clave_categoria_partido (L1582-1603)."""
+    """Return the canonical category key (`senior`, `youth`, `cadet`, etc.) for a match."""
     if categoria is not None:
         cat_chr = str(categoria)
         if _RE_KEY_POMALI_PETLINJA.search(cat_chr):
@@ -129,7 +129,7 @@ def obtener_clave_categoria_partido(
 
 
 def es_competicion_copa(nombre_competicion: str | None) -> bool:
-    """Exact port of R/08_functions.R::es_competicion_copa (L1321-1324)."""
+    """Return True if the competition name denotes a cup competition."""
     if nombre_competicion is None:
         return False
     norm = " ".join(str(nombre_competicion).split()).lower()
@@ -137,7 +137,7 @@ def es_competicion_copa(nombre_competicion: str | None) -> bool:
 
 
 def jornada_order_key(jornada: str) -> float:
-    """Order key matching R/08_functions.R::ordenar_jornadas (L1393-1404)."""
+    """Return a chronological sort key for league round numbers and cup round labels."""
     if "1/64" in jornada:
         return 1.0
     if "1/32" in jornada:
@@ -163,7 +163,7 @@ def ordenar_jornadas(
     jornadas: Iterable[str | None],
     descendente: bool = False,
 ) -> list[str]:
-    """Exact port of R/08_functions.R::ordenar_jornadas (L1390-1413)."""
+    """Sort round labels chronologically (ascending or descending)."""
     valid = [str(j) for j in jornadas if j is not None]
     if descendente:
         return sorted(valid, key=lambda j: -jornada_order_key(j))
@@ -174,7 +174,7 @@ def ajustar_temporada_baraz(
     nombre_competicion: str | None,
     temporada: str | None,
 ) -> str | None:
-    """Exact port of R/10_data_processing.R::ajustar_temporada_baraz (L275-290)."""
+    """Adjust Baraz playoff season label so it aligns with the season it concludes."""
     if (
         nombre_competicion is not None
         and temporada is not None
@@ -212,7 +212,7 @@ def _parse_hora_seconds(val: str | None) -> float | None:
 
 
 def ordenar_partidos_jornada(rows: list[dict]) -> list[dict]:
-    """Exact port of R/08_functions.R::ordenar_partidos_jornada (L1424-1467)."""
+    """Sort matches within a round by date, kick-off time, and match ID."""
     if len(rows) <= 1:
         return list(rows)
 

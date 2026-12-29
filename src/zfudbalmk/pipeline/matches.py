@@ -1,4 +1,4 @@
-"""Build master `partidos_df` matching R/10_data_processing.R Steps 10.1.1 and 10.2."""
+"""Build master `partidos_df` with overrides, official/penalty results, cancellations, and DOB bounds."""
 from __future__ import annotations
 
 import re
@@ -138,7 +138,7 @@ def _shift_date_years(d: date | None, n: int | None) -> date | None:
     try:
         return date(y, d.month, d.day)
     except ValueError:
-        # Feb 29 -> Feb 28 in non-leap year (matches R/10:804-807)
+        # Feb 29 -> Feb 28 in non-leap year
         day = 28 if d.month == 2 else d.day
         return date(y, d.month, day)
 
@@ -160,7 +160,7 @@ def build_partidos_df(
     matches: list[dict[str, Any]],
     dicts: Dictionaries,
 ) -> list[dict[str, Any]]:
-    """Build master `partidos_df` matching R/10_data_processing.R Steps 10.1.1 & 10.2."""
+    """Build master `partidos_df` from normalized raw matches and dictionaries."""
     official_by_id = {e.id_partido: e for e in dicts.official_results}
     penalty_by_id = {e.id_partido: e for e in dicts.penalty_results}
     cancelled_ids_set = set(dicts.cancelled_matches_ids)
@@ -382,12 +382,11 @@ def build_partidos_df(
             bm = base_map.get(k_base) if k_base is not None else None
 
             cat = (em.categoria if em is not None else None) or (bm.categoria if bm is not None else None)
-            # PARITY-BUG-D11: literal fallback "vid_natprevaruvanje"
-            vid = (
-                (em.vid_natprevaruvanje if (em is not None and em.vid_natprevaruvanje is not None) else None)
-                or (bm.vid_natprevaruvanje if (bm is not None and bm.vid_natprevaruvanje is not None) else None)
-                or "vid_natprevaruvanje"
+            vid_raw = (
+                (em.vid_natprevaruvanje if (em is not None and em.vid_natprevaruvanje) else None)
+                or (bm.vid_natprevaruvanje if (bm is not None and bm.vid_natprevaruvanje) else None)
             )
+            vid = str_squish(vid_raw) if vid_raw else None
             min_age = (
                 em.min_age
                 if (em is not None and em.min_age is not None)
@@ -398,30 +397,51 @@ def build_partidos_df(
                 if (em is not None and em.max_age is not None)
                 else (bm.max_age if (bm is not None and bm.max_age is not None) else _DEFAULT_MAX_AGE_BY_CAT.get(cat or ""))
             )
-            dob_from = (
-                em.dob_from
-                if (em is not None and em.dob_from is not None)
-                else (bm.dob_from if bm is not None else None)
-            )
-            dob_to = (
-                em.dob_to
-                if (em is not None and em.dob_to is not None)
-                else (bm.dob_to if bm is not None else None)
-            )
-            ss_map = (
-                em.season_start
-                if (em is not None and em.season_start is not None)
-                else (bm.season_start if bm is not None else None)
-            )
             ss_target = _season_start_from_temporada(row.get("competicion_temporada"))
-            year_shift = (ss_target - ss_map) if (ss_target is not None and ss_map is not None) else None
+            cat_norm = normalizar_categoria_competicion(cat, row.get("competicion_nombre"))
+            is_youth = cat_norm in (
+                "\u041c\u043b\u0430\u0434\u0438\u043d\u0446\u0438",
+                "\u041c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0430",
+                "\u041a\u0430\u0434\u0435\u0442\u0438",
+                "\u041a\u0430\u0434\u0435\u0442\u0441\u043a\u0430",
+                "\u041f\u0435\u0442\u043b\u0438\u045a\u0430",
+                "\u041f\u043e\u043c\u0430\u043b\u0438 \u043f\u0435\u0442\u043b\u0438\u045a\u0430",
+            )
+
+            dob_from_val: date | None = None
+            dob_to_val: date | None = None
+            if em is not None and em.dob_from is not None:
+                shift_f = (
+                    ss_target - em.season_start
+                    if (ss_target is not None and em.season_start is not None)
+                    else 0
+                )
+                dob_from_val = _shift_date_years(em.dob_from, shift_f)
+            elif is_youth:
+                if ss_target is not None and max_age is not None:
+                    dob_from_val = date(ss_target - int(max_age), 1, 1)
+                elif bm is not None and bm.dob_from is not None and ss_target is not None and bm.season_start is not None:
+                    dob_from_val = _shift_date_years(bm.dob_from, ss_target - bm.season_start)
+
+            if em is not None and em.dob_to is not None:
+                shift_t = (
+                    ss_target - em.season_start
+                    if (ss_target is not None and em.season_start is not None)
+                    else 0
+                )
+                dob_to_val = _shift_date_years(em.dob_to, shift_t)
+            elif is_youth:
+                if ss_target is not None and min_age is not None:
+                    dob_to_val = date(ss_target - int(min_age), 12, 31)
+                elif bm is not None and bm.dob_to is not None and ss_target is not None and bm.season_start is not None:
+                    dob_to_val = _shift_date_years(bm.dob_to, ss_target - bm.season_start)
 
             row["categoria"] = cat
             row["vid_natprevaruvanje"] = vid
             row["min_age"] = min_age
             row["max_age"] = max_age
-            row["dob_from"] = _shift_date_years(dob_from, year_shift)
-            row["dob_to"] = _shift_date_years(dob_to, year_shift)
+            row["dob_from"] = dob_from_val
+            row["dob_to"] = dob_to_val
     else:
         for row in partidos:
             row["categoria"] = None

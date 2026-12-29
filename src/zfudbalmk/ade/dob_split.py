@@ -1,4 +1,4 @@
-"""DOB eligibility split matching R/10_data_processing.R:1597-1700 (including PARITY-BUG-D8)."""
+"""DOB eligibility split for distinguishing homonyms with incompatible youth DOB windows."""
 from __future__ import annotations
 
 import re
@@ -34,18 +34,16 @@ def apply_dob_eligibility_split(
     partidos_by_id: dict[str, dict[str, Any]],
     dicts: Dictionaries,
 ) -> tuple[list[dict[str, Any]], set[str]]:
-    """Apply Step 10.3.5 DOB eligibility split.
+    """Split a single player ID into base + base_2 when appearances violate all known DOBs.
 
-    Preserves PARITY-BUG-D8: when a player base_id maps to multiple DOBs in
-    igracki.xlsx, the many-to-many left join expands rows without deduplicating
-    `.dob_row`, matching R's exact `apariciones_df` output.
+    Always preserves a strict 1:1 row mapping (never duplicates appearance rows even
+    if igracki.xlsx contains multiple DOB entries for the same base_id).
     """
     bio_raw = dicts.jugadoras_bio_raw
     if not bio_raw:
         return apariciones, set()
 
     mapa_lat = dicts.mapa_nombres_latinos
-    # Build dob_jugadoras_map: base_id -> list[date] (deduplicated preserving order)
     dob_pairs_seen: set[tuple[str, date]] = set()
     dob_by_base: dict[str, list[date]] = defaultdict(list)
 
@@ -56,13 +54,12 @@ def apply_dob_eligibility_split(
         dob = _parse_dob(row.get("Date Of Birth"))
         if dob is None or fn_raw is None or sn_raw is None:
             continue
-        fn = str(fn_raw)
-        sn = str(sn_raw)
+        fn = str(fn_raw).strip()
+        sn = str(sn_raw).strip()
         if not fn or not sn:
             continue
         bio_valid.append((fn, sn, dob))
 
-    # Match R's bind_rows(First+Second, Second+First) ordering
     for fn, sn, dob in bio_valid:
         bid = generar_id_seguro(f"{fn} {sn}", mapa_lat)
         if bid and (bid, dob) not in dob_pairs_seen:
@@ -77,11 +74,14 @@ def apply_dob_eligibility_split(
     if not dob_by_base:
         return apariciones, set()
 
-    # Expand rows via many-to-many left join (PARITY-BUG-D8)
-    expanded: list[tuple[dict[str, Any], int, str, date | None, bool]] = []
-    dob_ok_any_by_row: dict[int, bool] = defaultdict(bool)
+    # Evaluate eligibility 1:1 per appearance row (no row duplication!)
+    row_meta: list[tuple[str, bool, bool]] = []
+    has_known_dob: dict[str, bool] = defaultdict(bool)
+    any_ok: dict[str, bool] = defaultdict(bool)
+    any_bad: dict[str, bool] = defaultdict(bool)
+    ids_per_base: dict[str, set[str]] = defaultdict(set)
 
-    for row_idx, ap in enumerate(apariciones, start=1):
+    for ap in apariciones:
         cur_id = str(ap["id"])
         base_id_row = _RE_TRAILING_SUFFIX.sub("", cur_id)
         p = partidos_by_id.get(ap["id_partido"])
@@ -90,31 +90,23 @@ def apply_dob_eligibility_split(
 
         dobs = dob_by_base.get(base_id_row)
         if not dobs:
-            # Unmatched in left_join -> dob is None -> dob_ok is True
-            dob_ok_any_by_row[row_idx] = True
-            expanded.append((ap, row_idx, base_id_row, None, True))
+            row_ok = True
+            known = False
         else:
-            for d in dobs:
-                ok = dob_from is None or dob_to is None or (dob_from <= d <= dob_to)
-                if ok:
-                    dob_ok_any_by_row[row_idx] = True
-                expanded.append((ap, row_idx, base_id_row, d, ok))
+            known = True
+            row_ok = any(
+                (dob_from is None or d >= dob_from) and (dob_to is None or d <= dob_to)
+                for d in dobs
+            )
 
-    # Group by base_id_row to compute .has_known_dob, .any_ok, .any_bad, .n_ids
-    has_known_dob: dict[str, bool] = defaultdict(bool)
-    any_ok: dict[str, bool] = defaultdict(bool)
-    any_bad: dict[str, bool] = defaultdict(bool)
-    ids_per_base: dict[str, set[str]] = defaultdict(set)
-
-    for ap, row_idx, base_id_row, d, _ in expanded:
-        if d is not None:
+        if known:
             has_known_dob[base_id_row] = True
-        row_ok = dob_ok_any_by_row[row_idx]
         if row_ok:
             any_ok[base_id_row] = True
         else:
             any_bad[base_id_row] = True
-        ids_per_base[base_id_row].add(str(ap["id"]))
+        ids_per_base[base_id_row].add(cur_id)
+        row_meta.append((base_id_row, row_ok, known))
 
     split_map: dict[str, str] = {}
     dob_split_player_ids: set[str] = set()
@@ -137,9 +129,9 @@ def apply_dob_eligibility_split(
             dob_split_player_ids.add(new_id)
 
     result: list[dict[str, Any]] = []
-    for ap, row_idx, base_id_row, _, _ in expanded:
+    for ap, (base_id_row, row_ok, _known) in zip(apariciones, row_meta, strict=True):
         rec = dict(ap)
-        if not dob_ok_any_by_row[row_idx] and base_id_row in split_map:
+        if not row_ok and base_id_row in split_map:
             rec["id"] = split_map[base_id_row]
         result.append(rec)
 

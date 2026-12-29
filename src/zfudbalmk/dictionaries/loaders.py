@@ -1,4 +1,4 @@
-"""Faithful dictionary readers matching R/08_functions.R, R/09_data_loading.R and R/10_data_processing.R."""
+"""Dictionary and configuration file loaders for zfudbalmk."""
 from __future__ import annotations
 
 import csv
@@ -210,20 +210,20 @@ def load_comps_ffm(root: Path) -> list[CompCategoryEntry]:
     for row in all_rows[1:]:
         kratko_val = row[2] if len(row) > 2 else None
         cat_val = row[15] if len(row) > 15 else None
-        kratko = str(kratko_val).strip() if kratko_val is not None else ""
-        cat = str(cat_val).strip() if cat_val is not None else ""
+        kratko = " ".join(str(kratko_val).split()) if kratko_val is not None else ""
+        cat = " ".join(str(cat_val).split()) if cat_val is not None else ""
         if not kratko or not cat or cat == "NA":
             continue
         vid_val = row[9] if len(row) > 9 else None
-        vid = str(vid_val).strip() if vid_val is not None else None
-        if vid == "":
-            vid = ""
+        vid = (" ".join(str(vid_val).split()) or None) if vid_val is not None else None
         min_age = _parse_float(row[21]) if len(row) > 21 else None
         max_age = _parse_float(row[22]) if len(row) > 22 else None
         dob_from = _parse_excel_date(row[24]) if len(row) > 24 else None
         dob_to = _parse_excel_date(row[25]) if len(row) > 25 else None
         season_raw = str(row[season_idx]).strip() if (season_idx is not None and len(row) > season_idx and row[season_idx] is not None) else None
         season_start = _season_to_start_year_comps(season_raw)
+        if dob_to is not None and season_start is not None and dob_to.year >= season_start:
+            dob_to = None
         raw_map.append(
             {
                 "kratko_ime": kratko,
@@ -338,7 +338,7 @@ def mapear_nombre_competicion_original(
     name: str | None,
     lookup: dict[str, str],
 ) -> str | None:
-    """Exact port of R/09_data_loading.R::mapear_nombre_competicion_original (L448-458)."""
+    """Map a competition display name back to its canonical FFM competition name."""
     if name is None or not lookup:
         return name
     key = _comp_lookup_clean_key(str(name))
@@ -364,7 +364,7 @@ def load_rangos_ids(root: Path) -> list[tuple[int, int]]:
 
 
 def load_dictionaries(root: Path) -> Dictionaries:
-    """Load all 22+ dictionary and config files faithfully matching R/08, R/09 and R/10."""
+    """Load all dictionary and configuration files from the repository root."""
     idiomas_soportados, textos = load_translations(root)
     estilos_clasificacion = load_classification_styles(root)
     mapa_categorias_competiciones = load_comps_ffm(root)
@@ -451,8 +451,7 @@ def load_dictionaries(root: Path) -> Dictionaries:
             mapa_correcciones_entidades[k] = v
 
     # 9.6.2 competitions.txt -> mapa_competiciones_nombres + lookup
-    # PARITY-NOTE: R/09_data_loading.R:404 checked Latin `"Кратко Ime"` instead of
-    # Cyrillic `"Кратко Име"`, so only competitions.txt populates this table.
+    # competitions.txt is the sole authoritative source for competition display names.
     mapa_competiciones_nombres: list[tuple[str, str]] = []
     mapa_competiciones_nombres_lookup: dict[str, str] = {}
     p_comp = root / "competitions.txt"
