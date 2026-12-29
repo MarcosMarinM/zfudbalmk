@@ -462,7 +462,7 @@
       btnDel.addEventListener("click", () => {
         prepareCommit(
           [{ path: "official_results.txt", intent: { op: "delete", id_partido: e.id_partido } }],
-          `admin: quitar oficial ${e.id_partido}`,
+          `admin: remove official result ${e.id_partido}`,
           { ok: true, errors: [], warnings: [] }
         );
       });
@@ -495,7 +495,7 @@
       btnDel.addEventListener("click", () => {
         prepareCommit(
           [{ path: "penalty_results.txt", intent: { op: "delete", id_partido: e.id_partido } }],
-          `admin: quitar penaltis ${e.id_partido}`,
+          `admin: remove penalty shootout ${e.id_partido}`,
           { ok: true, errors: [], warnings: [] }
         );
       });
@@ -534,7 +534,7 @@
               },
             },
           ],
-          `admin: quitar sanción ${e.equipo} (${e.competicion_temporada})`,
+          `admin: remove sanction ${e.equipo} (${e.competicion_temporada})`,
           { ok: true, errors: [], warnings: [] }
         );
       });
@@ -571,7 +571,7 @@
               },
             },
           ],
-          `admin: quitar retirada ${r.club} (${r.competicion})`,
+          `admin: remove withdrawal ${r.club} (${r.competicion})`,
           { ok: true, errors: [], warnings: [] }
         );
       });
@@ -594,7 +594,7 @@
       btn.addEventListener("click", () => {
         prepareCommit(
           [{ path: "cancelled_matches.txt", intent: { op: "delete_id", id_partido: mid } }],
-          `admin: restaurar partido cancelado ${mid}`,
+          `admin: restore cancelled match ${mid}`,
           { ok: true, errors: [], warnings: [] }
         );
       });
@@ -623,7 +623,7 @@
       btnDel.addEventListener("click", () => {
         prepareCommit(
           [{ path: "cancelled_competitions.txt", intent: { op: "delete", competicion_id: cid } }],
-          `admin: quitar competición cancelada ${cid}`,
+          `admin: remove cancelled competition ${cid}`,
           { ok: true, errors: [], warnings: [] }
         );
       });
@@ -684,7 +684,7 @@
   async function executePendingCommit() {
     if (!state.pendingCommit || !state.adapter) return;
     const { operations } = state.pendingCommit;
-    const msg = $("commit-message").value.trim() || "admin: actualización manual";
+    const msg = $("commit-message").value.trim() || "admin: manual update";
     const btn = $("btn-commit-confirm");
     btn.disabled = true;
     btn.textContent = "Aplicando...";
@@ -801,7 +801,7 @@
       if (note) {
         ops.push({ path: "referee_notes.txt", intent: { op: "upsert", id_partido: mid, note } });
       }
-      prepareCommit(ops, `admin: oficial ${mid} ${gl}-${gv}*`, val);
+      prepareCommit(ops, `admin: set official result ${mid} ${gl}-${gv}*`, val);
     });
 
     $("btn-mo-delete").addEventListener("click", () => {
@@ -809,7 +809,7 @@
       const mid = String(state.activeMatch.id_partido);
       prepareCommit(
         [{ path: "official_results.txt", intent: { op: "delete", id_partido: mid } }],
-        `admin: quitar oficial ${mid}`,
+        `admin: remove official result ${mid}`,
         { ok: true, errors: [], warnings: [] }
       );
     });
@@ -828,7 +828,7 @@
       const val = Validators.validatePenaltyResult(data, { officialIds: state.officialIds });
       prepareCommit(
         [{ path: "penalty_results.txt", intent: { op: "upsert", ...data } }],
-        `admin: penaltis ${mid} (${data.penales_local}-${data.penales_visitante})`,
+        `admin: set penalty shootout ${mid} (${data.penales_local}-${data.penales_visitante})`,
         val
       );
     });
@@ -838,7 +838,7 @@
       const mid = String(state.activeMatch.id_partido);
       prepareCommit(
         [{ path: "penalty_results.txt", intent: { op: "delete", id_partido: mid } }],
-        `admin: quitar penaltis ${mid}`,
+        `admin: remove penalty shootout ${mid}`,
         { ok: true, errors: [], warnings: [] }
       );
     });
@@ -888,7 +888,7 @@
       const val = Validators.validateMatchOverride(payload, { officialIds: state.officialIds });
       prepareCommit(
         [{ path: `overrides/matches/${mid}.json`, intent: { op: "upsert", payload } }],
-        `admin: parche acta ${mid}`,
+        `admin: save match override ${mid}`,
         val
       );
     });
@@ -898,7 +898,7 @@
       const mid = String(state.activeMatch.id_partido);
       prepareCommit(
         [{ path: `overrides/matches/${mid}.json`, intent: { op: "delete" } }],
-        `admin: eliminar parche acta ${mid}`,
+        `admin: delete match override ${mid}`,
         { ok: true, errors: [], warnings: [] }
       );
     });
@@ -941,7 +941,7 @@
       const val = Validators.validateManualMatch(payload, { knownClubs: state.knownClubs });
       prepareCommit(
         [{ path: `overrides/manual_matches/${idNum}.json`, intent: { op: "upsert", payload } }],
-        `admin: partido manual ${idNum} (${payload.local} vs ${payload.visitante})`,
+        `admin: save manual match ${idNum} (${payload.local} vs ${payload.visitante})`,
         val
       );
     });
@@ -960,7 +960,7 @@
         { path: "official_results.txt", intent: { op: "upsert", id_partido: mid, goles_local: gl, goles_visitante: gv } },
       ];
       if (note) ops.push({ path: "referee_notes.txt", intent: { op: "upsert", id_partido: mid, note } });
-      prepareCommit(ops, `admin: oficial ${mid} ${gl}-${gv}*`, val);
+      prepareCommit(ops, `admin: set official result ${mid} ${gl}-${gv}*`, val);
     });
 
     $("form-penalty").addEventListener("submit", (ev) => {
@@ -975,7 +975,7 @@
       const val = Validators.validatePenaltyResult(data, { officialIds: state.officialIds });
       prepareCommit(
         [{ path: "penalty_results.txt", intent: { op: "upsert", ...data } }],
-        `admin: penaltis ${data.id_partido} (${data.penales_local}-${data.penales_visitante})`,
+        `admin: set penalty shootout ${data.id_partido} (${data.penales_local}-${data.penales_visitante})`,
         val
       );
     });
@@ -992,7 +992,7 @@
       const val = Validators.validateSanction(data, { knownClubs: state.knownClubs });
       prepareCommit(
         [{ path: "sanctions.txt", intent: { op: "upsert", ...data } }],
-        `admin: sanción ${data.equipo} -${data.puntos_deducidos} pts (${data.competicion_temporada})`,
+        `admin: set sanction ${data.equipo} -${data.puntos_deducidos} pts (${data.competicion_temporada})`,
         val
       );
     });
@@ -1052,7 +1052,7 @@
       const val = Validators.validateWithdrawalRule(data);
       prepareCommit(
         [{ path: "cancelled_matches.txt", intent: { op: "add_rule", ...data } }],
-        `admin: retirada ${data.club} en ${data.competicion} desde J.${data.jornada_inicio}`,
+        `admin: add withdrawal ${data.club} in ${data.competicion} from R.${data.jornada_inicio}`,
         val
       );
     });
@@ -1063,7 +1063,7 @@
       const ok = /^[1-9]\d*$/.test(mid);
       prepareCommit(
         [{ path: "cancelled_matches.txt", intent: { op: "add_id", id_partido: mid } }],
-        `admin: cancelar partido ${mid}`,
+        `admin: cancel match ${mid}`,
         { ok, errors: ok ? [] : ["El ID debe ser un entero positivo."], warnings: [] }
       );
     });
@@ -1076,7 +1076,7 @@
       );
       prepareCommit(
         [{ path: "cancelled_competitions.txt", intent: { op: "add", competicion_id: cid } }],
-        `admin: marcar competición cancelada ${cid}`,
+        `admin: mark competition cancelled ${cid}`,
         val
       );
     });

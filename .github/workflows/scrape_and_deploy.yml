@@ -247,7 +247,7 @@ jobs:
           projectId: zfudbalmk-mmm
 
       - name: Build and deploy isolated /admin/ site (zfudbalmk-admin.web.app)
-        if: steps.deploy-check.outputs.should_deploy == 'true' && env.TARGET_CHANNEL == 'live'
+        if: (steps.deploy-check.outputs.should_deploy == 'true' || github.event_name == 'push') && env.TARGET_CHANNEL == 'live'
         env:
           FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
