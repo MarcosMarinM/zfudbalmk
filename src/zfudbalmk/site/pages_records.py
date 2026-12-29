@@ -26,6 +26,7 @@ from .helpers import (
     t_text,
     title_map_for_key,
 )
+from .seo import meta_records
 
 
 def _min_rank_desc(values: list[float | int]) -> list[int]:
@@ -563,4 +564,5 @@ def render_records_page(ctx: SiteContext) -> str:
         path_to_assets=".",
         current_page_id="records",
         title_by_lang=title_map_for_key(ctx, "records_page_title"),
+        page_meta=meta_records(ctx),
     )

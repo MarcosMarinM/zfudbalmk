@@ -35,6 +35,7 @@ from .helpers import (
     t_text,
     title_map_for_entity,
 )
+from .seo import canonical_url, meta_team
 
 _RE_EXCL_MAIN_STAD = re.compile(r"\u041f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438|\u0411\u0430\u0440\u0430\u0436")
 _RE_CLUB_PREFIX_H2H = re.compile(r"^\s*(?:fk|\u0444\u043a|\u0436\u0444\u043a|zfk|shfk|\u0448\u0444\u043a)\s+", re.IGNORECASE)
@@ -1165,6 +1166,13 @@ def render_team_page(
         current_page_id="teams",
         title_by_lang=title_map_for_entity(ctx, team_mk),
         body_extra_html=script_team_json,
+        page_meta=meta_team(
+            ctx,
+            team_mk,
+            ctx.club_slug(team_mk),
+            total_matches=len(ids_partidos_equipo),
+            aliases_mk=[al for al in team_aliases_list if al != team_mk],
+        ),
     )
 
 
@@ -1186,11 +1194,12 @@ def render_club_redirect_stubs(ctx: SiteContext) -> dict[str, str]:
         canon_slug = ctx.club_slug(canon_nm)
         if old_slug and canon_slug and old_slug != canon_slug:
             target_file = f"{canon_slug}.html"
+            abs_canon = canonical_url(f"{CARPETAS['timovi']}/{target_file}")
             stubs[f"{old_slug}.html"] = (
                 '<!DOCTYPE html>\n<html lang="mk">\n<head>\n'
                 '  <meta charset="UTF-8">\n'
                 '  <meta name="robots" content="noindex">\n'
-                f'  <link rel="canonical" href="{target_file}">\n'
+                f'  <link rel="canonical" href="{abs_canon}">\n'
                 f'  <meta http-equiv="refresh" content="0; url={target_file}">\n'
                 "  <title>Redirecting\u2026</title>\n"
                 f'  <script>window.location.replace("{target_file}" + window.location.search + window.location.hash);</script>\n'

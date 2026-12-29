@@ -41,6 +41,13 @@ from .helpers import (
     t_text,
     title_map_for_key,
 )
+from .seo import (
+    meta_about,
+    meta_archive,
+    meta_home,
+    meta_players_directory,
+    meta_teams_directory,
+)
 
 COMPETICIONES_EN_PORTADA_MK = (
     "\u041f\u0440\u0432\u0430 \u0416\u0424\u041b",
@@ -511,12 +518,20 @@ def render_index_page(ctx: SiteContext) -> str:
         f'<h3 class="main-content-title standings-grid-title">{t_html(ctx, "standings_main_title")}</h3>'
         f'<div class="standings-grid-container">{"".join(clasificacion_blocks)}</div>'
     )
+    home_titles = {
+        "mk": "@zfudbalmk — Женски фудбал Македонија · Women's Football in Macedonia",
+        "sq": "@zfudbalmk — Futbolli i femrave në Maqedoni",
+        "es": "@zfudbalmk — Fútbol femenino de Macedonia",
+        "en": "@zfudbalmk — Women's Football in Macedonia",
+    }
     return crear_pagina_html(
         ctx,
         contenido,
-        t_text(ctx, "site_title", "mk"),
+        home_titles["mk"],
         path_to_assets=".",
         current_page_id="home",
+        title_by_lang=home_titles,
+        page_meta=meta_home(ctx),
     )
 
 
@@ -713,6 +728,7 @@ def render_archive_page(ctx: SiteContext) -> str:
         path_to_assets=".",
         current_page_id="archive",
         title_by_lang=title_map_for_key(ctx, "archive_page_title"),
+        page_meta=meta_archive(ctx),
     )
 
 
@@ -821,6 +837,7 @@ def render_teams_page(ctx: SiteContext) -> str:
         path_to_assets=".",
         current_page_id="teams",
         title_by_lang=title_map_for_key(ctx, "teams_list_title"),
+        page_meta=meta_teams_directory(ctx, len(equipos_dir)),
     )
 
 
@@ -872,6 +889,7 @@ def render_players_page(ctx: SiteContext) -> str:
         path_to_assets=".",
         current_page_id="players",
         title_by_lang=title_map_for_key(ctx, "players_list_title"),
+        page_meta=meta_players_directory(ctx, len(items)),
     )
 
 
@@ -888,4 +906,5 @@ def render_about_page(ctx: SiteContext) -> str:
         path_to_assets=".",
         current_page_id="about",
         title_by_lang=title_map_for_key(ctx, "about_page_title"),
+        page_meta=meta_about(ctx),
     )

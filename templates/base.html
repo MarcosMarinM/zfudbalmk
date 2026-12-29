@@ -4,7 +4,37 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>{{ resolved_title }}</title>
+<meta name="description" content="{{ meta_description }}"/>{% if google_site_verification %}
+<meta name="google-site-verification" content="{{ google_site_verification }}"/>{% endif %}{% if meta_robots %}
+<meta name="robots" content="{{ meta_robots }}"/>{% endif %}{% if canonical_href %}
+<link rel="canonical" href="{{ canonical_href }}"/>{% endif %}
+<meta name="theme-color" content="#8B0000" media="(prefers-color-scheme: light)"/>
+<meta name="theme-color" content="#0f1216" media="(prefers-color-scheme: dark)"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="@zfudbalmk"/>
 <link rel="icon" type="image/png" href="{{ favicon_href }}"/>
+<link rel="apple-touch-icon" sizes="180x180" href="{{ apple_touch_icon_href }}"/>
+<link rel="manifest" href="{{ manifest_href }}"/>
+<meta property="og:site_name" content="{{ og_site_name }}"/>
+<meta property="og:type" content="{{ og_type }}"/>{% if canonical_href %}
+<meta property="og:url" content="{{ canonical_href }}"/>{% endif %}
+<meta property="og:title" content="{{ og_title }}"/>
+<meta property="og:description" content="{{ og_description }}"/>
+<meta property="og:image" content="{{ og_image_url }}"/>
+<meta property="og:image:type" content="image/png"/>
+<meta property="og:image:width" content="{{ og_image_width }}"/>
+<meta property="og:image:height" content="{{ og_image_height }}"/>
+<meta property="og:image:alt" content="{{ og_image_alt }}"/>
+<meta property="og:locale" content="mk_MK"/>
+<meta property="og:locale:alternate" content="sq_MK"/>
+<meta property="og:locale:alternate" content="es_ES"/>
+<meta property="og:locale:alternate" content="en_GB"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<meta name="twitter:title" content="{{ og_title }}"/>
+<meta name="twitter:description" content="{{ og_description }}"/>
+<meta name="twitter:image" content="{{ og_image_url }}"/>{% if json_ld_script %}
+<script type="application/ld+json">{{ json_ld_script }}</script>{% endif %}
 <script>{{ anti_fouc_script }}</script>
 <link rel="stylesheet" href="{{ style_href }}"/>
 </head>
@@ -30,6 +60,7 @@
 </div>
 {% if build_meta_href %}<script defer src="{{ build_meta_href }}"></script>
 {% endif %}<script defer src="{{ script_href }}"></script>{% if body_extra_html %}
-{{ body_extra_html }}{% endif %}
+{{ body_extra_html }}{% endif %}{% if sw_href %}
+<script>if('serviceWorker' in navigator&&location.protocol==='https:'){window.addEventListener('load',function(){navigator.serviceWorker.register('{{ sw_href }}').catch(function(){});});}</script>{% endif %}
 </body>
 </html>

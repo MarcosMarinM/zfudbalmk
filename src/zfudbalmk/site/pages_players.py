@@ -32,6 +32,7 @@ from .helpers import (
     t_text,
     title_map_for_player,
 )
+from .seo import meta_player
 
 _RE_DMY = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
 _RE_EXCLUDE_CURRENT_COMP = re.compile(r"\u041f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438|\u0411\u0430\u0440\u0430\u0436")
@@ -978,6 +979,15 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         f"{top_opponents_html}"
         f"{career_accordion_html}"
     )
+    p_career_rows = ctx.career_by_player_id.get(id_j, [])
+    p_meta_apps = sum(int(r.get("Played") or 0) for r in p_career_rows)
+    p_meta_goals = sum(int(r.get("Goals") or 0) for r in p_career_rows)
+    p_meta_clubs: list[str] = []
+    for r in p_career_rows:
+        eq = str(r.get("equipo") or "").strip()
+        if eq and eq not in p_meta_clubs:
+            p_meta_clubs.append(eq)
+
     return crear_pagina_html(
         ctx,
         contenido,
@@ -985,4 +995,11 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         path_to_assets="..",
         current_page_id="players",
         title_by_lang=title_map_for_player(ctx, jugadora),
+        page_meta=meta_player(
+            ctx,
+            jugadora,
+            apps=p_meta_apps,
+            goals=p_meta_goals,
+            clubs_mk=p_meta_clubs,
+        ),
     )

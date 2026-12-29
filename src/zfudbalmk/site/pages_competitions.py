@@ -49,6 +49,7 @@ from .helpers import (
     tema_tarjeta_proxima,
     title_map_for_comp,
 )
+from .seo import meta_competition, meta_reprezentacija
 
 _RE_SERIES_SEASON = re.compile(r"\s+(?:\d{4}/\d{4}|\d{4}/\d{2}|\d{2}/\d{2})\s*$")
 _RE_SHORT_SEASON = re.compile(r"^([0-9]{2})/([0-9]{2})$")
@@ -766,6 +767,12 @@ def _render_reprezentacija_pages(ctx: SiteContext, comp_info: dict[str, Any]) ->
         t_text(ctx, "site_title", "mk"),
         path_to_assets="..",
         current_page_id="national_team",
+        page_meta=meta_reprezentacija(
+            ctx,
+            filename=f"{cid}.html",
+            title_mk=str(comp_info.get("nombre_completo_mk") or comp_info.get("competicion_nombre") or ""),
+            title_en=str(comp_info.get("nombre_completo_en") or ""),
+        ),
     )
 
     for cat in cats:
@@ -812,6 +819,12 @@ def _render_reprezentacija_pages(ctx: SiteContext, comp_info: dict[str, Any]) ->
             t_text(ctx, "site_title", "mk"),
             path_to_assets="..",
             current_page_id="national_team",
+            page_meta=meta_reprezentacija(
+                ctx,
+                filename=cat_file,
+                title_mk=f"{comp_info.get('nombre_completo_mk') or comp_info.get('competicion_nombre') or ''} - {cat}",
+                title_en=f"{comp_info.get('nombre_completo_en') or ''} - {cat}" if comp_info.get("nombre_completo_en") else None,
+            ),
         )
     return out
 
@@ -968,6 +981,7 @@ def render_competition_pages(
         path_to_assets="..",
         current_page_id="competitions",
         title_by_lang=title_map_for_comp(ctx, comp_info, "schedule_title"),
+        page_meta=meta_competition(ctx, comp_info, filename=nombre_archivo_partidos, section="raspored"),
     )
 
     nombre_archivo_goleadoras = f"{comp_id}_{ARCHIVOS['goleadoras']}.html"
@@ -1072,6 +1086,7 @@ def render_competition_pages(
             path_to_assets="..",
             current_page_id="competitions",
             title_by_lang=title_map_for_comp(ctx, comp_info, "scorers_title"),
+            page_meta=meta_competition(ctx, comp_info, filename=nombre_archivo_goleadoras, section="strelci"),
         )
 
     # -----------------------------------------------------------------------
@@ -1166,6 +1181,7 @@ def render_competition_pages(
             path_to_assets="..",
             current_page_id="competitions",
             title_by_lang=title_map_for_comp(ctx, comp_info, "standings_title"),
+            page_meta=meta_competition(ctx, comp_info, filename=nombre_archivo_clasif, section="tabela"),
         )
 
         # Goalkeepers page (<comp_id>_golmanki.html)
@@ -1265,6 +1281,7 @@ def render_competition_pages(
                 path_to_assets="..",
                 current_page_id="competitions",
                 title_by_lang=title_map_for_comp(ctx, comp_info, "goalkeepers_title"),
+                page_meta=meta_competition(ctx, comp_info, filename=nombre_archivo_porteras, section="golmanki"),
             )
 
         # Discipline page (<comp_id>_disciplinska.html)
@@ -1332,6 +1349,7 @@ def render_competition_pages(
             path_to_assets="..",
             current_page_id="competitions",
             title_by_lang=title_map_for_comp(ctx, comp_info, "disciplinary_title"),
+            page_meta=meta_competition(ctx, comp_info, filename=nombre_archivo_sanciones, section="disciplinska"),
         )
 
     # -----------------------------------------------------------------------
@@ -1679,6 +1697,7 @@ def render_competition_pages(
         current_page_id="competitions",
         title_by_lang=title_map_for_comp(ctx, comp_info),
         body_extra_html=script_hub,
+        page_meta=meta_competition(ctx, comp_info, filename=f"{comp_id}.html", section="hub"),
     )
     return out
 

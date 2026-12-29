@@ -15,6 +15,17 @@ from ..text.names import normalize_for_join, str_squish
 from ..text.slug import generar_id_seguro
 from .context import ARCHIVOS, CARPETAS, CDN_LOGOS_URL, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_r
+from .seo import (
+    DEFAULT_DESCRIPTION,
+    DEFAULT_OG_IMAGE_ALT,
+    DEFAULT_OG_IMAGE_HEIGHT,
+    DEFAULT_OG_IMAGE_URL,
+    DEFAULT_OG_IMAGE_WIDTH,
+    SITE_NAME,
+    PageMeta,
+    canonical_url,
+    serialize_json_ld,
+)
 from .templates_env import get_jinja_env
 
 _RE_TEAM_SPLIT = re.compile(r"\s*(?:/|;)\s*")
@@ -808,6 +819,7 @@ def crear_pagina_html(
     current_page_id: str = "",
     title_by_lang: dict[str, str] | None = None,
     body_extra_html: str = "",
+    page_meta: PageMeta | None = None,
 ) -> str:
     """Render full HTML document using templates/base.html."""
     langs = ctx.pipe.dictionaries.idiomas_soportados
@@ -819,12 +831,44 @@ def crear_pagina_html(
     resolved_title = (
         title_by_lang["mk"] if (title_by_lang and title_by_lang.get("mk")) else titulo_pagina
     )
+    meta_desc = page_meta.description if (page_meta and page_meta.description) else DEFAULT_DESCRIPTION
+    canon_href = canonical_url(page_meta.canonical_path) if page_meta is not None else None
+    og_title_val = (page_meta.og_title if (page_meta and page_meta.og_title) else resolved_title)
+    og_desc_val = (page_meta.og_description if (page_meta and page_meta.og_description) else meta_desc)
+    og_type_val = page_meta.og_type if page_meta else "website"
+    og_img_val = (page_meta.og_image_url if (page_meta and page_meta.og_image_url) else DEFAULT_OG_IMAGE_URL)
+    og_img_alt_val = (page_meta.og_image_alt if (page_meta and page_meta.og_image_alt) else DEFAULT_OG_IMAGE_ALT)
+    meta_robots_val = page_meta.robots if page_meta else None
+    gsv_val = page_meta.google_site_verification if page_meta else None
+    json_ld_str = (
+        serialize_json_ld(page_meta.json_ld)
+        if (page_meta and page_meta.json_ld)
+        else None
+    )
+
     env = get_jinja_env()
     tmpl = env.get_template("base.html")
     return tmpl.render(
         html_lang=langs[0],
         resolved_title=escape_html_text(resolved_title),
+        meta_description=escape_html_attr(meta_desc),
+        google_site_verification=escape_html_attr(gsv_val) if gsv_val else None,
+        meta_robots=escape_html_attr(meta_robots_val) if meta_robots_val else None,
+        canonical_href=escape_html_attr(canon_href) if canon_href else None,
         favicon_href=escape_html_attr(pjoin(path_to_assets, "favicon.png")),
+        apple_touch_icon_href=escape_html_attr(
+            pjoin(path_to_assets, CARPETAS["assets"], "icons", "apple-touch-icon.png")
+        ),
+        manifest_href=escape_html_attr(pjoin(path_to_assets, "manifest.webmanifest")),
+        og_site_name=escape_html_attr(SITE_NAME),
+        og_type=escape_html_attr(og_type_val),
+        og_title=escape_html_attr(og_title_val),
+        og_description=escape_html_attr(og_desc_val),
+        og_image_url=escape_html_attr(og_img_val),
+        og_image_width=DEFAULT_OG_IMAGE_WIDTH,
+        og_image_height=DEFAULT_OG_IMAGE_HEIGHT,
+        og_image_alt=escape_html_attr(og_img_alt_val),
+        json_ld_script=json_ld_str,
         anti_fouc_script=_ANTI_FOUC_SCRIPT,
         style_href=escape_html_attr(pjoin(path_to_assets, CARPETAS["assets"], "style.css")),
         page_title_attr=escape_html_attr(json_dumps_r(title_by_lang)) if title_by_lang else None,
@@ -847,6 +891,7 @@ def crear_pagina_html(
             else None
         ),
         body_extra_html=body_extra_html,
+        sw_href="/sw.js",
     )
 
 

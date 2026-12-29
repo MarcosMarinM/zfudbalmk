@@ -37,6 +37,7 @@ from .helpers import (
     t_text,
     tema_tarjeta_partido,
 )
+from .seo import meta_match
 
 _ROLE_ORDER = (
     "referee_main",
@@ -1049,4 +1050,5 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
         t_text(ctx, "site_title", "mk"),
         path_to_assets="..",
         title_by_lang=title_map,
+        page_meta=meta_match(ctx, partido_info, estadio_mk=est_mk),
     )

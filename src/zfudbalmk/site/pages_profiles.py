@@ -32,6 +32,7 @@ from .helpers import (
     t_text,
     title_map_for_entity,
 )
+from .seo import meta_referee, meta_stadium, meta_staff
 
 _RE_DMY = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
 
@@ -326,6 +327,7 @@ def render_referee_page(ctx: SiteContext, arb_mk: str, id_a: str) -> str:
         t_text(ctx, "site_title", "mk"),
         path_to_assets="..",
         title_by_lang=title_map_for_entity(ctx, arb_mk),
+        page_meta=meta_referee(ctx, arb_mk, id_a, total_matches=n_arb_total),
     )
 
 
@@ -546,6 +548,7 @@ def render_stadium_page(ctx: SiteContext, est_mk: str, id_e: str) -> str:
         t_text(ctx, "site_title", "mk"),
         path_to_assets="..",
         title_by_lang=title_map_for_entity(ctx, est_mk),
+        page_meta=meta_stadium(ctx, est_mk, id_e, total_matches=est_total_matches),
     )
 
 
@@ -824,4 +827,5 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
         t_text(ctx, "site_title", "mk"),
         path_to_assets="..",
         title_by_lang=title_map_for_entity(ctx, staff_mk),
+        page_meta=meta_staff(ctx, staff_mk, id_s, total_matches=n_staff_total),
     )

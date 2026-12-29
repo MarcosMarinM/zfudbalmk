@@ -185,6 +185,17 @@ def export_static_assets(
     if favicon_src.exists():
         shutil.copy2(favicon_src, out_dir / "favicon.png")
 
+    icons_src = root_dir / "assets" / "icons"
+    if icons_src.is_dir():
+        icons_dst = assets_out / "icons"
+        icons_dst.mkdir(parents=True, exist_ok=True)
+        for icon_file in sorted(icons_src.glob("*.png")):
+            shutil.copy2(icon_file, icons_dst / icon_file.name)
+
+    og_img_src = root_dir / "assets" / "img" / "og-default.png"
+    if og_img_src.is_file():
+        shutil.copy2(og_img_src, assets_out / "og-default.png")
+
     return copiar_logos_compartidos(root_dir, out_dir, mapa_nombres_latinos)
 
 
