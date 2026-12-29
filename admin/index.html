@@ -66,8 +66,8 @@
             </select>
           </div>
           <div class="field grow">
-            <label for="f-search">Buscar (ID o club)</label>
-            <input id="f-search" type="search" placeholder="Ej. 6961904 o Љуботен">
+            <label for="f-search">Buscar (ID, liga, club, jugadora, árbitro, staff o estadio)</label>
+            <input id="f-search" type="search" list="dl-search-entities" placeholder="Ej. Љуботен, Прва лига, Ивана Пројковска...">
           </div>
         </div>
         <p id="matches-count" class="muted"></p>
@@ -126,7 +126,7 @@
               </div>
               <div class="field">
                 <label for="mm-stadium">Estadio</label>
-                <input id="mm-stadium" type="text">
+                <input id="mm-stadium" list="dl-stadiums" type="text">
               </div>
               <div class="field">
                 <label for="mm-local">Equipo local</label>
@@ -414,11 +414,15 @@
     </section>
   </main>
 
-  <!-- Shared datalists -->
+  <!-- Shared datalists (strictly post-correction names only) -->
   <datalist id="dl-clubs"></datalist>
   <datalist id="dl-comp-names"></datalist>
   <datalist id="dl-seasons"></datalist>
   <datalist id="dl-players"></datalist>
+  <datalist id="dl-referees"></datalist>
+  <datalist id="dl-staff"></datalist>
+  <datalist id="dl-stadiums"></datalist>
+  <datalist id="dl-search-entities"></datalist>
 
   <!-- Auth modal (GitHub Fine-Grained PAT) -->
   <div id="modal-auth" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-auth-title">
@@ -511,7 +515,7 @@
           </div>
           <div class="field">
             <label for="ed-estadio">Estadio</label>
-            <input id="ed-estadio" type="text">
+            <input id="ed-estadio" list="dl-stadiums" type="text">
           </div>
           <div class="field small">
             <label for="ed-jornada">Jornada</label>

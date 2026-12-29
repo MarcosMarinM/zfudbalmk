@@ -985,6 +985,7 @@
     for (const f of REFEREE_FIELDS) {
       const inp = _el("input", {
         type: "text",
+        list: "dl-referees",
         value: state.referees[f.key] || "",
         placeholder: f.roleMk,
       });
@@ -1040,6 +1041,7 @@
 
       const inpName = _el("input", {
         type: "text",
+        list: "dl-staff",
         value: st.nombre || "",
         placeholder: "Nombre completo",
         class: "ed-input-name",

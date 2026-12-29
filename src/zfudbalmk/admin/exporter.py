@@ -29,7 +29,6 @@ from ..dictionaries import (
     PenaltyResultsFile,
     RefereeNotesFile,
     SanctionsFile,
-    obtener_aliases_club,
     resolver_club_canonico,
 )
 from ..dictionaries.models import CancelledMatchRule
@@ -37,12 +36,28 @@ from ..overrides import export_json_schemas, load_overrides
 from ..pipeline.models import PipelineResult
 from ..stats.models import StatsResult
 from ..text.minutes import formatear_minuto_partido
+from ..text.names import normalize_for_join, reordenar_nombre_idempotente, str_squish
 from ..text.slug import generar_id_seguro
+from ..text.translit import is_latin, latin_to_cyrillic_pipeline
 
 _RE_SUB_TEXT = re.compile(
     r"(?:Min\s+[^:]+:\s*)?Entra\s+(.*?)\s*(?:\((\d*)\))?\s+por\s+(.*?)\s*(?:\((\d*)\))?\s*$",
     re.IGNORECASE,
 )
+
+_RE_TRAILING_SEASON = re.compile(r"\s+\d{2}/\d{2}$")
+
+_NON_CLUB_PLACEHOLDERS = frozenset({"Слободен"})
+
+
+def _clean_comp_display_name(nombre_completo_mk: Any, fallback: str = "") -> str:
+    """Return final post-correction competition display name without trailing season."""
+    full = str_squish(nombre_completo_mk) or ""
+    if full:
+        stripped = _RE_TRAILING_SEASON.sub("", full).strip()
+        if stripped:
+            return stripped
+    return str_squish(fallback) or ""
 
 _REFEREE_FIELD_TO_ROLE: tuple[tuple[str, str], ...] = (
     ("arbitro_principal_nombre", "Главен судија"),
@@ -99,12 +114,44 @@ def _side_from_team(team: Any, local_name: Any, visit_name: Any) -> str:
     return "L"
 
 
+def _resolve_sub_player_name(
+    raw_name: str,
+    dorsal: int | None,
+    side: str,
+    lineup_by_side_dorsal: dict[tuple[str, int], str],
+    lineup_names_by_norm: dict[tuple[str, str], str],
+    name_corr: dict[str, str],
+) -> str:
+    if dorsal is not None and (side, dorsal) in lineup_by_side_dorsal:
+        return lineup_by_side_dorsal[(side, dorsal)]
+    cleaned = str_squish(raw_name) or ""
+    if not cleaned:
+        return ""
+    if is_latin(cleaned):
+        cleaned = latin_to_cyrillic_pipeline(cleaned) or cleaned
+    reord = reordenar_nombre_idempotente(cleaned) or cleaned
+    for cand in (reord, cleaned):
+        nk = normalize_for_join(cand) or ""
+        if (side, nk) in lineup_names_by_norm:
+            return lineup_names_by_norm[(side, nk)]
+        if nk in name_corr:
+            return name_corr[nk]
+    return reord
+
+
 def _build_editor_snapshot(
     idx_item: dict[str, Any],
     post_rec: dict[str, Any] | None,
+    *,
+    eff_goals_list: list[dict[str, Any]],
+    eff_cards_list: list[dict[str, Any]],
+    eff_lineups_list: list[dict[str, Any]],
     eff_refs_list: list[dict[str, Any]],
+    eff_staff_list: list[dict[str, Any]],
+    player_name_by_id: dict[str, str],
+    name_corr: dict[str, str],
 ) -> dict[str, Any]:
-    """Build a ready-to-edit structured payload matching MatchOverride / ManualMatch forms."""
+    """Build a ready-to-edit structured payload using ONLY final post-correction names."""
     local_nm = idx_item.get("local") or ""
     visit_nm = idx_item.get("visitante") or ""
     rec = post_rec or {}
@@ -112,61 +159,178 @@ def _build_editor_snapshot(
     rec_local = pi.get("local") or local_nm
     rec_visit = pi.get("visitante") or visit_nm
 
-    goals: list[dict[str, Any]] = []
-    for g in rec.get("goles") or ():
-        g_tipo = str(g.get("tipo") or "Normal")
-        if g_tipo not in ("Normal", "Penal", "Autogol"):
-            g_tipo = "Normal"
-        goals.append(
-            {
-                "side": _side_from_team(g.get("equipo_jugadora"), rec_local, rec_visit),
-                "jugadora": str(g.get("jugadora") or ""),
-                "minuto": _fmt_editor_minute(g.get("minuto")),
-                "dorsal": g.get("dorsal"),
-                "tipo": g_tipo,
-            }
-        )
+    def _canon_player(pid: Any, fallback_name: Any) -> str:
+        if pid is not None and str(pid) in player_name_by_id:
+            return player_name_by_id[str(pid)]
+        raw = str_squish(fallback_name) or ""
+        if not raw:
+            return ""
+        if is_latin(raw):
+            raw = latin_to_cyrillic_pipeline(raw) or raw
+        reord = reordenar_nombre_idempotente(raw) or raw
+        nk = normalize_for_join(reord) or ""
+        if nk in name_corr:
+            return name_corr[nk]
+        nk_raw = normalize_for_join(raw) or ""
+        if nk_raw in name_corr:
+            return name_corr[nk_raw]
+        return reord
 
-    cards: list[dict[str, Any]] = []
-    for c in rec.get("tarjetas") or ():
-        c_tipo = str(c.get("tipo") or "Amarilla")
-        if c_tipo == "Roja" and str(c.get("motivo") or "").lower() == "doble amarilla":
-            c_tipo = "Doble Amarilla"
-        if c_tipo not in ("Amarilla", "Roja", "Doble Amarilla"):
-            c_tipo = "Amarilla"
-        cards.append(
-            {
-                "side": _side_from_team(c.get("equipo"), rec_local, rec_visit),
-                "jugadora": str(c.get("jugadora") or ""),
-                "minuto": _fmt_editor_minute(c.get("minuto")),
-                "dorsal": c.get("dorsal"),
-                "tipo": c_tipo,
-            }
-        )
-
+    # 1. Lineups (prefer final corrected apariciones_df; fall back only if match excluded from stats)
     lineups: list[dict[str, Any]] = []
-    for side, key in (("L", "alineacion_local"), ("V", "alineacion_visitante")):
-        for row in rec.get(key) or ():
+    if eff_lineups_list:
+        for row in eff_lineups_list:
+            side = _side_from_team(row.get("equipo"), local_nm, visit_nm)
             rol = str(row.get("tipo") or "Titular")
             if rol not in ("Titular", "Suplente"):
                 rol = "Titular"
             lineups.append(
                 {
                     "side": side,
-                    "nombre": str(row.get("nombre") or ""),
+                    "nombre": _canon_player(row.get("id"), row.get("nombre")),
                     "dorsal": row.get("dorsal"),
                     "rol": rol,
                     "es_portera": bool(row.get("es_portera")),
                     "es_capitana": bool(row.get("es_capitana")),
                 }
             )
+    else:
+        for side, key in (("L", "alineacion_local"), ("V", "alineacion_visitante")):
+            for row in rec.get(key) or ():
+                rol = str(row.get("tipo") or "Titular")
+                if rol not in ("Titular", "Suplente"):
+                    rol = "Titular"
+                lineups.append(
+                    {
+                        "side": side,
+                        "nombre": _canon_player(None, row.get("nombre")),
+                        "dorsal": row.get("dorsal"),
+                        "rol": rol,
+                        "es_portera": bool(row.get("es_portera")),
+                        "es_capitana": bool(row.get("es_capitana")),
+                    }
+                )
 
+    lineup_by_side_dorsal: dict[tuple[str, int], str] = {}
+    lineup_names_by_norm: dict[tuple[str, str], str] = {}
+    for lp in lineups:
+        nm = lp["nombre"]
+        if not nm:
+            continue
+        if lp["dorsal"] is not None:
+            try:
+                lineup_by_side_dorsal[(lp["side"], int(lp["dorsal"]))] = nm
+            except (TypeError, ValueError):
+                pass
+        nk = normalize_for_join(nm) or ""
+        if nk:
+            lineup_names_by_norm[(lp["side"], nk)] = nm
+
+    # 2. Goals (prefer final corrected goles_df_unificado)
+    goals: list[dict[str, Any]] = []
+    if eff_goals_list:
+        for g in eff_goals_list:
+            g_tipo = str(g.get("tipo") or "Normal")
+            if g_tipo not in ("Normal", "Penal", "Autogol"):
+                g_tipo = "Normal"
+            goals.append(
+                {
+                    "side": _side_from_team(g.get("equipo_jugadora"), local_nm, visit_nm),
+                    "jugadora": _canon_player(g.get("id"), g.get("jugadora")),
+                    "minuto": _fmt_editor_minute(g.get("minuto")),
+                    "dorsal": g.get("dorsal"),
+                    "tipo": g_tipo,
+                }
+            )
+    else:
+        for g in rec.get("goles") or ():
+            g_tipo = str(g.get("tipo") or "Normal")
+            if g_tipo not in ("Normal", "Penal", "Autogol"):
+                g_tipo = "Normal"
+            side = _side_from_team(g.get("equipo_jugadora"), rec_local, rec_visit)
+            goals.append(
+                {
+                    "side": side,
+                    "jugadora": _resolve_sub_player_name(
+                        str(g.get("jugadora") or ""),
+                        g.get("dorsal"),
+                        side,
+                        lineup_by_side_dorsal,
+                        lineup_names_by_norm,
+                        name_corr,
+                    ),
+                    "minuto": _fmt_editor_minute(g.get("minuto")),
+                    "dorsal": g.get("dorsal"),
+                    "tipo": g_tipo,
+                }
+            )
+
+    # 3. Cards (prefer final corrected tarjetas_df_unificado)
+    cards: list[dict[str, Any]] = []
+    if eff_cards_list:
+        for c in eff_cards_list:
+            c_tipo = str(c.get("tipo") or "Amarilla")
+            if c_tipo not in ("Amarilla", "Roja", "Doble Amarilla"):
+                c_tipo = "Amarilla"
+            cards.append(
+                {
+                    "side": _side_from_team(c.get("equipo"), local_nm, visit_nm),
+                    "jugadora": _canon_player(c.get("id"), c.get("jugadora")),
+                    "minuto": _fmt_editor_minute(c.get("minuto")),
+                    "dorsal": c.get("dorsal"),
+                    "tipo": c_tipo,
+                }
+            )
+    else:
+        for c in rec.get("tarjetas") or ():
+            c_tipo = str(c.get("tipo") or "Amarilla")
+            if c_tipo == "Roja" and str(c.get("motivo") or "").lower() == "doble amarilla":
+                c_tipo = "Doble Amarilla"
+            if c_tipo not in ("Amarilla", "Roja", "Doble Amarilla"):
+                c_tipo = "Amarilla"
+            side = _side_from_team(c.get("equipo"), rec_local, rec_visit)
+            cards.append(
+                {
+                    "side": side,
+                    "jugadora": _resolve_sub_player_name(
+                        str(c.get("jugadora") or ""),
+                        c.get("dorsal"),
+                        side,
+                        lineup_by_side_dorsal,
+                        lineup_names_by_norm,
+                        name_corr,
+                    ),
+                    "minuto": _fmt_editor_minute(c.get("minuto")),
+                    "dorsal": c.get("dorsal"),
+                    "tipo": c_tipo,
+                }
+            )
+
+    # 4. Substitutions (resolve player names against corrected match lineup)
     substitutions: list[dict[str, Any]] = []
     for side, key in (("L", "cambios_local"), ("V", "cambios_visitante")):
         for row in rec.get(key) or ():
-            substitutions.append(_parse_sub_row(side, row))
+            parsed = _parse_sub_row(side, row)
+            parsed["entra_nombre"] = _resolve_sub_player_name(
+                parsed["entra_nombre"],
+                parsed["entra_dorsal"],
+                side,
+                lineup_by_side_dorsal,
+                lineup_names_by_norm,
+                name_corr,
+            )
+            parsed["sale_nombre"] = _resolve_sub_player_name(
+                parsed["sale_nombre"],
+                parsed["sale_dorsal"],
+                side,
+                lineup_by_side_dorsal,
+                lineup_names_by_norm,
+                name_corr,
+            )
+            substitutions.append(parsed)
 
-    referees: dict[str, Any] = {}
+    # 5. Referees (ONLY final corrected arbitros_df — never un-corrected raw FFM strings)
+    referees: dict[str, Any] = {fk: "" for fk, _lbl in _REFEREE_FIELD_TO_ROLE}
     role_to_field = {
         "referee_role_main": "arbitro_principal_nombre",
         "referee_role_asist_1": "arbitro_asist_1_nombre",
@@ -180,25 +344,22 @@ def _build_editor_snapshot(
     }
     for r_item in eff_refs_list:
         fk = role_to_field.get(str(r_item.get("rol") or ""))
-        if fk and r_item.get("ime") and fk not in referees:
+        if fk and r_item.get("ime") and not referees[fk]:
             referees[fk] = str(r_item["ime"])
-    for fk, _lbl in _REFEREE_FIELD_TO_ROLE:
-        if fk not in referees:
-            v = rec.get(fk) or pi.get(fk)
-            referees[fk] = str(v) if v else ""
 
+    # 6. Staff (ONLY final corrected staff_df — post-transliteration & reversed-name cleanup)
     staff: list[dict[str, Any]] = []
-    for side, key in (("L", "staff_local"), ("V", "staff_visitante")):
-        for row in rec.get(key) or ():
-            nm = str(row.get("nombre") or "").strip()
-            if nm:
-                staff.append(
-                    {
-                        "side": side,
-                        "rol": str(row.get("rol") or "head_coach"),
-                        "nombre": nm,
-                    }
-                )
+    for st in eff_staff_list:
+        nm = str(st.get("nombre") or "").strip()
+        if not nm:
+            continue
+        staff.append(
+            {
+                "side": _side_from_team(st.get("equipo"), local_nm, visit_nm),
+                "rol": str(st.get("rol") or "head_coach"),
+                "nombre": nm,
+            }
+        )
 
     return {
         "match": {
@@ -423,6 +584,24 @@ def export_admin_data(
                 rec_copy["payload_hash"] = hashes.get(mid)
                 raw_by_id[mid] = _compact_raw_match(rec_copy)
 
+    # Canonical player name map by ADE/DOB id (final post-correction PlayerName_mk)
+    player_name_by_id: dict[str, str] = {}
+    for pl in stats.jugadoras_stats_df:
+        pid = str(pl.get("id") or "")
+        pnm = str(pl.get("PlayerName_mk") or "").strip()
+        if pid and pnm and pid not in player_name_by_id:
+            player_name_by_id[pid] = pnm
+
+    name_corr: dict[str, str] = dict(dicts.mapa_conversiones)
+    for row in dicts.mapa_nombres_jugadoras_long:
+        if row.get("lang") == "mk" and row.get("original_mk") and row.get("translated_name"):
+            nk = normalize_for_join(row["original_mk"])
+            if nk:
+                name_corr[nk] = str(row["translated_name"])
+    skip_refs = set(stats.referee_ids_to_skip)
+    skip_staff = set(stats.staff_names_to_skip)
+    skip_stads = set(stats.stadium_ids_to_skip)
+
     # 2. Index post-override records + effective events by match ID for detail drawer
     post_by_id: dict[str, dict[str, Any]] = {}
     for res in pipe.resultados_exitosos:
@@ -435,10 +614,11 @@ def export_admin_data(
     for g in pipe.goles_df_unificado:
         mid = str(g.get("id_partido") or "")
         if mid:
+            pid = g.get("id")
             eff_goals[mid].append(
                 {
-                    "jugadora": g.get("jugadora"),
-                    "id": g.get("id"),
+                    "jugadora": player_name_by_id.get(str(pid), g.get("jugadora")) if pid else g.get("jugadora"),
+                    "id": pid,
                     "equipo_jugadora": g.get("equipo_jugadora"),
                     "equipo_acreditado": g.get("equipo_acreditado"),
                     "minuto": g.get("minuto"),
@@ -450,10 +630,11 @@ def export_admin_data(
     for c in pipe.tarjetas_df_unificado:
         mid = str(c.get("id_partido") or "")
         if mid:
+            pid = c.get("id")
             eff_cards[mid].append(
                 {
-                    "jugadora": c.get("jugadora"),
-                    "id": c.get("id"),
+                    "jugadora": player_name_by_id.get(str(pid), c.get("jugadora")) if pid else c.get("jugadora"),
+                    "id": pid,
                     "equipo": c.get("equipo"),
                     "minuto": c.get("minuto"),
                     "dorsal": c.get("dorsal"),
@@ -464,10 +645,11 @@ def export_admin_data(
     for a in pipe.apariciones_df:
         mid = str(a.get("id_partido") or "")
         if mid:
+            pid = a.get("id")
             eff_lineups[mid].append(
                 {
-                    "id": a.get("id"),
-                    "nombre": a.get("nombre"),
+                    "id": pid,
+                    "nombre": player_name_by_id.get(str(pid), a.get("nombre")) if pid else a.get("nombre"),
                     "equipo": a.get("equipo"),
                     "dorsal": a.get("dorsal"),
                     "tipo": a.get("tipo"),
@@ -478,15 +660,27 @@ def export_admin_data(
     eff_refs: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in pipe.arbitros_df:
         mid = str(r.get("id_partido") or "")
-        if mid:
-            eff_refs[mid].append({"rol": r.get("rol"), "ime": r.get("ime")})
+        ime = r.get("ime")
+        if mid and ime:
+            rslug = generar_id_seguro(str(ime), mapa_lat) or ""
+            if rslug not in skip_refs:
+                eff_refs[mid].append({"rol": r.get("rol"), "ime": str(ime)})
     eff_staff: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for s in pipe.staff_df:
         mid = str(s.get("id_partido") or "")
-        if mid:
+        snm = s.get("nombre")
+        if mid and snm and str(snm) not in skip_staff:
             eff_staff[mid].append(
-                {"equipo": s.get("equipo"), "rol": s.get("rol"), "nombre": s.get("nombre")}
+                {"equipo": s.get("equipo"), "rol": s.get("rol"), "nombre": str(snm)}
             )
+    eff_stadium_by_id: dict[str, str] = {}
+    for e in pipe.estadios_df:
+        mid = str(e.get("id_partido") or "")
+        est = str(e.get("estadio") or "").strip()
+        if mid and est:
+            eslug = generar_id_seguro(est, mapa_lat) or ""
+            if eslug and eslug not in skip_stads:
+                eff_stadium_by_id[mid] = est
 
     # 3. Map overrides to plain dicts
     ov_matches_dict = {
@@ -501,21 +695,28 @@ def export_admin_data(
     penalty_ids = {e.id_partido for e in dicts.penalty_results}
     note_ids = set(dicts.referee_notes.keys())
 
-    # Map competition full name -> competicion_id
+    # Map competition keys -> competicion_id & final post-correction display name
     comp_id_by_key: dict[tuple[str, str], str] = {}
+    comp_display_by_id: dict[str, str] = {}
+    comp_display_by_key: dict[tuple[str, str], str] = {}
     competitions_meta: list[dict[str, Any]] = []
     cancelled_comp_set = set(dicts.cancelled_competition_ids)
     for c in pipe.competiciones_unicas_df:
         cid = str(c.get("competicion_id") or "")
-        cn = str(c.get("competicion_nombre") or "")
+        raw_cn = str(c.get("competicion_nombre") or "")
         ct = str(c.get("competicion_temporada") or "")
-        comp_id_by_key[(cn, ct)] = cid
+        full_mk = str(c.get("nombre_completo_mk") or f"{raw_cn} {ct}").strip()
+        display_cn = _clean_comp_display_name(full_mk, raw_cn)
+        comp_id_by_key[(raw_cn, ct)] = cid
+        if cid:
+            comp_display_by_id[cid] = display_cn
+        comp_display_by_key[(raw_cn, ct)] = display_cn
         competitions_meta.append(
             {
                 "competicion_id": cid,
-                "competicion_nombre": cn,
+                "competicion_nombre": display_cn,
                 "competicion_temporada": ct,
-                "nombre_completo_mk": str(c.get("nombre_completo_mk") or f"{cn} {ct}").strip(),
+                "nombre_completo_mk": full_mk,
                 "is_cancelled": cid in cancelled_comp_set,
             }
         )
@@ -535,8 +736,13 @@ def export_admin_data(
             continue
         seen_ids.add(mid)
         season = str(p.get("competicion_temporada") or "unknown")
-        cn = str(p.get("competicion_nombre") or "")
-        cid = str(p.get("competicion_id") or comp_id_by_key.get((cn, season), ""))
+        raw_cn = str(p.get("competicion_nombre") or "")
+        cid = str(p.get("competicion_id") or comp_id_by_key.get((raw_cn, season), ""))
+        display_cn = (
+            comp_display_by_id.get(cid)
+            or comp_display_by_key.get((raw_cn, season))
+            or _clean_comp_display_name(raw_cn, raw_cn)
+        )
         raw_rec = raw_by_id.get(mid)
         ov_rec = ov_matches_dict.get(mid) or ov_manual_dict.get(mid)
 
@@ -552,17 +758,28 @@ def export_admin_data(
         pl = p.get("penales_local")
         pv = p.get("penales_visitante")
 
+        local_nm = p.get("local")
+        visit_nm = p.get("visitante")
+        canon_club_tokens: list[str] = []
+        for c_nm in (local_nm, visit_nm):
+            if not c_nm or str(c_nm) in _NON_CLUB_PLACEHOLDERS:
+                continue
+            canon_nm = resolver_club_canonico(str(c_nm), continuity) or str(c_nm)
+            if canon_nm != str(c_nm) and canon_nm not in canon_club_tokens:
+                canon_club_tokens.append(canon_nm)
+
         idx_item = {
             "id_partido": mid,
             "competicion_id": cid,
-            "competicion_nombre": cn,
+            "competicion_nombre": display_cn,
             "competicion_temporada": season,
             "jornada": str(p.get("jornada") or ""),
             "fecha": fecha_str,
             "hora": p.get("hora"),
-            "estadio": p.get("estadio"),
-            "local": p.get("local"),
-            "visitante": p.get("visitante"),
+            "estadio": eff_stadium_by_id.get(mid),
+            "local": local_nm,
+            "visitante": visit_nm,
+            "search_clubs": " | ".join(canon_club_tokens),
             "goles_local": int(gl) if gl is not None and float(gl).is_integer() else gl,
             "goles_visitante": int(gv) if gv is not None and float(gv).is_integer() else gv,
             "penales_local": int(pl) if pl is not None and float(pl).is_integer() else pl,
@@ -578,6 +795,34 @@ def export_admin_data(
             "has_referee_note": mid in note_ids,
             "payload_hash": raw_rec.get("payload_hash") if raw_rec else None,
         }
+        editor_snap = _build_editor_snapshot(
+            idx_item,
+            post_by_id.get(mid),
+            eff_goals_list=eff_goals.get(mid, []),
+            eff_cards_list=eff_cards.get(mid, []),
+            eff_lineups_list=eff_lineups.get(mid, []),
+            eff_refs_list=eff_refs.get(mid, []),
+            eff_staff_list=eff_staff.get(mid, []),
+            player_name_by_id=player_name_by_id,
+            name_corr=name_corr,
+        )
+
+        # Compact search string containing ONLY final post-correction person names for this match
+        people_tokens: list[str] = []
+        seen_people: set[str] = set()
+        for nm in (
+            *(lp["nombre"] for lp in editor_snap["lineups"]),
+            *(g["jugadora"] for g in editor_snap["goals"]),
+            *(c["jugadora"] for c in editor_snap["cards"]),
+            *(r_val for r_val in editor_snap["referees"].values()),
+            *(st["nombre"] for st in editor_snap["staff"]),
+        ):
+            s_nm = str(nm or "").strip()
+            if s_nm and s_nm not in seen_people:
+                seen_people.add(s_nm)
+                people_tokens.append(s_nm)
+        idx_item["search_people"] = " | ".join(people_tokens)
+
         index_by_season[season].append(idx_item)
         detail_by_season[season][mid] = {
             "raw": raw_rec,
@@ -589,51 +834,9 @@ def export_admin_data(
                 "arbitros": eff_refs.get(mid, []),
                 "staff": eff_staff.get(mid, []),
                 "referee_note": dicts.referee_notes.get(mid),
-                "editor": _build_editor_snapshot(idx_item, post_by_id.get(mid), eff_refs.get(mid, [])),
+                "editor": editor_snap,
             },
             "override": ov_rec,
-        }
-
-    # Include any raw SQLite matches that didn't make it into partidos_df (e.g., future/unscheduled)
-    for mid, raw_rec in raw_by_id.items():
-        if mid in seen_ids:
-            continue
-        season = str(raw_rec.get("competicion_temporada") or "unknown")
-        cn = str(raw_rec.get("competicion_nombre") or "")
-        idx_item = {
-            "id_partido": mid,
-            "competicion_id": comp_id_by_key.get((cn, season), ""),
-            "competicion_nombre": cn,
-            "competicion_temporada": season,
-            "jornada": str(raw_rec.get("jornada") or ""),
-            "fecha": raw_rec.get("fecha"),
-            "hora": raw_rec.get("hora"),
-            "estadio": raw_rec.get("estadio"),
-            "local": raw_rec.get("local"),
-            "visitante": raw_rec.get("visitante"),
-            "goles_local": raw_rec.get("goles_local"),
-            "goles_visitante": raw_rec.get("goles_visitante"),
-            "penales_local": raw_rec.get("penales_local"),
-            "penales_visitante": raw_rec.get("penales_visitante"),
-            "es_resultado_oficial": bool(raw_rec.get("es_resultado_oficial")),
-            "es_cancelado": bool(raw_rec.get("es_cancelado")),
-            "es_retirado": False,
-            "es_programado": bool(raw_rec.get("es_programado")),
-            "has_override": mid in ov_matches_dict,
-            "is_manual": False,
-            "has_official": mid in official_ids,
-            "has_penalty": mid in penalty_ids,
-            "has_referee_note": mid in note_ids,
-            "payload_hash": raw_rec.get("payload_hash"),
-        }
-        index_by_season[season].append(idx_item)
-        detail_by_season[season][mid] = {
-            "raw": raw_rec,
-            "effective": {
-                **idx_item,
-                "editor": _build_editor_snapshot(idx_item, post_by_id.get(mid), eff_refs.get(mid, [])),
-            },
-            "override": ov_matches_dict.get(mid),
         }
 
     seasons_sorted = sorted(index_by_season.keys(), key=_season_sort_key, reverse=True)
@@ -646,37 +849,59 @@ def export_admin_data(
         _json_write(data_dir / f"index-{slug}.json", rows)
         _json_write(data_dir / f"matches-{slug}.json", detail_by_season[season])
 
-    # 5. Canonical clubs & players autocomplete catalog
+    # 5. Strictly post-correction autocomplete catalogs (clubs, players, referees, staff, stadiums)
+    skip_teams = set(stats.team_names_to_skip_mk) | {
+        resolver_club_canonico(t, continuity) or t for t in stats.team_names_to_skip_mk
+    } | set(_NON_CLUB_PLACEHOLDERS)
     raw_clubs: set[str] = set()
     for p in pipe.partidos_df:
         if p.get("local"):
             raw_clubs.add(str(p["local"]))
         if p.get("visitante"):
             raw_clubs.add(str(p["visitante"]))
-    canon_clubs = sorted({resolver_club_canonico(c, continuity) or c for c in raw_clubs})
+    canon_clubs = sorted({resolver_club_canonico(c, continuity) or c for c in raw_clubs} - skip_teams)
     clubs_meta = [
         {
             "mk": c,
             "slug": generar_id_seguro(c, mapa_lat) or "",
-            "aliases": [a for a in obtener_aliases_club(c, continuity) if a != c],
         }
         for c in canon_clubs
     ]
 
     players_meta: list[dict[str, str]] = []
-    seen_p: set[str] = set()
+    seen_p_names: set[str] = set()
     for pl in stats.jugadoras_stats_df:
         pid = str(pl.get("id") or "")
-        if not pid or pid in seen_p:
+        pnm = str(pl.get("PlayerName_mk") or "").strip()
+        if not pid or not pnm or pnm in seen_p_names:
             continue
-        seen_p.add(pid)
-        players_meta.append(
-            {
-                "id": pid,
-                "name": str(pl.get("PlayerName_mk") or pid),
-            }
-        )
+        seen_p_names.add(pnm)
+        players_meta.append({"id": pid, "name": pnm})
     players_meta.sort(key=lambda x: x["name"])
+
+    referees_catalog = sorted(
+        {
+            str(r["ime"])
+            for r in pipe.arbitros_df
+            if r.get("ime") and (generar_id_seguro(str(r["ime"]), mapa_lat) or "") not in skip_refs
+        }
+    )
+    staff_catalog = sorted(
+        {
+            str(s["nombre"])
+            for s in pipe.staff_df
+            if s.get("nombre") and str(s["nombre"]) not in skip_staff
+        }
+    )
+    stadiums_catalog = sorted(
+        {
+            str(e["estadio"])
+            for e in pipe.estadios_df
+            if e.get("estadio")
+            and (generar_id_seguro(str(e["estadio"]), mapa_lat) or "") not in skip_stads
+            and bool(generar_id_seguro(str(e["estadio"]), mapa_lat))
+        }
+    )
 
     # Suggested next synthetic ID for manual matches (>= 900000000)
     existing_manual_ids = [int(k) for k in ov_manual_dict if k.isdigit()]
@@ -694,6 +919,9 @@ def export_admin_data(
         "competitions": competitions_meta,
         "clubs": clubs_meta,
         "players": players_meta,
+        "referees": referees_catalog,
+        "staff": staff_catalog,
+        "stadiums": stadiums_catalog,
         "next_manual_id": next_manual_id,
         "txt_state": _read_current_txt_state(root_dir),
         "override_match_ids": sorted(ov_matches_dict.keys()),

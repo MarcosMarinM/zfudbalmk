@@ -245,6 +245,41 @@
     for (const p of state.meta.players || []) {
       dlPlayers.appendChild(el("option", { value: p.name }));
     }
+
+    const dlRefs = $("dl-referees");
+    clearNode(dlRefs);
+    for (const r of state.meta.referees || []) {
+      dlRefs.appendChild(el("option", { value: r }));
+    }
+
+    const dlStaff = $("dl-staff");
+    clearNode(dlStaff);
+    for (const st of state.meta.staff || []) {
+      dlStaff.appendChild(el("option", { value: st }));
+    }
+
+    const dlStadiums = $("dl-stadiums");
+    clearNode(dlStadiums);
+    for (const std of state.meta.stadiums || []) {
+      dlStadiums.appendChild(el("option", { value: std }));
+    }
+
+    // Unified search autocomplete containing ONLY final post-correction leagues, clubs, people & stadiums
+    const dlSearch = $("dl-search-entities");
+    clearNode(dlSearch);
+    const seenSearch = new Set();
+    const pushSearchOpt = (val) => {
+      const s = String(val || "").trim();
+      if (!s || seenSearch.has(s)) return;
+      seenSearch.add(s);
+      dlSearch.appendChild(el("option", { value: s }));
+    };
+    for (const cn of uniqCompNames) pushSearchOpt(cn);
+    for (const c of state.meta.clubs || []) pushSearchOpt(c.mk);
+    for (const p of state.meta.players || []) pushSearchOpt(p.name);
+    for (const r of state.meta.referees || []) pushSearchOpt(r);
+    for (const st of state.meta.staff || []) pushSearchOpt(st);
+    for (const std of state.meta.stadiums || []) pushSearchOpt(std);
   }
 
   function populateSeasonSelector() {
@@ -308,7 +343,17 @@
       if (flagF === "scheduled" && !m.es_programado) return false;
       if (flagF === "manual" && !m.is_manual) return false;
       if (searchF) {
-        const hay = `${m.id_partido} ${m.local || ""} ${m.visitante || ""}`.toLowerCase();
+        const hay = [
+          m.id_partido,
+          m.competicion_nombre || "",
+          m.local || "",
+          m.visitante || "",
+          m.search_clubs || "",
+          m.estadio || "",
+          m.search_people || "",
+        ]
+          .join(" ")
+          .toLowerCase();
         if (!hay.includes(searchF)) return false;
       }
       return true;

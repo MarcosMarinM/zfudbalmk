@@ -321,7 +321,32 @@ def test_admin_bundle_determinism_and_withdrawal_preview(tmp_path: Path) -> None
         out2 / "data" / "index-26_27.json"
     ).read_bytes()
 
-    # Verify visual editor snapshot is present in matches-<season>.json
+    # Verify strictly post-correction catalogs in meta.json (no raw FFM ЖФК/ФК/Прва ЖФЛ strings)
+    meta = json.loads((out1 / "data" / "meta.json").read_text(encoding="utf-8"))
+    assert len(meta["referees"]) > 100
+    assert len(meta["staff"]) > 100
+    assert len(meta["stadiums"]) > 20
+    allowed_people = {p["name"] for p in meta["players"]} | set(meta["referees"]) | set(meta["staff"])
+    allowed_stadiums = set(meta["stadiums"])
+    for club in meta["clubs"]:
+        assert club["mk"] != "Слободен", "Bye placeholder leaked into clubs catalog"
+        assert not club["mk"].startswith(("ЖФК ", "ФК ")), f"Uncorrected club leaked: {club['mk']!r}"
+    for comp in meta["competitions"]:
+        assert "ЖФЛ" not in comp["competicion_nombre"], f"Uncorrected league leaked: {comp['competicion_nombre']!r}"
+        assert "КУП на РМ за Жени" not in comp["competicion_nombre"]
+        assert "Женска Фудбалска Лига" not in comp["competicion_nombre"]
+
+    # Verify visual editor snapshot & post-correction names in index/matches
+    idx_26_27 = json.loads((out1 / "data" / "index-26_27.json").read_text(encoding="utf-8"))
+    assert all("search_people" in row for row in idx_26_27)
+    for row in idx_26_27:
+        assert "ЖФЛ" not in (row["competicion_nombre"] or ""), f"Raw league in index: {row['competicion_nombre']!r}"
+        assert not (row["local"] or "").startswith(("ЖФК ", "ФК ")), f"Raw club in index: {row['local']!r}"
+        if row.get("estadio"):
+            assert row["estadio"] in allowed_stadiums, f"Uncorrected stadium in index: {row['estadio']!r}"
+        for p_tok in [t.strip() for t in (row["search_people"] or "").split("|") if t.strip()]:
+            assert p_tok in allowed_people, f"Uncorrected person in search_people: {p_tok!r}"
+
     matches_26_27 = json.loads((out1 / "data" / "matches-26_27.json").read_text(encoding="utf-8"))
     sample_detail = next(iter(matches_26_27.values()))
     editor = sample_detail["effective"]["editor"]
