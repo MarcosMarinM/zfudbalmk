@@ -572,14 +572,17 @@
       if (item.kind === "approve") {
         const b = item.bio || {};
         const posArr = [b.primary_position || "", ...(b.secondary_positions || [])].filter(Boolean);
+        const nApp = (item.approvedSubmissionIds || item.submissionIds || []).length;
+        const nRej = (item.rejectedSubmissionIds || []).length;
+        const countsParts = [];
+        if (nApp) countsParts.push(`${nApp} aprob.`);
+        if (nRej) countsParts.push(`${nRej} rech.`);
         detailTxt =
           `Fecha: ${formatDmy(b.birth_date)}` +
           (isUnder16(b.birth_date) ? " [<16 privado]" : "") +
           ` · Lugar: ${b.birth_place || "—"}` +
           ` · Pos.: ${posArr.length ? posArr.join(", ") : "—"}` +
-          (item.submissionIds && item.submissionIds.length
-            ? ` (cierra ${item.submissionIds.length} prop.)`
-            : " (edición directa)");
+          (countsParts.length ? ` (${countsParts.join(" · ")})` : " (edición directa)");
       } else if (item.kind === "reject_all") {
         tagCls = "tag tag-dup";
         tagTxt = `Rechazar (${(item.submissionIds || []).length})`;
@@ -804,26 +807,86 @@
       );
     }
 
-    // Initial merged editor defaults: prefer already-staged values if edited, else newest + existing
-    const newest = grp.items[grp.items.length - 1];
+    // Smart union merge across ALL proposals (fills complementary fields & detects conflicts)
     const stagedBio = staged && staged.kind === "approve" ? staged.bio : null;
+    const distinctDobs = Array.from(new Set(grp.items.map((s) => s.birth_date || "").filter(Boolean)));
+    const distinctPlaces = Array.from(
+      new Set(grp.items.map((s) => s.birth_place_city_mk || s.birth_place_custom || "").filter(Boolean))
+    );
+    const distinctPosKeys = Array.from(
+      new Set(
+        grp.items
+          .map((s) => {
+            const p = s.primary_position || "";
+            const sc = Array.isArray(s.secondary_positions) ? s.secondary_positions.slice().sort() : [];
+            return p || sc.length ? `${p}|${sc.join(",")}` : "";
+          })
+          .filter(Boolean)
+      )
+    );
+    const conflicts = [];
+    if (distinctDobs.length > 1) conflicts.push("Fecha");
+    if (distinctPlaces.length > 1) conflicts.push("Lugar");
+    if (distinctPosKeys.length > 1) conflicts.push("Posición");
+
+    const lastDobSub = [...grp.items].reverse().find((s) => s.birth_date);
+    const lastPlaceSub = [...grp.items].reverse().find((s) => s.birth_place_city_mk || s.birth_place_custom);
+    const lastPosSub = [...grp.items]
+      .reverse()
+      .find((s) => s.primary_position || (Array.isArray(s.secondary_positions) && s.secondary_positions.length));
+
     const initDob = stagedBio
       ? stagedBio.birth_date || ""
-      : (newest.birth_date || "") || (existing && existing.birth_date) || "";
-    const newestPlace = newest.birth_place_city_mk || newest.birth_place_custom || "";
+      : (lastDobSub && lastDobSub.birth_date) || (existing && existing.birth_date) || "";
     const initPlace = stagedBio
       ? stagedBio.birth_place || ""
-      : newestPlace || (existing && existing.birth_place) || "";
+      : (lastPlaceSub && (lastPlaceSub.birth_place_city_mk || lastPlaceSub.birth_place_custom)) ||
+        (existing && existing.birth_place) ||
+        "";
     const initPrim = stagedBio
       ? stagedBio.primary_position || ""
-      : (newest.primary_position || "") || (existing && existing.primary_position) || "";
+      : (lastPosSub && lastPosSub.primary_position) || (existing && existing.primary_position) || "";
     const initSecs = stagedBio
       ? stagedBio.secondary_positions || []
-      : newest.primary_position || (newest.secondary_positions && newest.secondary_positions.length)
-      ? newest.secondary_positions || []
+      : lastPosSub
+      ? lastPosSub.secondary_positions || []
       : (existing && existing.secondary_positions) || [];
 
-    const datePicker = createDatePicker(initDob);
+    // Per-proposal decision state: 'approve' | 'reject' | 'keep' (leave pending)
+    const decisions = new Map();
+    const stagedApprovedSet = new Set(
+      (staged && (staged.approvedSubmissionIds || (staged.kind === "approve" ? staged.submissionIds : []))) || []
+    );
+    const stagedRejectedSet = new Set(
+      (staged && (staged.rejectedSubmissionIds || (staged.kind === "reject_all" ? staged.submissionIds : []))) || []
+    );
+    for (const sub of grp.items) {
+      if (staged) {
+        if (stagedApprovedSet.has(sub._docId)) decisions.set(sub._docId, "approve");
+        else if (stagedRejectedSet.has(sub._docId)) decisions.set(sub._docId, "reject");
+        else decisions.set(sub._docId, "keep");
+      } else if (cState.stagedRejectSingle.has(sub._docId)) {
+        decisions.set(sub._docId, "reject");
+      } else {
+        decisions.set(sub._docId, "approve");
+      }
+    }
+
+    if (conflicts.length > 0) {
+      card.appendChild(
+        el("div", {
+          class: "contrib-conflict-box",
+          text: `Conflicto entre propuestas en: ${conflicts.join(", ")} — haz clic en el dato correcto de cada propuesta para elegirlo y marca Aprobar / Rechazar en cada una.`,
+        })
+      );
+    }
+
+    const fieldPillUpdaters = [];
+    function refreshFieldPills() {
+      for (const fn of fieldPillUpdaters) fn();
+    }
+
+    const datePicker = createDatePicker(initDob, refreshFieldPills);
     const placeInput = el("input", {
       type: "text",
       list: "dl-cities",
@@ -831,91 +894,190 @@
       maxlength: "120",
       placeholder: "Ciudad de gradovi.txt o texto libre...",
     });
+    placeInput.addEventListener("input", refreshFieldPills);
     const pitchWidget = createAdminPitch(initPrim, initSecs);
+    pitchWidget.el.addEventListener("click", () => window.setTimeout(refreshFieldPills, 0));
 
-    // List ALL pending submissions for this player side-by-side / stacked
+    // Action button declared early so per-proposal decision toggles can refresh its label
+    const btnApprove = el("button", { type: "button", class: "btn btn-primary", text: "Añadir al lote" });
+    const decisionRowUpdaters = [];
+
+    function refreshCardDecisionSummary() {
+      let nApp = 0;
+      let nRej = 0;
+      let nKeep = 0;
+      for (const d of decisions.values()) {
+        if (d === "approve") nApp += 1;
+        else if (d === "reject") nRej += 1;
+        else nKeep += 1;
+      }
+      for (const fn of decisionRowUpdaters) fn();
+
+      if (grp.items.length === 1) {
+        if (nApp === 1) {
+          btnApprove.textContent =
+            staged && staged.kind === "approve" ? "Actualizar en lote" : "Añadir al lote (aprobar)";
+        } else if (nRej === 1) {
+          btnApprove.textContent = "Añadir al lote (rechazar)";
+        } else {
+          btnApprove.textContent = "Dejar pendiente (sin cambios)";
+        }
+        return;
+      }
+      const parts = [];
+      if (nApp) parts.push(`${nApp} aprob.`);
+      if (nRej) parts.push(`${nRej} rech.`);
+      if (nKeep) parts.push(`${nKeep} pend.`);
+      const prefix = staged ? "Actualizar en lote" : "Añadir al lote";
+      btnApprove.textContent = parts.length ? `${prefix} (${parts.join(" · ")})` : `${prefix}`;
+    }
+
+    // List ALL pending submissions with clickable per-field pills & per-proposal disposition
     const subsList = el("div", { class: "contrib-subs-list" });
     grp.items.forEach((sub, idx) => {
-      const isSingleRej = cState.stagedRejectSingle.has(sub._docId);
-      const subPlace = sub.birth_place_city_mk
-        ? `${sub.birth_place_city_mk} (lista gradovi)`
+      const subPlaceVal = sub.birth_place_city_mk || sub.birth_place_custom || "";
+      const subPlaceLabel = sub.birth_place_city_mk
+        ? `${sub.birth_place_city_mk} (gradovi)`
         : sub.birth_place_custom
-        ? `${sub.birth_place_custom} (Otro — texto libre)`
-        : "—";
+        ? `${sub.birth_place_custom} (Otro)`
+        : "";
       const subSecs = Array.isArray(sub.secondary_positions) ? sub.secondary_positions : [];
-      const subPos =
-        (sub.primary_position ? `Principal: ${sub.primary_position}` : "") +
-        (subSecs.length ? `${sub.primary_position ? " · " : ""}Sec.: ${subSecs.join(", ")}` : "") ||
-        "—";
+      const subPosLabel =
+        (sub.primary_position ? sub.primary_position : "") +
+        (subSecs.length ? `${sub.primary_position ? " + " : ""}${subSecs.join(", ")}` : "");
       const tsStr = sub.created_at ? String(sub.created_at).replace("T", " ").slice(0, 16) + " UTC" : "";
-      const dobBadge = sub.birth_date
-        ? `${formatDmy(sub.birth_date)}${isUnder16(sub.birth_date) ? " [<16 PRIVADO]" : ""}`
-        : "—";
 
-      const btnUse = el("button", {
+      // Clickable per-field pick pills
+      const fieldsWrap = el("div", { class: "contrib-sub-pills" });
+
+      if (sub.birth_date) {
+        const dobTxt = `${formatDmy(sub.birth_date)}${isUnder16(sub.birth_date) ? " [<16]" : ""}`;
+        const pillDob = el("button", {
+          type: "button",
+          class: "contrib-pick-pill",
+          title: "Usar esta fecha en el editor",
+          text: `Fecha: ${dobTxt}`,
+        });
+        pillDob.addEventListener("click", () => {
+          datePicker.setValue(sub.birth_date);
+          decisions.set(sub._docId, "approve");
+          refreshFieldPills();
+          refreshCardDecisionSummary();
+        });
+        fieldPillUpdaters.push(() => {
+          pillDob.classList.toggle("is-applied", datePicker.getValue() === sub.birth_date);
+        });
+        fieldsWrap.appendChild(pillDob);
+      }
+
+      if (subPlaceVal) {
+        const pillPlace = el("button", {
+          type: "button",
+          class: "contrib-pick-pill",
+          title: "Usar este lugar en el editor",
+          text: `Lugar: ${subPlaceLabel}`,
+        });
+        pillPlace.addEventListener("click", () => {
+          placeInput.value = subPlaceVal;
+          decisions.set(sub._docId, "approve");
+          refreshFieldPills();
+          refreshCardDecisionSummary();
+        });
+        fieldPillUpdaters.push(() => {
+          pillPlace.classList.toggle("is-applied", placeInput.value.trim() === subPlaceVal);
+        });
+        fieldsWrap.appendChild(pillPlace);
+      }
+
+      if (sub.primary_position || subSecs.length) {
+        const pillPos = el("button", {
+          type: "button",
+          class: "contrib-pick-pill",
+          title: "Usar estas posiciones en el editor",
+          text: `Posición: ${subPosLabel}`,
+        });
+        pillPos.addEventListener("click", () => {
+          pitchWidget.setValue(sub.primary_position || "", subSecs);
+          decisions.set(sub._docId, "approve");
+          refreshFieldPills();
+          refreshCardDecisionSummary();
+        });
+        fieldPillUpdaters.push(() => {
+          const cur = pitchWidget.getValue();
+          const samePrim = (cur.primary || "") === (sub.primary_position || "");
+          const sameSec = cur.secondary.slice().sort().join(",") === subSecs.slice().sort().join(",");
+          pillPos.classList.toggle("is-applied", samePrim && sameSec);
+        });
+        fieldsWrap.appendChild(pillPos);
+      }
+
+      if (sub.note) {
+        fieldsWrap.appendChild(el("span", { class: "contrib-note-chip", text: `Nota: ${sub.note}` }));
+      }
+
+      const btnUseAll = el("button", {
         type: "button",
         class: "btn btn-sm",
-        text: "Cargar en editor",
+        text: "Usar toda esta",
       });
-      btnUse.addEventListener("click", () => {
+      btnUseAll.addEventListener("click", () => {
         if (sub.birth_date) datePicker.setValue(sub.birth_date);
-        const pVal = sub.birth_place_city_mk || sub.birth_place_custom || "";
-        if (pVal) placeInput.value = pVal;
+        if (subPlaceVal) placeInput.value = subPlaceVal;
         if (sub.primary_position || subSecs.length) {
           pitchWidget.setValue(sub.primary_position || "", subSecs);
         }
+        decisions.set(sub._docId, "approve");
+        refreshFieldPills();
+        refreshCardDecisionSummary();
       });
 
-      const btnRejOne = el("button", {
-        type: "button",
-        class: "btn btn-sm",
-        text: isSingleRej ? "Deshacer rechazo" : "Rechazar esta (lote)",
-      });
-      btnRejOne.addEventListener("click", () => {
-        if (cState.stagedRejectSingle.has(sub._docId)) {
-          cState.stagedRejectSingle.delete(sub._docId);
-        } else {
-          cState.stagedRejectSingle.add(sub._docId);
-        }
-        renderView();
-      });
+      // 3-way per-proposal disposition selector: Aprobar / Rechazar / Pendiente
+      const segWrap = el("div", { class: "contrib-dec-group", role: "group" });
+      const bDecApp = el("button", { type: "button", class: "contrib-dec-btn", text: "Aprobar" });
+      const bDecRej = el("button", { type: "button", class: "contrib-dec-btn", text: "Rechazar" });
+      const bDecKeep = el("button", { type: "button", class: "contrib-dec-btn", text: "Pendiente" });
+      segWrap.appendChild(bDecApp);
+      segWrap.appendChild(bDecRej);
+      segWrap.appendChild(bDecKeep);
 
-      const itemRow = el(
-        "div",
-        { class: `contrib-sub-item${isSingleRej ? " is-staged-reject" : ""}` },
-        [
+      const itemRow = el("div", { class: "contrib-sub-item" }, [
+        el("div", { class: "contrib-sub-top" }, [
           el("div", { class: "contrib-sub-meta" }, [
             el("strong", { text: `Propuesta #${idx + 1}` }),
             el("span", { class: "muted", text: ` · ${tsStr} · idioma: ${sub.lang || "?"}` }),
           ]),
-          el("div", { class: "contrib-sub-fields" }, [
-            el("span", null, [el("strong", { text: "Fecha: " }), dobBadge]),
-            el("span", null, [el("strong", { text: "Lugar: " }), subPlace]),
-            el("span", null, [el("strong", { text: "Posición: " }), subPos]),
-            sub.note ? el("span", null, [el("strong", { text: "Nota: " }), sub.note]) : null,
-          ]),
-          el("div", { class: "row-inline" }, [btnUse, btnRejOne]),
-        ]
-      );
+          el("div", { class: "row-inline" }, [btnUseAll, segWrap]),
+        ]),
+        fieldsWrap,
+      ]);
+
+      const setDec = (mode) => {
+        decisions.set(sub._docId, mode);
+        refreshCardDecisionSummary();
+      };
+      bDecApp.addEventListener("click", () => setDec("approve"));
+      bDecRej.addEventListener("click", () => setDec("reject"));
+      bDecKeep.addEventListener("click", () => setDec("keep"));
+
+      decisionRowUpdaters.push(() => {
+        const mode = decisions.get(sub._docId) || "approve";
+        bDecApp.classList.toggle("is-on-approve", mode === "approve");
+        bDecRej.classList.toggle("is-on-reject", mode === "reject");
+        bDecKeep.classList.toggle("is-on-keep", mode === "keep");
+        itemRow.classList.toggle("is-staged-reject", mode === "reject");
+        itemRow.classList.toggle("is-dec-keep", mode === "keep");
+      });
+
       subsList.appendChild(itemRow);
     });
     card.appendChild(subsList);
+    refreshFieldPills();
+    refreshCardDecisionSummary();
 
-    // Editable Staging Panel (add -> batch commit)
-    const btnApprove = el("button", {
-      type: "button",
-      class: "btn btn-primary",
-      text:
-        staged && staged.kind === "approve"
-          ? "Actualizar en lote"
-          : grp.items.length > 1
-          ? `Añadir al lote (aprobar y cerrar ${grp.items.length})`
-          : "Añadir al lote (aprobar)",
-    });
     const btnRejAll = el("button", {
       type: "button",
       class: "btn",
-      text: grp.items.length > 1 ? `Rechazar ${grp.items.length} (lote)` : "Rechazar (lote)",
+      text: grp.items.length > 1 ? `Rechazar todas (${grp.items.length})` : "Rechazar (lote)",
     });
     const btnDelAll = el("button", {
       type: "button",
@@ -927,6 +1089,35 @@
       : null;
 
     btnApprove.addEventListener("click", () => {
+      const appIds = [];
+      const rejIds = [];
+      for (const sub of grp.items) {
+        const d = decisions.get(sub._docId) || "approve";
+        if (d === "approve") appIds.push(sub._docId);
+        else if (d === "reject") rejIds.push(sub._docId);
+      }
+
+      if (appIds.length === 0 && rejIds.length === 0) {
+        cState.stagedByPlayer.delete(grp.playerId);
+        notify(`Todas las propuestas de ${grp.playerName} quedan pendientes.`, "ok");
+        renderView();
+        return;
+      }
+
+      // Clear any legacy single-reject markers for this player
+      for (const sub of grp.items) cState.stagedRejectSingle.delete(sub._docId);
+
+      if (appIds.length === 0) {
+        cState.stagedByPlayer.set(grp.playerId, {
+          kind: "reject_all",
+          playerId: grp.playerId,
+          playerName: grp.playerName,
+          submissionIds: rejIds,
+        });
+        renderView();
+        return;
+      }
+
       if (datePicker.hasPartial()) {
         notify("La fecha de nacimiento está incompleta (elige día, mes y año o déjala vacía).", "err");
         return;
@@ -935,7 +1126,7 @@
       const birthPlace = placeInput.value.trim().slice(0, 120);
       const { primary, secondary } = pitchWidget.getValue();
       if (!birthDate && !birthPlace && !primary && secondary.length === 0) {
-        notify("No hay ningún dato que aprobar. Usa Rechazar o Borrar si quieres descartar.", "err");
+        notify("No hay ningún dato en el editor para aprobar. Marca Rechazar o rellena algún campo.", "err");
         return;
       }
       cState.stagedByPlayer.set(grp.playerId, {
@@ -948,7 +1139,9 @@
           primary_position: primary,
           secondary_positions: secondary,
         },
-        submissionIds: grp.items.map((it) => it._docId),
+        approvedSubmissionIds: appIds,
+        rejectedSubmissionIds: rejIds,
+        submissionIds: appIds,
       });
       renderView();
     });
@@ -1160,8 +1353,9 @@
           const prevSubIds = Array.isArray(prev && prev.approved_from_submission_ids)
             ? prev.approved_from_submission_ids
             : [];
-          const subIds = item.submissionIds || [];
-          const mergedIds = Array.from(new Set([...prevSubIds, ...subIds])).slice(-100);
+          const appSubIds = item.approvedSubmissionIds || item.submissionIds || [];
+          const rejSubIds = item.rejectedSubmissionIds || [];
+          const mergedIds = Array.from(new Set([...prevSubIds, ...appSubIds])).slice(-100);
           const bio = item.bio || {};
 
           writes.push({
@@ -1187,13 +1381,26 @@
             updateTransforms: [{ fieldPath: "updated_at", setToServerValue: "REQUEST_TIME" }],
           });
 
-          for (const sid of subIds) {
+          for (const sid of appSubIds) {
             if (seenSubIds.has(sid)) continue;
             seenSubIds.add(sid);
             writes.push({
               update: {
                 name: fsDocPath("player_submissions", sid),
                 fields: { status: { stringValue: "approved" } },
+              },
+              updateMask: { fieldPaths: ["status"] },
+              updateTransforms: [{ fieldPath: "reviewed_at", setToServerValue: "REQUEST_TIME" }],
+            });
+          }
+
+          for (const sid of rejSubIds) {
+            if (seenSubIds.has(sid)) continue;
+            seenSubIds.add(sid);
+            writes.push({
+              update: {
+                name: fsDocPath("player_submissions", sid),
+                fields: { status: { stringValue: "rejected" } },
               },
               updateMask: { fieldPaths: ["status"] },
               updateTransforms: [{ fieldPath: "reviewed_at", setToServerValue: "REQUEST_TIME" }],

@@ -974,3 +974,106 @@ html[data-theme="dark"] .adm-pitch-board {
   color: var(--ok-text);
   font-weight: 700;
 }
+
+.contrib-conflict-box {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  margin-bottom: 10px;
+}
+
+.contrib-sub-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.contrib-sub-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.contrib-pick-pill {
+  appearance: none;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.contrib-pick-pill:hover {
+  border-color: var(--accent-strong);
+}
+
+.contrib-pick-pill.is-applied {
+  background: var(--ok-bg);
+  border-color: var(--ok-text);
+  color: var(--ok-text);
+}
+
+.contrib-note-chip {
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px dashed var(--border-default);
+}
+
+.contrib-dec-group {
+  display: inline-flex;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.contrib-dec-btn {
+  appearance: none;
+  border: 0;
+  border-right: 1px solid var(--border-default);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.contrib-dec-btn:last-child {
+  border-right: 0;
+}
+
+.contrib-dec-btn.is-on-approve {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.contrib-dec-btn.is-on-reject {
+  background: var(--err-bg);
+  color: var(--err-text);
+}
+
+.contrib-dec-btn.is-on-keep {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.contrib-sub-item.is-dec-keep {
+  opacity: 0.78;
+  border-style: dashed;
+}
