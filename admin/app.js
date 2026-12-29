@@ -234,7 +234,7 @@
       );
       return;
     }
-    const tok = CryptoMod.getSessionToken();
+    const tok = (state.adapter && state.adapter.token) || CryptoMod.getSessionToken();
     if (!tok) {
       showBanner("Desbloquea o conecta tu token de GitHub primero.", "warn");
       return;
@@ -253,6 +253,13 @@
           inputs: { skip_scrape: "true", force_deploy: "true" },
         }),
       });
+      if (res.status === 403) {
+        showBanner(
+          "Los cambios ya están guardados en Firestore, pero tu token de GitHub necesita permiso 'Actions: Read and write' para disparar el rebuild al instante (se publicarán solos en el próximo cron).",
+          "warn"
+        );
+        return;
+      }
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
