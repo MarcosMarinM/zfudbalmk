@@ -94,7 +94,9 @@ def run_pipeline_from_matches(
                 nr[".ade_row"] = ade_row
                 apariciones_raw.append(nr)
 
-    id_mapping_heuristic, apariciones_ade = run_ade_clustering(apariciones_raw, partidos_by_id, dicts)
+    id_mapping_heuristic, apariciones_ade = run_ade_clustering(
+        apariciones_raw, partidos_by_id, dicts, private_bios=private_bios
+    )
 
     # Step 10.3.5: DOB eligibility split
     apariciones_dob, dob_split_ids = apply_dob_eligibility_split(apariciones_ade, partidos_by_id, dicts)
