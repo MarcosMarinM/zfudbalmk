@@ -233,6 +233,29 @@
   let citiesPromise = null;
   let activeOverlay = null;
 
+  const CYR_TO_LAT = {
+    а: "a", б: "b", в: "v", г: "g", д: "d", ѓ: "gj", е: "e", ж: "z", з: "z",
+    ѕ: "dz", и: "i", ј: "j", к: "k", л: "l", љ: "lj", м: "m", н: "n", њ: "nj",
+    о: "o", п: "p", р: "r", с: "s", т: "t", ќ: "kj", у: "u", ф: "f", х: "h",
+    ц: "c", ч: "c", џ: "dz", ш: "s",
+    // extra Cyrillic variants
+    ё: "e", й: "j", ђ: "dj", ћ: "c", ў: "u",
+  };
+
+  function normSearch(str) {
+    let s = String(str || "").toLowerCase().trim();
+    if (!s) return "";
+    // Normalize Latin diacritics (ç -> c, ë -> e, š -> s, ž -> z, č -> c, đ -> d...)
+    s = s.replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    // Transliterate Cyrillic chars to plain Latin so cross-script queries match
+    let out = "";
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      out += Object.prototype.hasOwnProperty.call(CYR_TO_LAT, ch) ? CYR_TO_LAT[ch] : ch;
+    }
+    return out.replace(/\s+/g, " ").trim();
+  }
+
   function activeLang() {
     const l = (document.documentElement.lang || "mk").toLowerCase();
     return I18N[l] ? l : "mk";
@@ -531,14 +554,36 @@
       ])
     );
 
-    // 2. Place of birth (Macedonian cities list + Other button)
-    const citySearch = el("input", {
+    // 2. Place of birth (live 4-language autocomplete combobox + Other button)
+    let selectedCityMk = "";
+    let activeSuggestionIdx = -1;
+    let currentMatches = [];
+
+    const cityComboWrap = el("div", { class: "pc-city-wrap" });
+    const cityInput = el("input", {
       type: "search",
       class: "pc-input",
+      autocomplete: "off",
+      role: "combobox",
+      "aria-autocomplete": "list",
+      "aria-expanded": "false",
       placeholder: tr.placeSearch,
-      "aria-label": tr.placeSearch,
+      "aria-label": tr.placeLabel,
     });
-    const citySelect = el("select", { class: "pc-select", "aria-label": tr.placeLabel });
+    const cityDropdown = el("div", { class: "pc-city-dropdown hidden", role: "listbox" });
+    const citySelectedChip = el("div", { class: "pc-city-chip hidden" });
+    const cityChipText = el("span", { class: "pc-city-chip-text" });
+    const cityChipClear = el("button", {
+      type: "button",
+      class: "pc-city-chip-clear",
+      "aria-label": tr.clearPos,
+      text: "×",
+    });
+    citySelectedChip.appendChild(cityChipText);
+    citySelectedChip.appendChild(cityChipClear);
+    cityComboWrap.appendChild(cityInput);
+    cityComboWrap.appendChild(cityDropdown);
+
     const otherBtn = el("button", { type: "button", class: "pc-other-btn", text: tr.otherBtn });
     const otherInput = el("input", {
       type: "text",
@@ -548,30 +593,160 @@
       "aria-label": tr.otherPlaceholder,
     });
 
-    function populateCitySelect(query) {
-      const q = (query || "").trim().toLowerCase();
-      const prev = citySelect.value;
-      citySelect.textContent = "";
-      citySelect.appendChild(el("option", { value: "", text: tr.placeSelect }));
-      for (const c of cities) {
-        const display = c[lang] || c.mk || "";
-        const hay = `${c.mk || ""} ${c.sq || ""} ${c.es || ""} ${c.en || ""}`.toLowerCase();
-        if (q && !hay.includes(q)) continue;
-        citySelect.appendChild(el("option", { value: c.mk, text: display }));
-      }
-      if (prev) citySelect.value = prev;
+    // Precompute normalized 4-language search tokens for every city
+    const indexedCities = cities.map((c) => {
+      const display = c[lang] || c.mk || "";
+      const allLabels = [c.mk, c.sq, c.es, c.en].filter(Boolean);
+      const uniqueAlt = Array.from(new Set(allLabels.filter((lbl) => lbl !== display)));
+      const normAll = allLabels.map((lbl) => normSearch(lbl));
+      const rawAll = allLabels.map((lbl) => String(lbl).toLowerCase());
+      return { c, display, altText: uniqueAlt.slice(0, 3).join(" · "), normAll, rawAll };
+    });
+
+    function closeCityDropdown() {
+      cityDropdown.classList.add("hidden");
+      cityInput.setAttribute("aria-expanded", "false");
+      activeSuggestionIdx = -1;
     }
-    populateCitySelect("");
-    citySearch.addEventListener("input", () => populateCitySelect(citySearch.value));
+
+    function selectCity(item) {
+      selectedCityMk = item.c.mk || "";
+      cityInput.value = item.display;
+      cityChipText.textContent = item.altText ? `${item.display} (${item.altText})` : item.display;
+      citySelectedChip.classList.remove("hidden");
+      closeCityDropdown();
+    }
+
+    function clearSelectedCity() {
+      selectedCityMk = "";
+      cityChipText.textContent = "";
+      citySelectedChip.classList.add("hidden");
+    }
+
+    function updateActiveHighlight() {
+      const opts = cityDropdown.querySelectorAll(".pc-city-opt");
+      opts.forEach((opt, idx) => {
+        opt.classList.toggle("is-active", idx === activeSuggestionIdx);
+      });
+      if (activeSuggestionIdx >= 0 && opts[activeSuggestionIdx]) {
+        opts[activeSuggestionIdx].scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    function renderCitySuggestions(query) {
+      const rawQ = String(query || "").trim().toLowerCase();
+      const normQ = normSearch(rawQ);
+      cityDropdown.textContent = "";
+      activeSuggestionIdx = -1;
+
+      if (!rawQ) {
+        currentMatches = [];
+        closeCityDropdown();
+        return;
+      }
+
+      const rawTokens = rawQ.split(/\s+/).filter(Boolean);
+      const normTokens = normQ.split(/\s+/).filter(Boolean);
+
+      const scored = [];
+      for (const item of indexedCities) {
+        const normHay = item.normAll.join(" ");
+        const rawHay = item.rawAll.join(" ");
+        const matchesRaw = rawTokens.every((tok) => rawHay.includes(tok));
+        const matchesNorm = normTokens.every((tok) => normHay.includes(tok));
+        if (!matchesRaw && !matchesNorm) continue;
+
+        let score = 2;
+        if (item.rawAll.some((lbl) => lbl === rawQ) || item.normAll.some((lbl) => lbl === normQ)) {
+          score = 0;
+        } else if (
+          item.rawAll.some((lbl) => lbl.startsWith(rawQ)) ||
+          item.normAll.some((lbl) => lbl.startsWith(normQ))
+        ) {
+          score = 1;
+        }
+        scored.push({ item, score });
+      }
+
+      scored.sort((a, b) => a.score - b.score || a.item.display.localeCompare(b.item.display));
+      currentMatches = scored.slice(0, 12).map((s) => s.item);
+
+      if (currentMatches.length === 0) {
+        closeCityDropdown();
+        return;
+      }
+
+      currentMatches.forEach((item, idx) => {
+        const optBtn = el("button", {
+          type: "button",
+          class: "pc-city-opt",
+          role: "option",
+        });
+        optBtn.appendChild(el("span", { class: "pc-city-opt-main", text: item.display }));
+        if (item.altText) {
+          optBtn.appendChild(el("span", { class: "pc-city-opt-alt", text: item.altText }));
+        }
+        optBtn.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          selectCity(item);
+        });
+        optBtn.addEventListener("mouseenter", () => {
+          activeSuggestionIdx = idx;
+          updateActiveHighlight();
+        });
+        cityDropdown.appendChild(optBtn);
+      });
+
+      cityDropdown.classList.remove("hidden");
+      cityInput.setAttribute("aria-expanded", "true");
+    }
+
+    cityInput.addEventListener("input", () => {
+      if (selectedCityMk) clearSelectedCity();
+      renderCitySuggestions(cityInput.value);
+    });
+    cityInput.addEventListener("focus", () => {
+      if (cityInput.value.trim() && !selectedCityMk) {
+        renderCitySuggestions(cityInput.value);
+      }
+    });
+    cityInput.addEventListener("blur", () => {
+      window.setTimeout(closeCityDropdown, 120);
+    });
+    cityInput.addEventListener("keydown", (ev) => {
+      if (cityDropdown.classList.contains("hidden") || currentMatches.length === 0) return;
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        activeSuggestionIdx = (activeSuggestionIdx + 1) % currentMatches.length;
+        updateActiveHighlight();
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        activeSuggestionIdx = (activeSuggestionIdx - 1 + currentMatches.length) % currentMatches.length;
+        updateActiveHighlight();
+      } else if (ev.key === "Enter" && activeSuggestionIdx >= 0) {
+        ev.preventDefault();
+        selectCity(currentMatches[activeSuggestionIdx]);
+      } else if (ev.key === "Escape") {
+        ev.stopPropagation();
+        closeCityDropdown();
+      }
+    });
+
+    cityChipClear.addEventListener("click", () => {
+      clearSelectedCity();
+      cityInput.value = "";
+      cityInput.focus();
+    });
 
     otherBtn.addEventListener("click", () => {
       useOtherCity = !useOtherCity;
       otherBtn.classList.toggle("active", useOtherCity);
       otherInput.classList.toggle("hidden", !useOtherCity);
-      citySearch.classList.toggle("hidden", useOtherCity);
-      citySelect.classList.toggle("hidden", useOtherCity);
+      cityComboWrap.classList.toggle("hidden", useOtherCity);
       if (useOtherCity) {
-        citySelect.value = "";
+        clearSelectedCity();
+        cityInput.value = "";
+        closeCityDropdown();
         otherInput.focus();
       } else {
         otherInput.value = "";
@@ -584,8 +759,8 @@
           el("label", { class: "pc-label", text: tr.placeLabel }),
           otherBtn,
         ]),
-        citySearch,
-        citySelect,
+        cityComboWrap,
+        citySelectedChip,
         otherInput,
       ])
     );
@@ -660,8 +835,27 @@
         birthDateIso = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
       }
 
-      const cityMk = useOtherCity ? "" : (citySelect.value || "").trim();
-      const cityCustom = useOtherCity ? (otherInput.value || "").trim().slice(0, 120) : "";
+      let cityMk = "";
+      if (!useOtherCity) {
+        if (selectedCityMk) {
+          cityMk = selectedCityMk;
+        } else if (cityInput.value.trim()) {
+          // If the user typed an exact match in any of the 4 languages without clicking, accept it
+          const rawTyped = cityInput.value.trim().toLowerCase();
+          const normTyped = normSearch(rawTyped);
+          const exact = indexedCities.find(
+            (item) =>
+              item.rawAll.some((lbl) => lbl === rawTyped) ||
+              item.normAll.some((lbl) => lbl === normTyped)
+          );
+          if (exact) cityMk = exact.c.mk || "";
+        }
+      }
+      const cityCustom = useOtherCity
+        ? (otherInput.value || "").trim().slice(0, 120)
+        : !cityMk && cityInput.value.trim()
+        ? cityInput.value.trim().slice(0, 120)
+        : "";
       const primaryPos = posState.primary || "";
       const secondaryPos = POSITIONS.map((p) => p.code).filter(
         (c) => posState.secondaries.has(c) && c !== primaryPos

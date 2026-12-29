@@ -700,6 +700,15 @@ html[data-theme="dark"] .player-pitch-mini .pmp-turf { fill: #214c2e; }
 .pc-input, .pc-select, .pc-date-row select { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-surface-raised); color: var(--text-primary); font-family: inherit; font-size: 0.88rem; }
 .pc-other-btn { background: var(--bg-surface-raised); color: var(--text-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 3px 9px; font-size: 0.78rem; font-weight: 600; cursor: pointer; font-family: inherit; }
 .pc-other-btn.active { background: var(--accent-brand); color: var(--text-on-accent); border-color: var(--accent-brand); }
+.pc-city-wrap { position: relative; }
+.pc-city-dropdown { position: absolute; left: 0; right: 0; top: calc(100% + 3px); z-index: 20; max-height: 220px; overflow-y: auto; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-dropdown); }
+.pc-city-opt { display: flex; flex-direction: column; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--border-subtle); background: transparent; color: var(--text-primary); padding: 8px 10px; font-family: inherit; cursor: pointer; gap: 1px; }
+.pc-city-opt:last-child { border-bottom: 0; }
+.pc-city-opt:hover, .pc-city-opt.is-active { background: var(--bg-surface-hover); }
+.pc-city-opt-main { font-size: 0.88rem; font-weight: 600; color: var(--text-primary); }
+.pc-city-opt-alt { font-size: 0.74rem; color: var(--text-muted); }
+.pc-city-chip { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 9px; border-radius: var(--radius-sm); background: var(--accent-soft-bg); border: 1px solid var(--accent-strong); color: var(--text-primary); font-size: 0.8rem; }
+.pc-city-chip-clear { background: none; border: 0; color: var(--accent-strong); font-size: 1rem; line-height: 1; cursor: pointer; padding: 0 2px; }
 .pc-pitch-wrap { display: flex; flex-direction: column; gap: 8px; }
 .pc-mode-bar { display: flex; gap: 6px; flex-wrap: wrap; }
 .pc-mode-btn { background: var(--bg-surface-raised); color: var(--text-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 4px 10px; font-size: 0.78rem; font-weight: 600; cursor: pointer; font-family: inherit; }
