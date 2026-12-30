@@ -39,8 +39,9 @@ def _min_rank_desc(values: list[float | int]) -> list[int]:
     return ranks
 
 
-def _date_desc_key(d: dt.date | None) -> tuple[int, int]:
-    return (1, 0) if d is None else (0, -d.toordinal())
+def _date_asc_key(d: dt.date | None) -> tuple[int, int]:
+    """Chronological ascending sort key (earliest date first, None last)."""
+    return (1, 0) if d is None else (0, d.toordinal())
 
 
 def _fmt_minutes_spaced(mins: float | None) -> str:
@@ -115,19 +116,26 @@ def render_records_page(ctx: SiteContext) -> str:
             if scope_key == "senior":
                 h_sen = [h for h in rec_honours_raw if h.get("trophy_type") in {"prva", "cup", "vtora"}]
                 if h_sen:
-                    by_c: dict[str, dict[str, int]] = defaultdict(lambda: {"prva": 0, "cup": 0, "vtora": 0, "total": 0})
+                    by_c: dict[str, dict[str, int]] = defaultdict(
+                        lambda: {"prva": 0, "cup": 0, "vtora": 0, "total": 0, "last_season": 0}
+                    )
                     for h in h_sen:
                         cl = str(h["club_canon"])
                         tt = str(h["trophy_type"])
                         by_c[cl][tt] += 1
                         by_c[cl]["total"] += 1
+                        sn = int(h.get("season_num") or 0)
+                        by_c[cl]["last_season"] = max(by_c[cl]["last_season"], sn)
                     h_rows = sorted(
-                        [(cl, d["prva"], d["cup"], d["vtora"], d["total"]) for cl, d in by_c.items()],
-                        key=lambda t: (-t[4], -t[1], -t[2], -t[3], t[0]),
+                        [
+                            (cl, d["prva"], d["cup"], d["vtora"], d["total"], d["last_season"])
+                            for cl, d in by_c.items()
+                        ],
+                        key=lambda t: (-t[4], -t[1], -t[2], -t[3], t[5] if t[5] > 0 else 9999, t[0]),
                     )
                     ranks = _min_rank_desc([t[4] for t in h_rows])
                     trs = []
-                    for rk, (cl, pr_n, cp_n, vt_n, tot_n) in zip(ranks, h_rows):
+                    for rk, (cl, pr_n, cp_n, vt_n, tot_n, _) in zip(ranks, h_rows):
                         trs.append(
                             "<tr>"
                             f'<td class="rec-rank">{rk}</td>'
@@ -155,15 +163,22 @@ def render_records_page(ctx: SiteContext) -> str:
                 if h_sub:
                     h_sub.sort(key=lambda h: (int(h.get("season_num") or 0), str(h.get("season_lbl") or "")))
                     seasons_by_c: dict[str, list[str]] = defaultdict(list)
+                    last_sn_by_c: dict[str, int] = defaultdict(int)
                     for h in h_sub:
-                        seasons_by_c[str(h["club_canon"])].append(str(h.get("season_lbl") or ""))
+                        cl = str(h["club_canon"])
+                        seasons_by_c[cl].append(str(h.get("season_lbl") or ""))
+                        sn = int(h.get("season_num") or 0)
+                        last_sn_by_c[cl] = max(last_sn_by_c[cl], sn)
                     h_rows2 = sorted(
-                        [(cl, len(sl), ", ".join(sl)) for cl, sl in seasons_by_c.items()],
-                        key=lambda t: (-t[1], t[0]),
+                        [
+                            (cl, len(sl), ", ".join(sl), last_sn_by_c[cl])
+                            for cl, sl in seasons_by_c.items()
+                        ],
+                        key=lambda t: (-t[1], t[3] if t[3] > 0 else 9999, t[0]),
                     )
                     ranks2 = _min_rank_desc([t[1] for t in h_rows2])
                     trs2 = []
-                    for rk, (cl, cnt, stxt) in zip(ranks2, h_rows2):
+                    for rk, (cl, cnt, stxt, _) in zip(ranks2, h_rows2):
                         trs2.append(
                             "<tr>"
                             f'<td class="rec-rank">{rk}</td>'
@@ -187,6 +202,7 @@ def render_records_page(ctx: SiteContext) -> str:
         club_counts_by_p: dict[str, Counter[str]] = defaultdict(Counter)
         apps_club_by_p_match: dict[tuple[str, str], str] = {}
         apps_mids_by_p: dict[str, set[str]] = defaultdict(set)
+        last_app_date_by_p: dict[str, dt.date] = {}
         mins_by_p: dict[str, float] = defaultdict(float)
 
         for ap in ctx.pipe.apariciones_df:
@@ -201,6 +217,10 @@ def render_records_page(ctx: SiteContext) -> str:
             if pid_s in rec_skip_players:
                 continue
             apps_mids_by_p[pid_s].add(mid_s)
+            m_ref_ap = p_clean_by_id.get(mid_s)
+            f_ap = m_ref_ap.get("fecha_date") if m_ref_ap is not None else None
+            if f_ap is not None and (pid_s not in last_app_date_by_p or f_ap > last_app_date_by_p[pid_s]):
+                last_app_date_by_p[pid_s] = f_ap
             m_val = ap.get("minutos_jugados")
             if m_val is not None:
                 mins_by_p[pid_s] += float(m_val)
@@ -212,6 +232,8 @@ def render_records_page(ctx: SiteContext) -> str:
                     apps_club_by_p_match[(pid_s, mid_s)] = ec
 
         goals_by_p: Counter[str] = Counter()
+        last_goal_date_by_p: dict[str, dt.date] = {}
+        last_goal_date_by_p_comp: dict[tuple[str, str], dt.date] = {}
         goal_clubs_by_p: dict[str, Counter[str]] = defaultdict(Counter)
         goal_clubs_by_p_comp: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
         goals_by_p_match: Counter[tuple[str, str]] = Counter()
@@ -230,29 +252,37 @@ def render_records_page(ctx: SiteContext) -> str:
                 continue
             goals_by_p[pid_s] += 1
             goals_by_p_match[(pid_s, mid_s)] += 1
+            m_ref = p_clean_by_id.get(mid_s)
+            m_cid = str(m_ref.get("competicion_id") or "") if m_ref is not None else ""
+            f_g = m_ref.get("fecha_date") if m_ref is not None else None
+            if f_g is not None:
+                if pid_s not in last_goal_date_by_p or f_g > last_goal_date_by_p[pid_s]:
+                    last_goal_date_by_p[pid_s] = f_g
+                if m_cid and ((pid_s, m_cid) not in last_goal_date_by_p_comp or f_g > last_goal_date_by_p_comp[(pid_s, m_cid)]):
+                    last_goal_date_by_p_comp[(pid_s, m_cid)] = f_g
             g_eq = g.get("equipo_jugadora") or g.get("equipo_acreditado") or apps_club_by_p_match.get((pid_s, mid_s))
             if g_eq:
                 ec = resolver_club_canonico(str(g_eq), continuity)
                 if ec:
                     goal_clubs_by_p[pid_s][ec] += 1
-                    m_ref = p_clean_by_id.get(mid_s)
-                    m_cid = str(m_ref.get("competicion_id") or "") if m_ref is not None else ""
                     if m_cid:
                         goal_clubs_by_p_comp[(pid_s, m_cid)][ec] += 1
 
         def _ordered_clubs(ctr: Counter[str]) -> list[str]:
             return [cl for cl, _cnt in sorted(ctr.items(), key=lambda kv: (-kv[1], kv[0]))]
 
-        # 2a. All-time top scorers
-        top_sc_rows: list[tuple[int, int | None, str, str, dict[str, Any]]] = []
+        # 2a. All-time top scorers (earliest to reach total ranks first on ties)
+        top_sc_rows: list[tuple[int, int | None, dt.date | None, str, str, dict[str, Any]]] = []
         for pid_s, g_cnt in goals_by_p.items():
             pl = ctx.player_by_id.get(pid_s)
             if pl is None or not pl.get("PlayerName_mk"):
                 continue
             played_v = len(apps_mids_by_p[pid_s]) if pid_s in apps_mids_by_p else None
-            top_sc_rows.append((g_cnt, played_v, str(pl["PlayerName_mk"]), pid_s, pl))
+            top_sc_rows.append(
+                (g_cnt, played_v, last_goal_date_by_p.get(pid_s), str(pl["PlayerName_mk"]), pid_s, pl)
+            )
         top_sc_rows.sort(
-            key=lambda t: (-t[0], (1, 0) if t[1] is None else (0, t[1]), t[2])
+            key=lambda t: (-t[0], _date_asc_key(t[2]), (1, 0) if t[1] is None else (0, t[1]), t[3])
         )
         top_sc_rows = top_sc_rows[:10]
         if not top_sc_rows:
@@ -260,7 +290,7 @@ def render_records_page(ctx: SiteContext) -> str:
         else:
             rks = _min_rank_desc([t[0] for t in top_sc_rows])
             trs_sc = []
-            for rk, (g_cnt, played_v, _, pid_s, pl) in zip(rks, top_sc_rows):
+            for rk, (g_cnt, played_v, _, _, pid_s, pl) in zip(rks, top_sc_rows):
                 clubs_sc = _ordered_clubs(goal_clubs_by_p.get(pid_s) or club_counts_by_p.get(pid_s, Counter()))
                 crests_html = f'<span class="rec-sub">{_rec_club_crests(clubs_sc)}</span>' if clubs_sc else ""
                 href_p = pjoin(CARPETAS["jugadoras"], f"{pid_s}.html")
@@ -281,21 +311,23 @@ def render_records_page(ctx: SiteContext) -> str:
                 f'</tr></thead><tbody>{"".join(trs_sc)}</tbody></table>',
             )
 
-        # 2b. Most appearances
-        most_apps_rows: list[tuple[int, float, str, str, dict[str, Any]]] = []
+        # 2b. Most appearances (earliest to reach count ranks first on ties)
+        most_apps_rows: list[tuple[int, float, dt.date | None, str, str, dict[str, Any]]] = []
         for pid_s, mids in apps_mids_by_p.items():
             pl = ctx.player_by_id.get(pid_s)
             if pl is None or not pl.get("PlayerName_mk"):
                 continue
-            most_apps_rows.append((len(mids), mins_by_p.get(pid_s, 0.0), str(pl["PlayerName_mk"]), pid_s, pl))
-        most_apps_rows.sort(key=lambda t: (-t[0], -t[1], t[2]))
+            most_apps_rows.append(
+                (len(mids), mins_by_p.get(pid_s, 0.0), last_app_date_by_p.get(pid_s), str(pl["PlayerName_mk"]), pid_s, pl)
+            )
+        most_apps_rows.sort(key=lambda t: (-t[0], _date_asc_key(t[2]), -t[1], t[3]))
         most_apps_rows = most_apps_rows[:10]
         if not most_apps_rows:
             box_most_apps = _rec_box("records_most_apps", f'<p class="records-empty">{t_html(ctx, "records_no_data")}</p>')
         else:
             rks = _min_rank_desc([t[0] for t in most_apps_rows])
             trs_ap = []
-            for rk, (p_cnt, m_tot, _, pid_s, pl) in zip(rks, most_apps_rows):
+            for rk, (p_cnt, m_tot, _, _, pid_s, pl) in zip(rks, most_apps_rows):
                 clubs_ap = _ordered_clubs(club_counts_by_p.get(pid_s, Counter()))
                 crests_html = f'<span class="rec-sub">{_rec_club_crests(clubs_ap)}</span>' if clubs_ap else ""
                 href_p = pjoin(CARPETAS["jugadoras"], f"{pid_s}.html")
@@ -316,8 +348,8 @@ def render_records_page(ctx: SiteContext) -> str:
                 f'</tr></thead><tbody>{"".join(trs_ap)}</tbody></table>',
             )
 
-        # 2c. Most goals in a single season
-        best_season_rows: list[tuple[int, str, str, dict[str, Any], dict[str, Any], dict[str, Any]]] = []
+        # 2c. Most goals in a single season (earliest season / date first on ties)
+        best_season_rows: list[tuple[int, str, dt.date | None, str, dict[str, Any], dict[str, Any], dict[str, Any]]] = []
         for cid in scope_comp_ids:
             comp_ref = ctx.comp_by_id.get(cid)
             if comp_ref is None:
@@ -333,18 +365,17 @@ def render_records_page(ctx: SiteContext) -> str:
                 if pl is None or not pl.get("PlayerName_mk"):
                     continue
                 ct = str(sr.get("competicion_temporada") or "")
-                best_season_rows.append((g_v, ct, str(pl["PlayerName_mk"]), sr, pl, comp_ref))
-        # arrange(desc(Goals), desc(competicion_temporada), PlayerName_mk)
-        best_season_rows.sort(key=lambda t: t[2])
-        best_season_rows.sort(key=lambda t: t[1], reverse=True)
-        best_season_rows.sort(key=lambda t: -t[0])
+                best_season_rows.append(
+                    (g_v, ct, last_goal_date_by_p_comp.get((pid_s, cid)), str(pl["PlayerName_mk"]), sr, pl, comp_ref)
+                )
+        best_season_rows.sort(key=lambda t: (-t[0], t[1], _date_asc_key(t[2]), t[3]))
         best_season_rows = best_season_rows[:10]
         if not best_season_rows:
             box_best_season = _rec_box("records_best_season_scorers", f'<p class="records-empty">{t_html(ctx, "records_no_data")}</p>')
         else:
             rks = _min_rank_desc([t[0] for t in best_season_rows])
             trs_bs = []
-            for rk, (g_v, _, _, sr, pl, comp_ref) in zip(rks, best_season_rows):
+            for rk, (g_v, _, _, _, sr, pl, comp_ref) in zip(rks, best_season_rows):
                 pid_sr = str(sr["id"])
                 cid = str(sr["competicion_id"])
                 c_href = pjoin(CARPETAS["competiciones"], f"{cid}.html")
@@ -389,7 +420,7 @@ def render_records_page(ctx: SiteContext) -> str:
             if pl is None or not pl.get("PlayerName_mk") or m is None or not m.get("local"):
                 continue
             mg_rows.append((g_cnt, m.get("fecha_date"), str(pl["PlayerName_mk"]), pid_s, pl, m))
-        mg_rows.sort(key=lambda t: (-t[0], _date_desc_key(t[1]), t[2]))
+        mg_rows.sort(key=lambda t: (-t[0], _date_asc_key(t[1]), t[2]))
         mg_rows = mg_rows[:10]
         if not mg_rows:
             box_match_goals = _rec_box("records_most_goals_match", f'<p class="records-empty">{t_html(ctx, "records_no_data")}</p>')
@@ -458,7 +489,7 @@ def render_records_page(ctx: SiteContext) -> str:
             for m in p_clean
             if abs(float(m["goles_local"]) - float(m["goles_visitante"])) > 0
         ]
-        bw_cands.sort(key=lambda t: (-t[0], -t[1], _date_desc_key(t[2].get("fecha_date"))))
+        bw_cands.sort(key=lambda t: (-t[0], -t[1], _date_asc_key(t[2].get("fecha_date"))))
         box_biggest_wins = _rec_box("records_biggest_wins", _render_match_rec_table([(t[0], t[2]) for t in bw_cands[:8]], "diff"))
 
         hs_cands = [
@@ -466,7 +497,7 @@ def render_records_page(ctx: SiteContext) -> str:
             for m in p_clean
             if (float(m["goles_local"]) + float(m["goles_visitante"])) > 0
         ]
-        hs_cands.sort(key=lambda t: (-t[0], _date_desc_key(t[1].get("fecha_date"))))
+        hs_cands.sort(key=lambda t: (-t[0], _date_asc_key(t[1].get("fecha_date"))))
         box_highest_scoring = _rec_box("records_highest_scoring", _render_match_rec_table(hs_cands[:8], "tot"))
 
         def _render_streak_table(rows_s: list[dict[str, Any]]) -> str:
@@ -494,7 +525,15 @@ def render_records_page(ctx: SiteContext) -> str:
         box_win_streaks = _rec_box("records_win_streaks", _render_streak_table(rec_compute_streaks(p_scope, "win", 8)))
         box_unbeaten_streaks = _rec_box("records_unbeaten_streaks", _render_streak_table(rec_compute_streaks(p_scope, "unbeaten", 8)))
 
-        # --- 4. COACHES, REFEREES & STADIUMS ---
+        # --- 4. COACHES, REFEREES & STADIUMS (earliest to reach count first on ties) ---
+        def _last_match_date(mids: set[str]) -> dt.date | None:
+            dates = [
+                f_dt
+                for mid_s in mids
+                if (m_r := p_clean_by_id.get(mid_s)) is not None and (f_dt := m_r.get("fecha_date")) is not None
+            ]
+            return max(dates) if dates else None
+
         coach_mids: dict[str, set[str]] = defaultdict(set)
         for st in ctx.pipe.staff_df:
             mid = st.get("id_partido")
@@ -508,7 +547,13 @@ def render_records_page(ctx: SiteContext) -> str:
                 and str(nm) not in rec_skip_staff
             ):
                 coach_mids[str(nm)].add(str(mid))
-        coaches_top = sorted([(len(ms), nm) for nm, ms in coach_mids.items()], key=lambda t: (-t[0], t[1]))[:8]
+        coaches_top = [
+            (cnt, nm)
+            for cnt, _, nm in sorted(
+                [(len(ms), _date_asc_key(_last_match_date(ms)), nm) for nm, ms in coach_mids.items()],
+                key=lambda t: (-t[0], t[1], t[2]),
+            )[:8]
+        ]
 
         ref_mids: dict[str, set[str]] = defaultdict(set)
         for a in ctx.pipe.arbitros_df:
@@ -523,7 +568,13 @@ def render_records_page(ctx: SiteContext) -> str:
                 and (generar_id_seguro(str(nm), mapa_lat) or "") not in rec_skip_refs
             ):
                 ref_mids[str(nm)].add(str(mid))
-        refs_top = sorted([(len(ms), nm) for nm, ms in ref_mids.items()], key=lambda t: (-t[0], t[1]))[:8]
+        refs_top = [
+            (cnt, nm)
+            for cnt, _, nm in sorted(
+                [(len(ms), _date_asc_key(_last_match_date(ms)), nm) for nm, ms in ref_mids.items()],
+                key=lambda t: (-t[0], t[1], t[2]),
+            )[:8]
+        ]
 
         stad_mids: dict[str, set[str]] = defaultdict(set)
         for e in ctx.pipe.estadios_df:
@@ -538,7 +589,13 @@ def render_records_page(ctx: SiteContext) -> str:
                 and (generar_id_seguro(str(nm), mapa_lat) or "") not in rec_skip_stads
             ):
                 stad_mids[str(nm)].add(str(mid))
-        stads_top = sorted([(len(ms), nm) for nm, ms in stad_mids.items()], key=lambda t: (-t[0], t[1]))[:8]
+        stads_top = [
+            (cnt, nm)
+            for cnt, _, nm in sorted(
+                [(len(ms), _date_asc_key(_last_match_date(ms)), nm) for nm, ms in stad_mids.items()],
+                key=lambda t: (-t[0], t[1], t[2]),
+            )[:8]
+        ]
 
         def _render_ent_table(rows_e: list[tuple[int, str]], folder: str) -> str:
             if not rows_e:

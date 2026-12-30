@@ -235,12 +235,12 @@ def rec_compute_streaks(
     if not runs:
         return []
 
-    # arrange(desc(streak), desc(d_end), club) %>% head(top_n)
+    # Earliest streak to reach that length ranks first on ties (NA dates last)
     runs.sort(
         key=lambda r: (
             -r["streak"],
             1 if r["d_end"] is None else 0,
-            -(r["d_end"].toordinal()) if r["d_end"] is not None else 0,
+            r["d_end"].toordinal() if r["d_end"] is not None else 0,
             r["club"],
         )
     )
