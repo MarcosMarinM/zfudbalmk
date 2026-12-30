@@ -2573,6 +2573,11 @@ a.h2h-duel-team-name:hover { color: var(--accent-strong); text-decoration: under
 .records-table .rec-sub a:hover { text-decoration: underline; color: var(--text-secondary); }
 .records-club-cell { display: inline-flex; align-items: center; gap: 6px; }
 .records-club-cell .mini-logo { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
+.records-club-crests { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.records-club-crest-link { display: inline-flex; align-items: center; line-height: 1; }
+.records-club-crest-link .mini-logo { width: 17px; height: 17px; object-fit: contain; display: block; }
+.records-sub-with-crests { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.records-sub-with-crests .records-club-crests { margin-top: 0; }
 .records-score-line { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .records-score-num { font-weight: 700; color: var(--accent-strong); white-space: nowrap; }
 .records-empty { padding: 14px 12px; color: var(--text-muted); font-size: 0.85rem; font-style: italic; margin: 0; }

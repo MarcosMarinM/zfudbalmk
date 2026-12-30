@@ -3619,29 +3619,21 @@ function drawNextRoundSnapshot(ctx, W, H, data) {
       var tokens = text.split(/\s+/);
       var singleW = measureTrack(text, '600', baseFs, -0.02);
 
-      // Prefer 1 line when it fits naturally, or when a short prefix/year makes 1 line cleaner
+      // Prefer 1 line when it fits naturally, or when tightening letter-spacing fits at full baseFs
       var hasShortToken = tokens.length === 2 && (tokens[0].length <= 4 || tokens[1].length <= 4);
       var useSingle = tokens.length === 1 || singleW <= maxW;
-      var chosenFs = baseFs;
       var chosenTrack = -0.02;
 
-      if (!useSingle && hasShortToken) {
+      if (!useSingle && hasShortToken && supportsTracking) {
         var tightTrack = -0.02;
         var tightW = singleW;
-        while (tightW > maxW && tightTrack > -0.055) {
-          tightTrack -= 0.01;
+        while (tightW > maxW && tightTrack > -0.085) {
+          tightTrack = Math.max(-0.085, +(tightTrack - 0.005).toFixed(4));
           tightW = measureTrack(text, '600', baseFs, tightTrack);
         }
         if (tightW <= maxW) {
           useSingle = true;
           chosenTrack = tightTrack;
-        } else {
-          var scaledFs = baseFs * (maxW / tightW);
-          if (scaledFs >= baseFs * 0.86) {
-            useSingle = true;
-            chosenFs = scaledFs;
-            chosenTrack = tightTrack;
-          }
         }
       }
 
@@ -3650,13 +3642,16 @@ function drawNextRoundSnapshot(ctx, W, H, data) {
       ctx.textBaseline = 'middle';
 
       if (useSingle) {
-        var fs = chosenFs;
+        var fs = baseFs;
         var tr = chosenTrack;
-        while (measureTrack(text, '600', fs, tr) > maxW && tr > -0.065) {
-          tr -= 0.01;
+        if (supportsTracking) {
+          while (measureTrack(text, '600', fs, tr) > maxW && tr > -0.095) {
+            tr = Math.max(-0.095, +(tr - 0.005).toFixed(4));
+          }
         }
+        // Only reduce font size as an emergency fallback if still overflowing at tightest tracking
         while (measureTrack(text, '600', fs, tr) > maxW && fs > 14) {
-          fs -= 1.5;
+          fs -= 1;
         }
         snapshotFont(ctx, '600', fs);
         if (supportsTracking) ctx.letterSpacing = (tr * fs).toFixed(2) + 'px';
@@ -3665,7 +3660,7 @@ function drawNextRoundSnapshot(ctx, W, H, data) {
         return;
       }
 
-      // Split into 2 balanced lines
+      // Split into 2 balanced lines at full baseFs, tightening letter-spacing before ever shrinking font
       var bestSplit = 1;
       var bestMax = Infinity;
       for (var sp = 1; sp < tokens.length; sp++) {
@@ -3681,11 +3676,19 @@ function drawNextRoundSnapshot(ctx, W, H, data) {
       var lineB = tokens.slice(bestSplit).join(' ');
       var fs2 = baseFs;
       var tr2 = -0.02;
-      while (Math.max(measureTrack(lineA, '600', fs2, tr2), measureTrack(lineB, '600', fs2, tr2)) > maxW && tr2 > -0.055) {
-        tr2 -= 0.01;
+      if (supportsTracking) {
+        while (
+          Math.max(measureTrack(lineA, '600', fs2, tr2), measureTrack(lineB, '600', fs2, tr2)) > maxW &&
+          tr2 > -0.095
+        ) {
+          tr2 = Math.max(-0.095, +(tr2 - 0.005).toFixed(4));
+        }
       }
-      while (Math.max(measureTrack(lineA, '600', fs2, tr2), measureTrack(lineB, '600', fs2, tr2)) > maxW && fs2 > 14) {
-        fs2 -= 1.5;
+      while (
+        Math.max(measureTrack(lineA, '600', fs2, tr2), measureTrack(lineB, '600', fs2, tr2)) > maxW &&
+        fs2 > 14
+      ) {
+        fs2 -= 1;
       }
       var lineGap = fs2 * 1.15;
       snapshotFont(ctx, '600', fs2);

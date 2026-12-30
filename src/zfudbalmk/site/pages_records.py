@@ -71,6 +71,20 @@ def render_records_page(ctx: SiteContext) -> str:
             "</a>"
         )
 
+    def _rec_club_crests(clubs_ordered: list[str]) -> str:
+        if not clubs_ordered:
+            return ""
+        parts: list[str] = []
+        for club_mk in clubs_ordered:
+            href = pjoin(CARPETAS["timovi"], f"{ctx.club_slug(club_mk)}.html")
+            parts.append(
+                f'<a href="{escape_html_attr(href)}" class="records-club-crest-link" '
+                f'title="{escape_html_attr(club_mk)}" aria-label="{escape_html_attr(club_mk)}">'
+                f'{get_logo_tag(ctx, club_mk, css_class="mini-logo", width=17, height=17)}'
+                "</a>"
+            )
+        return f'<span class="records-club-crests">{"".join(parts)}</span>'
+
     def _rec_box(title_key: str, inner_html: str) -> str:
         return (
             '<div class="records-box">'
@@ -171,6 +185,7 @@ def render_records_page(ctx: SiteContext) -> str:
 
         # --- 2. INDIVIDUAL PLAYER RECORDS ---
         club_counts_by_p: dict[str, Counter[str]] = defaultdict(Counter)
+        apps_club_by_p_match: dict[tuple[str, str], str] = {}
         apps_mids_by_p: dict[str, set[str]] = defaultdict(set)
         mins_by_p: dict[str, float] = defaultdict(float)
 
@@ -194,13 +209,11 @@ def render_records_page(ctx: SiteContext) -> str:
                 ec = resolver_club_canonico(str(eq), continuity)
                 if ec:
                     club_counts_by_p[pid_s][ec] += 1
-
-        main_club_by_p: dict[str, str] = {}
-        for pid_s, ctr in club_counts_by_p.items():
-            best = min(ctr.items(), key=lambda kv: (-kv[1], kv[0]))[0]
-            main_club_by_p[pid_s] = best
+                    apps_club_by_p_match[(pid_s, mid_s)] = ec
 
         goals_by_p: Counter[str] = Counter()
+        goal_clubs_by_p: dict[str, Counter[str]] = defaultdict(Counter)
+        goal_clubs_by_p_comp: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
         goals_by_p_match: Counter[tuple[str, str]] = Counter()
         for g in ctx.pipe.goles_df_unificado:
             if g.get("tipo") != "Normal":
@@ -217,6 +230,18 @@ def render_records_page(ctx: SiteContext) -> str:
                 continue
             goals_by_p[pid_s] += 1
             goals_by_p_match[(pid_s, mid_s)] += 1
+            g_eq = g.get("equipo_jugadora") or g.get("equipo_acreditado") or apps_club_by_p_match.get((pid_s, mid_s))
+            if g_eq:
+                ec = resolver_club_canonico(str(g_eq), continuity)
+                if ec:
+                    goal_clubs_by_p[pid_s][ec] += 1
+                    m_ref = p_clean_by_id.get(mid_s)
+                    m_cid = str(m_ref.get("competicion_id") or "") if m_ref is not None else ""
+                    if m_cid:
+                        goal_clubs_by_p_comp[(pid_s, m_cid)][ec] += 1
+
+        def _ordered_clubs(ctr: Counter[str]) -> list[str]:
+            return [cl for cl, _cnt in sorted(ctr.items(), key=lambda kv: (-kv[1], kv[0]))]
 
         # 2a. All-time top scorers
         top_sc_rows: list[tuple[int, int | None, str, str, dict[str, Any]]] = []
@@ -236,13 +261,13 @@ def render_records_page(ctx: SiteContext) -> str:
             rks = _min_rank_desc([t[0] for t in top_sc_rows])
             trs_sc = []
             for rk, (g_cnt, played_v, _, pid_s, pl) in zip(rks, top_sc_rows):
-                mc = main_club_by_p.get(pid_s)
-                mc_html = f'<span class="rec-sub">{entity_name_spans(ctx, mc)}</span>' if mc else ""
+                clubs_sc = _ordered_clubs(goal_clubs_by_p.get(pid_s) or club_counts_by_p.get(pid_s, Counter()))
+                crests_html = f'<span class="rec-sub">{_rec_club_crests(clubs_sc)}</span>' if clubs_sc else ""
                 href_p = pjoin(CARPETAS["jugadoras"], f"{pid_s}.html")
                 trs_sc.append(
                     "<tr>"
                     f'<td class="rec-rank">{rk}</td>'
-                    f'<td class="rec-main"><a href="{escape_html_attr(href_p)}">{player_name_spans_from_row(ctx, pl)}</a>{mc_html}</td>'
+                    f'<td class="rec-main"><a href="{escape_html_attr(href_p)}">{player_name_spans_from_row(ctx, pl)}</a>{crests_html}</td>'
                     f'<td class="rec-num">{played_v if played_v is not None else 0}</td>'
                     f'<td class="rec-val">{g_cnt}</td>'
                     "</tr>"
@@ -271,13 +296,13 @@ def render_records_page(ctx: SiteContext) -> str:
             rks = _min_rank_desc([t[0] for t in most_apps_rows])
             trs_ap = []
             for rk, (p_cnt, m_tot, _, pid_s, pl) in zip(rks, most_apps_rows):
-                mc = main_club_by_p.get(pid_s)
-                mc_html = f'<span class="rec-sub">{entity_name_spans(ctx, mc)}</span>' if mc else ""
+                clubs_ap = _ordered_clubs(club_counts_by_p.get(pid_s, Counter()))
+                crests_html = f'<span class="rec-sub">{_rec_club_crests(clubs_ap)}</span>' if clubs_ap else ""
                 href_p = pjoin(CARPETAS["jugadoras"], f"{pid_s}.html")
                 trs_ap.append(
                     "<tr>"
                     f'<td class="rec-rank">{rk}</td>'
-                    f'<td class="rec-main"><a href="{escape_html_attr(href_p)}">{player_name_spans_from_row(ctx, pl)}</a>{mc_html}</td>'
+                    f'<td class="rec-main"><a href="{escape_html_attr(href_p)}">{player_name_spans_from_row(ctx, pl)}</a>{crests_html}</td>'
                     f'<td class="rec-num">{escape_html_text(_fmt_minutes_spaced(m_tot))}</td>'
                     f'<td class="rec-val">{p_cnt}</td>'
                     "</tr>"
@@ -320,18 +345,29 @@ def render_records_page(ctx: SiteContext) -> str:
             rks = _min_rank_desc([t[0] for t in best_season_rows])
             trs_bs = []
             for rk, (g_v, _, _, sr, pl, comp_ref) in zip(rks, best_season_rows):
-                lt = sr.get("LastTeam_mk")
-                tm_show = str(lt) if (lt is not None and str(lt).strip()) else str(sr.get("TeamNames_mk") or "")
+                pid_sr = str(sr["id"])
                 cid = str(sr["competicion_id"])
                 c_href = pjoin(CARPETAS["competiciones"], f"{cid}.html")
                 comp_link = f'<a href="{escape_html_attr(c_href)}">{comp_name_spans(ctx, comp_ref)}</a>'
-                sub_inner = f"{entity_name_spans(ctx, tm_show)} \u00b7 {comp_link}" if tm_show.strip() else comp_link
-                p_href = pjoin(CARPETAS["jugadoras"], f"{sr['id']}.html")
+                season_clubs = _ordered_clubs(goal_clubs_by_p_comp.get((pid_sr, cid), Counter()))
+                if not season_clubs:
+                    raw_tms = str(sr.get("TeamNames_mk") or sr.get("LastTeam_mk") or "")
+                    for tok in (t.strip() for t in raw_tms.split("/")):
+                        if tok:
+                            ec = resolver_club_canonico(tok, continuity) or tok
+                            if ec not in season_clubs:
+                                season_clubs.append(ec)
+                sub_inner = (
+                    f"{_rec_club_crests(season_clubs)}<span>\u00b7</span>{comp_link}"
+                    if season_clubs
+                    else comp_link
+                )
+                p_href = pjoin(CARPETAS["jugadoras"], f"{pid_sr}.html")
                 trs_bs.append(
                     "<tr>"
                     f'<td class="rec-rank">{rk}</td>'
                     f'<td class="rec-main"><a href="{escape_html_attr(p_href)}">{player_name_spans_from_row(ctx, pl)}</a>'
-                    f'<span class="rec-sub">{sub_inner}</span></td>'
+                    f'<span class="rec-sub records-sub-with-crests">{sub_inner}</span></td>'
                     f'<td class="rec-val">{g_v}</td>'
                     "</tr>"
                 )
