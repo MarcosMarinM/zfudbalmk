@@ -17,6 +17,7 @@ from .helpers import (
     entity_name_spans,
     fmt_int,
     get_logo_tag,
+    ordenar_nombres_club_cronologico,
     pjoin,
     player_name_spans_from_row,
     t_html,
@@ -72,16 +73,17 @@ def render_records_page(ctx: SiteContext) -> str:
             "</a>"
         )
 
-    def _rec_club_crests(clubs_ordered: list[str]) -> str:
+    def _rec_club_crests(clubs_ordered: list[tuple[str, str]]) -> str:
+        """Render clickable club crests from `(canon_mk, display_era_mk)` pairs."""
         if not clubs_ordered:
             return ""
         parts: list[str] = []
-        for club_mk in clubs_ordered:
-            href = pjoin(CARPETAS["timovi"], f"{ctx.club_slug(club_mk)}.html")
+        for canon_mk, display_mk in clubs_ordered:
+            href = pjoin(CARPETAS["timovi"], f"{ctx.club_slug(canon_mk)}.html")
             parts.append(
                 f'<a href="{escape_html_attr(href)}" class="records-club-crest-link" '
-                f'title="{escape_html_attr(club_mk)}" aria-label="{escape_html_attr(club_mk)}">'
-                f'{get_logo_tag(ctx, club_mk, css_class="mini-logo", width=17, height=17)}'
+                f'title="{escape_html_attr(display_mk)}" aria-label="{escape_html_attr(display_mk)}">'
+                f'{get_logo_tag(ctx, display_mk, css_class="mini-logo", width=17, height=17)}'
                 "</a>"
             )
         return f'<span class="records-club-crests">{"".join(parts)}</span>'
@@ -200,6 +202,7 @@ def render_records_page(ctx: SiteContext) -> str:
 
         # --- 2. INDIVIDUAL PLAYER RECORDS ---
         club_counts_by_p: dict[str, Counter[str]] = defaultdict(Counter)
+        club_era_names_by_p: dict[tuple[str, str], set[str]] = defaultdict(set)
         apps_club_by_p_match: dict[tuple[str, str], str] = {}
         apps_mids_by_p: dict[str, set[str]] = defaultdict(set)
         last_app_date_by_p: dict[str, dt.date] = {}
@@ -226,16 +229,20 @@ def render_records_page(ctx: SiteContext) -> str:
                 mins_by_p[pid_s] += float(m_val)
             eq = ap.get("equipo")
             if eq:
-                ec = resolver_club_canonico(str(eq), continuity)
+                raw_eq = str(eq).strip()
+                ec = resolver_club_canonico(raw_eq, continuity)
                 if ec:
                     club_counts_by_p[pid_s][ec] += 1
-                    apps_club_by_p_match[(pid_s, mid_s)] = ec
+                    club_era_names_by_p[(pid_s, ec)].add(raw_eq)
+                    apps_club_by_p_match[(pid_s, mid_s)] = raw_eq
 
         goals_by_p: Counter[str] = Counter()
         last_goal_date_by_p: dict[str, dt.date] = {}
         last_goal_date_by_p_comp: dict[tuple[str, str], dt.date] = {}
         goal_clubs_by_p: dict[str, Counter[str]] = defaultdict(Counter)
+        goal_era_names_by_p: dict[tuple[str, str], set[str]] = defaultdict(set)
         goal_clubs_by_p_comp: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+        goal_era_names_by_p_comp: dict[tuple[str, str, str], set[str]] = defaultdict(set)
         goals_by_p_match: Counter[tuple[str, str]] = Counter()
         for g in ctx.pipe.goles_df_unificado:
             if g.get("tipo") != "Normal":
@@ -262,14 +269,25 @@ def render_records_page(ctx: SiteContext) -> str:
                     last_goal_date_by_p_comp[(pid_s, m_cid)] = f_g
             g_eq = g.get("equipo_jugadora") or g.get("equipo_acreditado") or apps_club_by_p_match.get((pid_s, mid_s))
             if g_eq:
-                ec = resolver_club_canonico(str(g_eq), continuity)
+                raw_g_eq = str(g_eq).strip()
+                ec = resolver_club_canonico(raw_g_eq, continuity)
                 if ec:
                     goal_clubs_by_p[pid_s][ec] += 1
+                    goal_era_names_by_p[(pid_s, ec)].add(raw_g_eq)
                     if m_cid:
                         goal_clubs_by_p_comp[(pid_s, m_cid)][ec] += 1
+                        goal_era_names_by_p_comp[(pid_s, m_cid, ec)].add(raw_g_eq)
 
-        def _ordered_clubs(ctr: Counter[str]) -> list[str]:
-            return [cl for cl, _cnt in sorted(ctr.items(), key=lambda kv: (-kv[1], kv[0]))]
+        def _ordered_era_clubs(
+            ctr: Counter[str],
+            era_lookup: Any,
+        ) -> list[tuple[str, str]]:
+            out_pairs: list[tuple[str, str]] = []
+            for canon_cl, _cnt in sorted(ctr.items(), key=lambda kv: (-kv[1], kv[0])):
+                used = list(era_lookup(canon_cl))
+                display_cl = ordenar_nombres_club_cronologico(ctx, used, canon_cl)[-1] if used else canon_cl
+                out_pairs.append((canon_cl, display_cl))
+            return out_pairs
 
         # 2a. All-time top scorers (earliest to reach total ranks first on ties)
         top_sc_rows: list[tuple[int, int | None, dt.date | None, str, str, dict[str, Any]]] = []
@@ -291,7 +309,17 @@ def render_records_page(ctx: SiteContext) -> str:
             rks = _min_rank_desc([t[0] for t in top_sc_rows])
             trs_sc = []
             for rk, (g_cnt, played_v, _, _, pid_s, pl) in zip(rks, top_sc_rows):
-                clubs_sc = _ordered_clubs(goal_clubs_by_p.get(pid_s) or club_counts_by_p.get(pid_s, Counter()))
+                g_ctr = goal_clubs_by_p.get(pid_s)
+                if g_ctr:
+                    clubs_sc = _ordered_era_clubs(
+                        g_ctr,
+                        lambda c, p=pid_s: goal_era_names_by_p.get((p, c), set()),
+                    )
+                else:
+                    clubs_sc = _ordered_era_clubs(
+                        club_counts_by_p.get(pid_s, Counter()),
+                        lambda c, p=pid_s: club_era_names_by_p.get((p, c), set()),
+                    )
                 crests_html = f'<span class="rec-sub">{_rec_club_crests(clubs_sc)}</span>' if clubs_sc else ""
                 href_p = pjoin(CARPETAS["jugadoras"], f"{pid_s}.html")
                 trs_sc.append(
@@ -328,7 +356,10 @@ def render_records_page(ctx: SiteContext) -> str:
             rks = _min_rank_desc([t[0] for t in most_apps_rows])
             trs_ap = []
             for rk, (p_cnt, m_tot, _, _, pid_s, pl) in zip(rks, most_apps_rows):
-                clubs_ap = _ordered_clubs(club_counts_by_p.get(pid_s, Counter()))
+                clubs_ap = _ordered_era_clubs(
+                    club_counts_by_p.get(pid_s, Counter()),
+                    lambda c, p=pid_s: club_era_names_by_p.get((p, c), set()),
+                )
                 crests_html = f'<span class="rec-sub">{_rec_club_crests(clubs_ap)}</span>' if clubs_ap else ""
                 href_p = pjoin(CARPETAS["jugadoras"], f"{pid_s}.html")
                 trs_ap.append(
@@ -380,14 +411,24 @@ def render_records_page(ctx: SiteContext) -> str:
                 cid = str(sr["competicion_id"])
                 c_href = pjoin(CARPETAS["competiciones"], f"{cid}.html")
                 comp_link = f'<a href="{escape_html_attr(c_href)}">{comp_name_spans(ctx, comp_ref)}</a>'
-                season_clubs = _ordered_clubs(goal_clubs_by_p_comp.get((pid_sr, cid), Counter()))
+                season_clubs = _ordered_era_clubs(
+                    goal_clubs_by_p_comp.get((pid_sr, cid), Counter()),
+                    lambda c, p=pid_sr, comp_i=cid: goal_era_names_by_p_comp.get((p, comp_i, c), set()),
+                )
                 if not season_clubs:
                     raw_tms = str(sr.get("TeamNames_mk") or sr.get("LastTeam_mk") or "")
+                    seen_c: dict[str, set[str]] = defaultdict(set)
+                    order_c: list[str] = []
                     for tok in (t.strip() for t in raw_tms.split("/")):
                         if tok:
                             ec = resolver_club_canonico(tok, continuity) or tok
-                            if ec not in season_clubs:
-                                season_clubs.append(ec)
+                            if ec not in seen_c:
+                                order_c.append(ec)
+                            seen_c[ec].add(tok)
+                    season_clubs = [
+                        (ec, ordenar_nombres_club_cronologico(ctx, list(seen_c[ec]), ec)[-1])
+                        for ec in order_c
+                    ]
                 sub_inner = (
                     f"{_rec_club_crests(season_clubs)}<span>\u00b7</span>{comp_link}"
                     if season_clubs
