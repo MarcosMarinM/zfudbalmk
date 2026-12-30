@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Any
 
 from ..clock import Clock
@@ -12,7 +13,7 @@ from ..stats.models import StatsResult
 from ..text.names import normalize_for_join, str_squish
 from ..text.slug import generar_id_seguro
 
-LOCAL_LOGOS_URL = "/assets/logos/"
+CDN_LOGOS_URL = "https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@main/Logos/"
 
 CARPETAS: dict[str, str] = {
     "assets": "assets",
@@ -450,6 +451,68 @@ class SiteContext:
             sl = generar_id_seguro(nm, mapa_lat)
             if sl and sl not in skip_refs:
                 self.referee_slug_by_name[nm] = sl
+
+        # Resolve homonym player <-> staff/referee link when DOBs uniquely identify who was >= 16
+        # at the earliest staff/referee match date (e.g. Teodora Dimitrovska 1997 vs 2007).
+        def _parse_role_date(val: Any) -> date | None:
+            if not val:
+                return None
+            s = str(val).strip()
+            if len(s) == 10 and s[2] == "." and s[5] == ".":
+                try:
+                    return date(int(s[6:10]), int(s[3:5]), int(s[0:2]))
+                except ValueError:
+                    return None
+            return None
+
+        def _parse_player_dob(val: Any) -> date | None:
+            if isinstance(val, datetime):
+                return val.date()
+            if isinstance(val, date):
+                return val
+            if isinstance(val, str) and len(val) >= 10:
+                try:
+                    return date(int(val[0:4]), int(val[5:7]), int(val[8:10]))
+                except ValueError:
+                    return None
+            return None
+
+        def _add_years_safe(d: date, years: int) -> date:
+            try:
+                return date(d.year + years, d.month, d.day)
+            except ValueError:
+                return date(d.year + years, d.month, 28)
+
+        for nm, pids in ids_by_player_name.items():
+            if len(pids) <= 1 or nm in self.player_unique_id_by_name:
+                continue
+            role_mids: set[str] = set()
+            if nm in self.staff_slug_by_name:
+                role_mids |= staff_matches_by_name.get(nm, set())
+            if nm in self.referee_slug_by_name:
+                role_mids |= ref_matches_by_name.get(nm, set())
+            if not role_mids:
+                continue
+            role_dates = [
+                dt
+                for mid in role_mids
+                if (p := self.partidos_by_id.get(mid)) is not None
+                and (dt := _parse_role_date(p.get("fecha"))) is not None
+            ]
+            if not role_dates:
+                continue
+            earliest_role = min(role_dates)
+            dobs_map = {
+                pid: _parse_player_dob(self.player_by_id.get(pid, {}).get("fecha_nacimiento"))
+                for pid in pids
+            }
+            if not all(dobs_map.values()):
+                continue
+            eligible_pids = [
+                pid for pid, dob in dobs_map.items() if dob is not None and earliest_role >= _add_years_safe(dob, 16)
+            ]
+            if len(eligible_pids) == 1:
+                self.player_unique_id_by_name[nm] = eligible_pids[0]
 
         self.person_link_exclusions = {
             (str(nm).strip(), pt.lower()) for nm, pt in dicts.person_links_exclude

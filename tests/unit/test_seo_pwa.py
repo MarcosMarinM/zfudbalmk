@@ -197,12 +197,10 @@ def test_rendered_pages_have_seo_og_pwa_and_json_ld(tmp_path: Path) -> None:
         assert f'<link rel="canonical" href="{expected_canon}"/>' in html_str
         assert '<meta name="twitter:card" content="summary_large_image"/>' in html_str
 
-    # 3. Team page + redirect stub canonical + self-hosted logos + BreadcrumbList + hreflang
-    assert (tmp_path / "assets" / "logos" / "64").is_dir()
-    assert any((tmp_path / "assets" / "logos" / "64").glob("*.webp"))
+    # 3. Team page + redirect stub canonical + external CDN logos + BreadcrumbList + hreflang
     assert 'hreflang="en"' in home_html
     assert 'hreflang="x-default"' in home_html
-    assert "cdn.jsdelivr.net" not in home_html
+    assert "https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@main/Logos/" in home_html
 
     tm = list_teams_to_generate(ctx)[0]
     tm_html = render_team_page(ctx, tm, shared)

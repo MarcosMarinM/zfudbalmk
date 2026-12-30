@@ -46,40 +46,34 @@ def copiar_logos_compartidos(
     out_dir: Path,
     mapa_nombres_latinos: Mapping[str, str] | None = None,
 ) -> tuple[set[str], set[str]]:
-    """Copy shared club logos and 64px thumbnails into `out_dir/assets/logos/` using ASCII slugs."""
+    """Copy shared club logos into `out_dir/assets/logos/` and index 64px thumbnails."""
     logos_src = root_dir / "Logos"
     logos_dst = out_dir / "assets" / "logos"
-    logos_64_dst = logos_dst / "64"
     logos_dst.mkdir(parents=True, exist_ok=True)
-    logos_64_dst.mkdir(parents=True, exist_ok=True)
 
     for stale in logos_dst.glob("*.webp"):
         stale.unlink()
-    for stale in logos_64_dst.glob("*.webp"):
-        stale.unlink()
-
-    def _dst_slug_name(src_file: Path) -> str:
-        if src_file.name.lower() == "nologo.webp":
-            return "NOLOGO.webp"
-        slug = generar_id_seguro(src_file.stem, mapa_nombres_latinos) or src_file.stem
-        return f"{slug}.webp"
+    stale_64 = logos_dst / "64"
+    if stale_64.is_dir():
+        shutil.rmtree(stale_64)
 
     slugs_copied: set[str] = set()
     if logos_src.is_dir():
         for src_file in sorted(logos_src.glob("*.webp")):
-            dst_name = _dst_slug_name(src_file)
+            orig_name = src_file.name
+            if orig_name.lower() == "nologo.webp":
+                dst_name = "NOLOGO.webp"
+            else:
+                slug = generar_id_seguro(src_file.stem, mapa_nombres_latinos) or src_file.stem
+                dst_name = f"{slug}.webp"
             shutil.copy2(src_file, logos_dst / dst_name)
             slugs_copied.add(dst_name)
 
-    logos_64_src = logos_src / "64"
-    logos_64_slugs: set[str] = set()
-    if logos_64_src.is_dir():
-        for src_file in sorted(logos_64_src.glob("*.webp")):
-            dst_name = _dst_slug_name(src_file)
-            shutil.copy2(src_file, logos_64_dst / dst_name)
-            logos_64_slugs.add(dst_name)
-
-    return slugs_copied, logos_64_slugs
+    logos_64_dir = logos_src / "64"
+    logos_64_existing: set[str] = (
+        {p.name for p in logos_64_dir.glob("*.webp")} if logos_64_dir.is_dir() else set()
+    )
+    return slugs_copied, logos_64_existing
 
 
 def export_static_assets(

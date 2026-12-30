@@ -239,18 +239,9 @@ class _AdminRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_file(target, is_admin=True)
             return
 
-        # Local preview of built site (plus root-relative /assets/logos/ served by preview pages)
+        # Local preview of built site
         if path.startswith("/preview/"):
             rel = path.removeprefix("/preview/") or "index.html"
-            target = self._resolve_static(self.server.docs_dir, rel)
-            if target is None:
-                self.send_error(403, "Forbidden")
-                return
-            self._send_file(target, is_admin=False)
-            return
-
-        if path.startswith("/assets/logos/"):
-            rel = path.lstrip("/")
             target = self._resolve_static(self.server.docs_dir, rel)
             if target is None:
                 self.send_error(403, "Forbidden")

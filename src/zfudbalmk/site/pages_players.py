@@ -963,7 +963,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         f'<div class="{header_cls}">'
         '<div class="player-name-container">'
         f'<h2 class="player-name-new">{p_spans}</h2>'
-        f'{render_person_role_links(ctx, jugadora.get("PlayerName_mk"), "player", "..")}'
+        f'{render_person_role_links(ctx, jugadora.get("PlayerName_mk"), "player", "..", current_slug=str(jugadora["id"]))}'
         f"{contrib_btn_html}"
         "</div>"
         f"{bio_html}"

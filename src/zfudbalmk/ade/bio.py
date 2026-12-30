@@ -1,6 +1,7 @@
 """Player bio processing, homonym-safe ADE reconciliation, and private Firestore bio overlay."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import date, datetime
 from typing import Any
@@ -9,6 +10,8 @@ from ..bio_store import ApprovedPlayerBio
 from ..dictionaries import Dictionaries
 from ..text.slug import generar_id_seguro
 from ..text.translit import is_latin, latin_to_cyrillic_pipeline
+
+_RE_TRAILING_SUFFIX = re.compile(r"_\d+$")
 
 POSITION_COLS: tuple[str, ...] = (
     "GK",
@@ -259,27 +262,72 @@ def process_player_bio(
         for a in apariciones:
             aid = a.get("id")
             if aid is not None:
-                aps_by_id[str(aid)].append(a)
+                aid_s = str(aid)
+                aps_by_id[aid_s].append(a)
+                bid_from_ap = _RE_TRAILING_SUFFIX.sub("", aid_s)
+                if bid_from_ap and (bid_from_ap, aid_s) not in seen_pairs:
+                    seen_pairs.add((bid_from_ap, aid_s))
+                    ade_lookup[bid_from_ap].append(aid_s)
     p_map = partidos_by_id or {}
 
     reconciled: list[dict[str, Any]] = []
     seen_final_ids: set[str] = set()
+
+    # Group bio records by base_id so multi-DOB homonyms use iterative 1:1 bipartite elimination
+    # (most-constrained bio claims its unique homonym first, letting the remaining bio claim the other).
+    recs_by_base: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    base_order: list[str] = []
     for rec in raw_processed:
         bid = rec["id"]
-        ade_ids = ade_lookup.get(bid) if bid is not None else None
+        if bid is None:
+            continue
+        if bid not in recs_by_base:
+            base_order.append(bid)
+        recs_by_base[bid].append(rec)
+
+    for bid in base_order:
+        ade_ids = ade_lookup.get(bid)
         if not ade_ids:
             continue
-        if len(ade_ids) > 1 and apariciones is not None:
-            target_ids = _match_bio_to_homonyms(rec, ade_ids, aps_by_id, p_map)
-        else:
-            target_ids = ade_ids
-        for aid in target_ids:
-            if aid in seen_final_ids:
-                continue
-            seen_final_ids.add(aid)
-            new_rec = dict(rec)
-            new_rec["id"] = aid
-            reconciled.append(new_rec)
+        recs = recs_by_base[bid]
+        if len(ade_ids) == 1 or apariciones is None:
+            rec = recs[0]
+            for aid in ade_ids:
+                if aid in seen_final_ids:
+                    continue
+                seen_final_ids.add(aid)
+                new_rec = dict(rec)
+                new_rec["id"] = aid
+                reconciled.append(new_rec)
+            continue
+
+        remaining_recs = list(recs)
+        progressed = True
+        while progressed and remaining_recs:
+            progressed = False
+            available_ids = [aid for aid in ade_ids if aid not in seen_final_ids]
+            if not available_ids:
+                break
+            next_remaining: list[dict[str, Any]] = []
+            for rec in remaining_recs:
+                cur_avail = [aid for aid in available_ids if aid not in seen_final_ids]
+                if not cur_avail:
+                    break
+                if len(cur_avail) == 1:
+                    compat, _gk, _n = _bio_is_compatible_with_homonym(rec, aps_by_id.get(cur_avail[0], []), p_map)
+                    target_ids = [cur_avail[0]] if compat else []
+                else:
+                    target_ids = _match_bio_to_homonyms(rec, cur_avail, aps_by_id, p_map)
+                if len(target_ids) == 1:
+                    aid = target_ids[0]
+                    seen_final_ids.add(aid)
+                    new_rec = dict(rec)
+                    new_rec["id"] = aid
+                    reconciled.append(new_rec)
+                    progressed = True
+                else:
+                    next_remaining.append(rec)
+            remaining_recs = next_remaining
 
     return reconciled
 

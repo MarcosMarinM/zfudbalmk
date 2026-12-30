@@ -353,8 +353,8 @@ const SEARCH_TYPE_ORDER = ['t', 'c', 'p', 'r', 's', 'f'];
 let searchActiveIndex = -1;
 
 function getSearchClubCrestHtml(item) {
-  if (!item || !item._v2 || item._t !== 't' || !item._id) return '';
-  const src = `/assets/logos/64/${encodeURIComponent(item._id)}.webp`;
+  if (!item || !item._v2 || item._t !== 't' || !item._mk) return '';
+  const src = `https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@main/Logos/64/${encodeURIComponent(item._mk)}.webp`;
   return `<img class="search-item-crest" src="${src}" width="18" height="18" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'">`;
 }
 
@@ -2063,7 +2063,7 @@ function initializeTeamProfilePage() {
           <div class="h2h-big-stat"><span class="h2h-big-num h2h-big-num--l">${l}</span><span class="h2h-big-lbl">${t.h2h_losses || 'Losses'}</span></div>
         </div>
         <div class="h2h-duel-side">
-          <img src="${String(rivalMeta.rivalLogo || '').replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/')}" class="h2h-duel-logo" width="50" height="50" decoding="async" alt="">
+          <img src="${String(rivalMeta.rivalLogo || '').replace('/Logos/64/', '/Logos/')}" class="h2h-duel-logo" width="50" height="50" decoding="async" alt="">
           <a class="h2h-duel-team-name" href="${basePath}timovi/${rivalMeta.rivalSlug}.html?tab=h2h&cat=${encodeURIComponent(catKey)}&rival=${encodeURIComponent(pageData.team_slug)}">${rivalMeta.rivalLang}</a>
           ${rivalRecent.length > 0 ? `<div class="h2h-recent-form-block"><span class="h2h-recent-form-caption">${t.h2h_recent_form_cat || 'Recent form'}</span>${renderMiniFormChipsHtml(rivalRecent, t, basePath)}</div>` : ''}
         </div>
@@ -3781,7 +3781,7 @@ function drawNextRoundSnapshot(ctx, W, H, data) {
 function loadRankingSnapshotLogo(url) {
     return new Promise((resolve) => {
       if (!url) return resolve(null);
-      const fullResUrl = String(url).replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/');
+      const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
       const tryLoad = (src, useCors, onFail) => {
         const img = new Image();
         if (useCors) img.crossOrigin = 'anonymous';
@@ -3982,7 +3982,7 @@ async function shareScorersSnapshot() {
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
-        const fullResUrl = String(url).replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/');
+        const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
         const tryLoad = (src, useCors, onFail) => {
           const img = new Image();
           if (useCors) img.crossOrigin = 'anonymous';
@@ -4095,7 +4095,7 @@ async function shareMatchSnapshot() {
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
-        const fullResUrl = String(url).replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/');
+        const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
         const tryLoad = (src, useCors, onFail) => {
           const img = new Image();
           if (useCors) img.crossOrigin = 'anonymous';
@@ -4464,7 +4464,7 @@ function initializeCompetitionHub() {
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
-        const fullResUrl = String(url).replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/');
+        const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
         const tryLoad = (src, useCors, onFail) => {
           const img = new Image();
           if (useCors) img.crossOrigin = 'anonymous';

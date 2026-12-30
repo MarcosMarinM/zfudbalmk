@@ -13,7 +13,7 @@ from ..dictionaries import (
 )
 from ..text.names import normalize_for_join, str_squish
 from ..text.slug import generar_id_seguro
-from .context import ARCHIVOS, CARPETAS, LOCAL_LOGOS_URL, SiteContext
+from .context import ARCHIVOS, CARPETAS, CDN_LOGOS_URL, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .seo import (
     DEFAULT_DESCRIPTION,
@@ -259,12 +259,12 @@ def get_club_logo_path(ctx: SiteContext, nombre_equipo_mk: str | None, size: str
         if canon_mk and canon_mk != nombre_eff:
             canon_file = f"{generar_id_seguro(canon_mk, mapa_lat) or ''}.webp"
             if canon_file in ctx.logos_existentes_slugs:
-                slug_file = canon_file
+                nombre_eff = canon_mk
                 existe_logo = True
-    archivo_slug = slug_file if existe_logo else "NOLOGO.webp"
-    if size == "sm" and ctx.use_logo_thumbnails and archivo_slug in ctx.logos_64_existentes:
-        return f"{LOCAL_LOGOS_URL}64/{archivo_slug}"
-    return f"{LOCAL_LOGOS_URL}{archivo_slug}"
+    archivo_mk = f"{nombre_eff}.webp" if existe_logo else "NOLOGO.webp"
+    if size == "sm" and ctx.use_logo_thumbnails and archivo_mk in ctx.logos_64_existentes:
+        return f"{CDN_LOGOS_URL}64/{archivo_mk}"
+    return f"{CDN_LOGOS_URL}{archivo_mk}"
 
 
 def get_logo_tag(
@@ -462,11 +462,15 @@ def render_person_role_links(
     person_mk: str | None,
     current_role: str,
     path_to_root: str = "..",
+    *,
+    current_slug: str | None = None,
 ) -> str:
     """Render cross-role profile links (player <-> staff <-> referee)."""
     if not person_mk or not str(person_mk).strip():
         return ""
     nm = str(person_mk).strip()
+    if current_role == "player" and current_slug is not None and ctx.player_unique_id_by_name.get(nm) != current_slug:
+        return ""
     role_specs = {
         "player": (CARPETAS["jugadoras"], "player_type", ctx.player_unique_id_by_name),
         "staff": (CARPETAS["staff"], "staff_type", ctx.staff_slug_by_name),

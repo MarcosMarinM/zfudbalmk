@@ -211,10 +211,46 @@ def test_live_pipeline_fixes_mila_aleyna_3word_names_and_dob_splits() -> None:
             assert vid != "vid_natprevaruvanje"
             assert "  " not in vid
 
-    # 18/19 and Cup 14-year-old false DOB splits eliminated
-    assert len(pipe.dob_split_player_ids) <= 20
+    # 18/19 and Cup 14-year-old false DOB splits eliminated; 5 verified intergenerational pairs cleanly split
+    assert len(pipe.dob_split_player_ids) <= 30
     assert "aleksandra_ristevska_2" not in pipe.dob_split_player_ids
     assert "nikica_trendova_2" not in pipe.dob_split_player_ids
+
+    for base, dob_young, city_young, dob_old, city_old in (
+        ("elena_naumoska", date(2010, 6, 2), "Битола", date(1994, 4, 6), "Прилеп"),
+        ("eleonora_nikolovska", date(2006, 5, 14), "Делчево", date(1998, 2, 1), "Куманово"),
+        ("teodora_dimitrovska", date(2007, 2, 19), "Велес", date(1997, 8, 30), "Битола"),
+        ("gabriela_atanasovska", date(2008, 9, 30), "Скопје", date(1999, 7, 20), "Делчево"),
+        ("simona_tasevska", date(2007, 9, 5), "Скопје", date(2000, 4, 24), "Битола"),
+    ):
+        assert bio_by_id[base]["fecha_nacimiento"] == dob_young
+        assert bio_by_id[base]["ciudad_nacimiento"] == city_young
+        assert bio_by_id[f"{base}_2"]["fecha_nacimiento"] == dob_old
+        assert bio_by_id[f"{base}_2"]["ciudad_nacimiento"] == city_old
+
+    # Teodora Dimitrovska (1997) links bidirectionally to staff, while 2007 homonym does not
+    from zfudbalmk.site.context import SiteContext
+    from zfudbalmk.site.helpers import render_person_role_links
+
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=Clock.fixed("2026-12-30T15:00:00+01:00"),
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+    assert "../staff/teodora_dimitrovska.html" in render_person_role_links(
+        ctx, "Теодора Димитровска", "player", "..", current_slug="teodora_dimitrovska_2"
+    )
+    assert (
+        render_person_role_links(
+            ctx, "Теодора Димитровска", "player", "..", current_slug="teodora_dimitrovska"
+        )
+        == ""
+    )
+    assert "../igracki/teodora_dimitrovska_2.html" in render_person_role_links(
+        ctx, "Теодора Димитровска", "staff", ".."
+    )
 
     # Жфк Чашка 2023 conversion ensures matches 7070333 & 7070339 attribute Čaška's goals cleanly
     for mid in ("7070333", "7070339"):
