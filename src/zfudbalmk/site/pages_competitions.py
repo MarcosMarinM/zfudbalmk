@@ -392,36 +392,41 @@ def _render_bloque_clasificacion_con_splits(
             row["Pos"] = idx
         return tbl, forma_map
 
-    def _build_split(side: str) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    def _build_filtered_split(
+        side: str,
+        leg_bounds: tuple[int, int] | None = None,
+    ) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+        """Build standings & form for any combination of venue (`all`|`home`|`away`) and round interval."""
         by_team_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for item in played_rows:
             p = item["p"]
+            if leg_bounds is not None:
+                js = str(p.get("jornada") or "").strip()
+                if not js.isdigit():
+                    continue
+                ji = int(js)
+                if not (leg_bounds[0] <= ji <= leg_bounds[1]):
+                    continue
             gl_c = item["gl_calc"]
             gv_c = item["gv_calc"]
-            if side == "home":
-                tm = str(p["local"])
-                gf, ga = gl_c, gv_c
-                res = "W" if gl_c > gv_c else ("L" if gl_c < gv_c else "D")
-            else:
-                tm = str(p["visitante"])
-                gf, ga = gv_c, gl_c
-                res = "W" if gv_c > gl_c else ("L" if gv_c < gl_c else "D")
-            by_team_rows[tm].append(
-                {
-                    "team": tm,
-                    "id_partido": str(p["id_partido"]),
-                    "fecha": p.get("fecha"),
-                    "jornada": p.get("jornada"),
-                    "local_team": p.get("local"),
-                    "away_team": p.get("visitante"),
-                    "gl_calc": gl_c,
-                    "gv_calc": gv_c,
-                    "GF": gf,
-                    "GA": ga,
-                    "es_resultado_oficial": item["es_resultado_oficial"],
-                    "result": res,
-                }
-            )
+            base_rec = {
+                "id_partido": str(p["id_partido"]),
+                "fecha": p.get("fecha"),
+                "jornada": p.get("jornada"),
+                "local_team": p.get("local"),
+                "away_team": p.get("visitante"),
+                "gl_calc": gl_c,
+                "gv_calc": gv_c,
+                "es_resultado_oficial": item["es_resultado_oficial"],
+            }
+            if side in ("all", "home"):
+                loc_tm = str(p["local"])
+                res_l = "W" if gl_c > gv_c else ("L" if gl_c < gv_c else "D")
+                by_team_rows[loc_tm].append({**base_rec, "team": loc_tm, "GF": gl_c, "GA": gv_c, "result": res_l})
+            if side in ("all", "away"):
+                vis_tm = str(p["visitante"])
+                res_v = "W" if gv_c > gl_c else ("L" if gv_c < gl_c else "D")
+                by_team_rows[vis_tm].append({**base_rec, "team": vis_tm, "GF": gv_c, "GA": gl_c, "result": res_v})
         return _compute_table_and_form(by_team_rows)
 
     def _detect_started_legs() -> list[tuple[int, int, int]]:
@@ -475,36 +480,6 @@ def _render_bloque_clasificacion_con_splits(
                 started.append((leg_num, start_j, end_j))
         # Only show leg tabs once at least the 2nd leg has actually started
         return started if len(started) >= 2 else []
-
-    def _build_leg_split(start_j: int, end_j: int) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
-        by_team_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for item in played_rows:
-            p = item["p"]
-            js = str(p.get("jornada") or "").strip()
-            if not js.isdigit():
-                continue
-            ji = int(js)
-            if not (start_j <= ji <= end_j):
-                continue
-            gl_c = item["gl_calc"]
-            gv_c = item["gv_calc"]
-            res_l = "W" if gl_c > gv_c else ("L" if gl_c < gv_c else "D")
-            res_v = "W" if gv_c > gl_c else ("L" if gv_c < gl_c else "D")
-            base_rec = {
-                "id_partido": str(p["id_partido"]),
-                "fecha": p.get("fecha"),
-                "jornada": p.get("jornada"),
-                "local_team": p.get("local"),
-                "away_team": p.get("visitante"),
-                "gl_calc": gl_c,
-                "gv_calc": gv_c,
-                "es_resultado_oficial": item["es_resultado_oficial"],
-            }
-            loc_tm = str(p["local"])
-            vis_tm = str(p["visitante"])
-            by_team_rows[loc_tm].append({**base_rec, "team": loc_tm, "GF": gl_c, "GA": gv_c, "result": res_l})
-            by_team_rows[vis_tm].append({**base_rec, "team": vis_tm, "GF": gv_c, "GA": gl_c, "result": res_v})
-        return _compute_table_and_form(by_team_rows)
 
     forma_all_by_team: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for fr in forma_all:
@@ -568,28 +543,6 @@ def _render_bloque_clasificacion_con_splits(
             f'<tbody>{"".join(trs)}</tbody></table></div>'
         )
 
-    home_tbl, home_form = _build_split("home")
-    away_tbl, away_form = _build_split("away")
-    started_legs = _detect_started_legs()
-    leg_btns_html = ""
-    leg_panels_html = ""
-    if started_legs:
-        l_btns: list[str] = []
-        l_panels: list[str] = []
-        for leg_num, start_j, end_j in started_legs:
-            l_key = f"leg{leg_num}"
-            l_tbl, l_form = _build_leg_split(start_j, end_j)
-            l_btns.append(
-                f'<button type="button" class="seg-btn" data-standings-split="{l_key}">'
-                f'{t_html(ctx, f"standings_split_{l_key}")}</button>'
-            )
-            l_panels.append(
-                f'<div class="standings-split-panel" data-split-panel="{l_key}">'
-                f"{_render_one_table(l_tbl, l_form, show_zones=False)}</div>"
-            )
-        leg_btns_html = f'<div class="segmented-control" role="group">{"".join(l_btns)}</div>'
-        leg_panels_html = "".join(l_panels)
-
     legend_html = ""
     if estilos_comp is not None and estilos_comp.leyenda:
         leg_items: list[str] = []
@@ -603,20 +556,65 @@ def _render_bloque_clasificacion_con_splits(
             )
         legend_html = f'<div class="legend">{"".join(leg_items)}</div>'
 
+    started_legs = _detect_started_legs()
+    if not started_legs:
+        home_tbl, home_form = _build_filtered_split("home")
+        away_tbl, away_form = _build_filtered_split("away")
+        return (
+            '<div class="standings-split-widget">'
+            '<div class="standings-toolbar">'
+            '<div class="segmented-control standings-split-toggle" role="group">'
+            f'<button type="button" class="seg-btn active" data-standings-split="all">{t_html(ctx, "standings_split_all")}</button>'
+            f'<button type="button" class="seg-btn" data-standings-split="home">{t_html(ctx, "standings_split_home")}</button>'
+            f'<button type="button" class="seg-btn" data-standings-split="away">{t_html(ctx, "standings_split_away")}</button>'
+            "</div></div>"
+            f'<div class="standings-split-panel active" data-split-panel="all">{_render_one_table(clasificacion_all, forma_all_by_team, show_zones=True)}{legend_html}</div>'
+            f'<div class="standings-split-panel" data-split-panel="home">{_render_one_table(home_tbl, home_form, show_zones=False)}</div>'
+            f'<div class="standings-split-panel" data-split-panel="away">{_render_one_table(away_tbl, away_form, show_zones=False)}</div>'
+            "</div>"
+        )
+
+    # Independent combinable Venue (all|home|away) x Leg (all|leg1|leg2[|leg3]) filters
+    leg_defs: list[tuple[str, tuple[int, int] | None]] = [("all", None)] + [
+        (f"leg{leg_num}", (start_j, end_j)) for leg_num, start_j, end_j in started_legs
+    ]
+    leg_btns: list[str] = [
+        f'<button type="button" class="seg-btn active" data-standings-split="all">{t_html(ctx, "standings_split_leg_all")}</button>'
+    ]
+    for leg_num, _, _ in started_legs:
+        lk = f"leg{leg_num}"
+        leg_btns.append(
+            f'<button type="button" class="seg-btn" data-standings-split="{lk}">'
+            f'{t_html(ctx, f"standings_split_{lk}")}</button>'
+        )
+
+    panels_html: list[str] = []
+    for v_key in ("all", "home", "away"):
+        for l_key, bounds in leg_defs:
+            pkey = f"{v_key}|{l_key}"
+            if v_key == "all" and l_key == "all":
+                panels_html.append(
+                    f'<div class="standings-split-panel active" data-split-panel="{pkey}">'
+                    f"{_render_one_table(clasificacion_all, forma_all_by_team, show_zones=True)}{legend_html}</div>"
+                )
+            else:
+                tbl_c, form_c = _build_filtered_split(v_key, bounds)
+                panels_html.append(
+                    f'<div class="standings-split-panel" data-split-panel="{pkey}">'
+                    f"{_render_one_table(tbl_c, form_c, show_zones=False)}</div>"
+                )
+
     return (
         '<div class="standings-split-widget">'
-        '<div class="standings-toolbar standings-split-toggle">'
-        '<div class="segmented-control" role="group">'
+        '<div class="standings-toolbar">'
+        '<div class="segmented-control" data-split-dim="venue" role="group">'
         f'<button type="button" class="seg-btn active" data-standings-split="all">{t_html(ctx, "standings_split_all")}</button>'
         f'<button type="button" class="seg-btn" data-standings-split="home">{t_html(ctx, "standings_split_home")}</button>'
         f'<button type="button" class="seg-btn" data-standings-split="away">{t_html(ctx, "standings_split_away")}</button>'
         "</div>"
-        f"{leg_btns_html}"
+        f'<div class="segmented-control" data-split-dim="leg" role="group">{"".join(leg_btns)}</div>'
         "</div>"
-        f'<div class="standings-split-panel active" data-split-panel="all">{_render_one_table(clasificacion_all, forma_all_by_team, show_zones=True)}{legend_html}</div>'
-        f'<div class="standings-split-panel" data-split-panel="home">{_render_one_table(home_tbl, home_form, show_zones=False)}</div>'
-        f'<div class="standings-split-panel" data-split-panel="away">{_render_one_table(away_tbl, away_form, show_zones=False)}</div>'
-        f"{leg_panels_html}"
+        f'{"".join(panels_html)}'
         "</div>"
     )
 

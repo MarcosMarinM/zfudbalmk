@@ -300,15 +300,16 @@ def test_rendered_pages_have_seo_og_pwa_and_json_ld(tmp_path: Path) -> None:
     from zfudbalmk.site.pages_competitions import _render_bloque_clasificacion_con_splits
 
     st_p26 = _render_bloque_clasificacion_con_splits(ctx, ctx.comp_by_id["prva_liga_26_27"], "prva_liga_26_27")
-    assert 'data-standings-split="leg1"' in st_p26
-    assert 'data-standings-split="leg2"' in st_p26
+    assert 'data-split-dim="venue"' in st_p26
+    assert 'data-split-dim="leg"' in st_p26
+    assert 'data-split-panel="home|leg1"' in st_p26
+    assert 'data-split-panel="away|leg2"' in st_p26
     assert 'data-standings-split="leg3"' not in st_p26
 
     st_p25 = _render_bloque_clasificacion_con_splits(ctx, ctx.comp_by_id["prva_liga_25_26"], "prva_liga_25_26")
-    assert 'data-standings-split="leg1"' in st_p25
-    assert 'data-standings-split="leg2"' in st_p25
-    assert 'data-standings-split="leg3"' in st_p25
+    assert 'data-split-panel="home|leg3"' in st_p25
+    assert 'data-split-panel="away|leg3"' in st_p25
 
     st_v26 = _render_bloque_clasificacion_con_splits(ctx, ctx.comp_by_id["vtora_liga_26_27"], "vtora_liga_26_27")
+    assert 'data-split-dim="leg"' not in st_v26
     assert 'data-standings-split="leg1"' not in st_v26
-    assert 'data-standings-split="leg2"' not in st_v26

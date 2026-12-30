@@ -872,6 +872,23 @@ function initializePlayersDirectory() {
 // ==========================================================================
 function initializeStandingsSplitToggle() {
   document.querySelectorAll('.standings-split-widget').forEach(widget => {
+    const dimGroups = widget.querySelectorAll('[data-split-dim]');
+    if (dimGroups.length >= 2) {
+      const getKey = () => Array.from(dimGroups).map(g => {
+        const act = g.querySelector('[data-standings-split].active');
+        return act ? act.dataset.standingsSplit : 'all';
+      }).join('|');
+      dimGroups.forEach(group => {
+        group.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-standings-split]');
+          if (!btn || !group.contains(btn)) return;
+          group.querySelectorAll('[data-standings-split]').forEach(b => b.classList.toggle('active', b === btn));
+          const key = getKey();
+          widget.querySelectorAll('.standings-split-panel').forEach(p => p.classList.toggle('active', p.dataset.splitPanel === key));
+        });
+      });
+      return;
+    }
     const toggle = widget.querySelector('.standings-split-toggle');
     if (!toggle) return;
     toggle.addEventListener('click', (e) => {

@@ -26,9 +26,9 @@ DEFAULT_OG_IMAGE_REL = "assets/og-default.png"
 DEFAULT_OG_IMAGE_URL = f"{SITE_BASE_URL}/{DEFAULT_OG_IMAGE_REL}"
 DEFAULT_OG_IMAGE_WIDTH = 1200
 DEFAULT_OG_IMAGE_HEIGHT = 630
-DEFAULT_OG_IMAGE_ALT = "@zfudbalmk — Женски фудбал Македонија · Women's Football in Macedonia"
+DEFAULT_OG_IMAGE_ALT = "@zfudbalmk — Женски фудбал во Македонија · Women's Football in Macedonia"
 DEFAULT_DESCRIPTION = (
-    "Женски фудбал Македонија · Резултати, табели, статистика и архива. "
+    "Женски фудбал во Македонија · Резултати, табели, статистика и архива. "
     "Women's football in Macedonia: results, standings, players, clubs & stats (@zfudbalmk)."
 )
 
@@ -162,7 +162,7 @@ def _entity_name(ctx: SiteContext, name_mk: str | None, lang: str) -> str:
 def meta_home(ctx: SiteContext) -> PageMeta:
     season = ctx.temporada_actual
     desc = truncate_description(
-        f"Женски фудбал Македонија ({season} и архива од 2013) · "
+        f"Женски фудбал во Македонија ({season} и архива од 2013) · "
         "Women's football in Macedonia: results, league tables, top scorers, clubs & player stats (@zfudbalmk)."
     )
     json_ld = {
@@ -171,6 +171,7 @@ def meta_home(ctx: SiteContext) -> PageMeta:
         "name": SITE_NAME,
         "alternateName": [
             "zfudbalmk",
+            "Женски фудбал во Македонија",
             "Женски фудбал Македонија",
             "Ženski fudbal Makedonija",
             "Women's Football Macedonia",
@@ -547,7 +548,7 @@ def render_robots_txt(*, base_url: str = SITE_BASE_URL) -> str:
 
 def render_manifest_webmanifest() -> str:
     manifest = {
-        "name": "@zfudbalmk — Женски фудбал Македонија",
+        "name": "@zfudbalmk — Женски фудбал во Македонија",
         "short_name": "@zfudbalmk",
         "description": "Резултати, табели, статистика и архива на македонскиот женски фудбал.",
         "start_url": "/",

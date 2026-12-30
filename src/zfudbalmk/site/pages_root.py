@@ -517,7 +517,7 @@ def render_index_page(ctx: SiteContext) -> str:
         f'<div class="standings-grid-container">{"".join(clasificacion_blocks)}</div>'
     )
     home_titles = {
-        "mk": "@zfudbalmk — Женски фудбал Македонија · Women's Football in Macedonia",
+        "mk": "@zfudbalmk — Женски фудбал во Македонија · Women's Football in Macedonia",
         "sq": "@zfudbalmk — Futbolli i femrave në Maqedoni",
         "es": "@zfudbalmk — Fútbol femenino de Macedonia",
         "en": "@zfudbalmk — Women's Football in Macedonia",
