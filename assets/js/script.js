@@ -200,6 +200,9 @@ function switchLanguage(langCode, save = true) {
         if (activeTab) renderStatsTable(activeTab.dataset.tab);
     }
   }
+  if (typeof window.zfRefreshPlayerCompareLang === 'function') {
+    window.zfRefreshPlayerCompareLang(langCode);
+  }
 }
 
 function updateAlphabetBlocksForLanguage(langCode) {
@@ -926,6 +929,41 @@ function initializePlayerProfileInteractions() {
             };
             document.head.appendChild(s);
         });
+    }
+    const compareBox = document.getElementById('player-compare-box');
+    if (compareBox && !compareBox.dataset.bound) {
+        compareBox.dataset.bound = '1';
+        const loadCompareWidget = () => {
+            if (typeof window.zfInitPlayerCompare === 'function') {
+                window.zfInitPlayerCompare(compareBox);
+                return;
+            }
+            const base = (compareBox.dataset.assetsBase || '../assets').replace(/\/+$/, '');
+            const existing = document.getElementById('zf-player-compare-script');
+            if (existing) return;
+            const s = document.createElement('script');
+            s.id = 'zf-player-compare-script';
+            const verEl = document.getElementById('site-last-updated');
+            const ver = verEl ? encodeURIComponent(verEl.getAttribute('datetime') || '') : '';
+            s.src = base + '/player-compare.js' + (ver ? '?v=' + ver : '');
+            s.onload = () => {
+                if (typeof window.zfInitPlayerCompare === 'function') {
+                    window.zfInitPlayerCompare(compareBox);
+                }
+            };
+            document.head.appendChild(s);
+        };
+        compareBox.addEventListener('toggle', () => {
+            if (compareBox.open) loadCompareWidget();
+        });
+        const compareParam = new URLSearchParams(window.location.search).get('compare');
+        if (compareParam && compareParam.trim()) {
+            compareBox.open = true;
+            loadCompareWidget();
+            setTimeout(() => {
+                compareBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 120);
+        }
     }
     const accordions = document.querySelectorAll('.season-accordion');
     if (!accordions.length) return;

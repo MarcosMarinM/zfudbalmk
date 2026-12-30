@@ -341,7 +341,7 @@ def _render_bloque_clasificacion_con_splits(
             elif float(gv_raw) > float(gl_raw):
                 gl_c, gv_c = 0.0, 3.0
             else:
-                gl_c, gv_c = 3.0, 0.0
+                gl_c, gv_c = float(gl_raw), float(gv_raw)
         else:
             gl_c = float(gl_raw) if gl_raw is not None else 0.0
             gv_c = float(gv_raw) if gv_raw is not None else 0.0
@@ -356,6 +356,41 @@ def _render_bloque_clasificacion_con_splits(
     played_rows.sort(key=lambda item: _orden_cronologico_forma_key(item["p"]))
 
     all_teams = [str(r["team"]) for r in clasificacion_all]
+
+    def _compute_table_and_form(
+        by_team_rows: dict[str, list[dict[str, Any]]],
+    ) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+        tbl: list[dict[str, Any]] = []
+        forma_map: dict[str, list[dict[str, Any]]] = {}
+        for tm in all_teams:
+            rows_t = by_team_rows.get(tm, [])
+            p_cnt = len(rows_t)
+            w_cnt = sum(1 for r in rows_t if r["result"] == "W")
+            d_cnt = sum(1 for r in rows_t if r["result"] == "D")
+            l_cnt = sum(1 for r in rows_t if r["result"] == "L")
+            gf_sum = sum(r["GF"] for r in rows_t)
+            ga_sum = sum(r["GA"] for r in rows_t)
+            pts = w_cnt * 3 + d_cnt
+            tbl.append(
+                {
+                    "team": tm,
+                    "P": p_cnt,
+                    "W": w_cnt,
+                    "D": d_cnt,
+                    "L": l_cnt,
+                    "GF": gf_sum,
+                    "GA": ga_sum,
+                    "GD": gf_sum - ga_sum,
+                    "Pts": pts,
+                    "puntos_deducidos": 0,
+                }
+            )
+            forma_map[tm] = rows_t[-5:]
+
+        tbl.sort(key=lambda r: (-r["Pts"], -r["GD"], -r["GF"], -r["W"], r["team"]))
+        for idx, row in enumerate(tbl, start=1):
+            row["Pos"] = idx
+        return tbl, forma_map
 
     def _build_split(side: str) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
         by_team_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -387,39 +422,89 @@ def _render_bloque_clasificacion_con_splits(
                     "result": res,
                 }
             )
+        return _compute_table_and_form(by_team_rows)
 
-        tbl: list[dict[str, Any]] = []
-        forma_map: dict[str, list[dict[str, Any]]] = {}
-        for tm in all_teams:
-            rows_t = by_team_rows.get(tm, [])
-            p_cnt = len(rows_t)
-            w_cnt = sum(1 for r in rows_t if r["result"] == "W")
-            d_cnt = sum(1 for r in rows_t if r["result"] == "D")
-            l_cnt = sum(1 for r in rows_t if r["result"] == "L")
-            gf_sum = sum(r["GF"] for r in rows_t)
-            ga_sum = sum(r["GA"] for r in rows_t)
-            pts = w_cnt * 3 + d_cnt
-            tbl.append(
-                {
-                    "team": tm,
-                    "P": p_cnt,
-                    "W": w_cnt,
-                    "D": d_cnt,
-                    "L": l_cnt,
-                    "GF": gf_sum,
-                    "GA": ga_sum,
-                    "GD": gf_sum - ga_sum,
-                    "Pts": pts,
-                    "puntos_deducidos": 0,
-                }
-            )
-            forma_map[tm] = rows_t[-5:]
+    def _detect_started_legs() -> list[tuple[int, int, int]]:
+        """Detect round-robin leg boundaries (1st, 2nd, 3rd) and return only legs with >= 1 played match."""
+        by_j_pairs: dict[int, list[tuple[str, str]]] = defaultdict(list)
+        for p in partidos_comp:
+            if bool(p.get("es_cancelado")) or bool(p.get("es_retirado")):
+                continue
+            js = str(p.get("jornada") or "").strip()
+            if not js.isdigit():
+                continue
+            ji = int(js)
+            loc_s = str(p.get("local") or "")
+            vis_s = str(p.get("visitante") or "")
+            pair = (loc_s, vis_s) if loc_s <= vis_s else (vis_s, loc_s)
+            by_j_pairs[ji].append(pair)
+        if not by_j_pairs:
+            return []
 
-        # dplyr::arrange(desc(Pts), desc(GD), desc(GF), desc(W), team) -> C/codepoint order on team
-        tbl.sort(key=lambda r: (-r["Pts"], -r["GD"], -r["GF"], -r["W"], r["team"]))
-        for idx, row in enumerate(tbl, start=1):
-            row["Pos"] = idx
-        return tbl, forma_map
+        played_js = {
+            int(str(item["p"].get("jornada") or "").strip())
+            for item in played_rows
+            if str(item["p"].get("jornada") or "").strip().isdigit()
+        }
+        if not played_js:
+            return []
+
+        seen_pair_counts: dict[tuple[str, str], int] = defaultdict(int)
+        leg_starts: dict[int, int] = {1: min(by_j_pairs.keys())}
+        for ji in sorted(by_j_pairs.keys()):
+            max_occ = 0
+            for pair in by_j_pairs[ji]:
+                seen_pair_counts[pair] += 1
+                max_occ = max(max_occ, seen_pair_counts[pair])
+            if max_occ >= 2 and 2 not in leg_starts:
+                leg_starts[2] = ji
+            if max_occ >= 3 and 3 not in leg_starts:
+                leg_starts[3] = ji
+
+        if len(leg_starts) < 2:
+            return []
+
+        max_all_j = max(by_j_pairs.keys())
+        sorted_legs = sorted(leg_starts.items())
+        started: list[tuple[int, int, int]] = []
+        for idx, (leg_num, start_j) in enumerate(sorted_legs):
+            if leg_num > 3:
+                break
+            end_j = (sorted_legs[idx + 1][1] - 1) if idx + 1 < len(sorted_legs) else max_all_j
+            if any(start_j <= j <= end_j for j in played_js):
+                started.append((leg_num, start_j, end_j))
+        # Only show leg tabs once at least the 2nd leg has actually started
+        return started if len(started) >= 2 else []
+
+    def _build_leg_split(start_j: int, end_j: int) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+        by_team_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for item in played_rows:
+            p = item["p"]
+            js = str(p.get("jornada") or "").strip()
+            if not js.isdigit():
+                continue
+            ji = int(js)
+            if not (start_j <= ji <= end_j):
+                continue
+            gl_c = item["gl_calc"]
+            gv_c = item["gv_calc"]
+            res_l = "W" if gl_c > gv_c else ("L" if gl_c < gv_c else "D")
+            res_v = "W" if gv_c > gl_c else ("L" if gv_c < gl_c else "D")
+            base_rec = {
+                "id_partido": str(p["id_partido"]),
+                "fecha": p.get("fecha"),
+                "jornada": p.get("jornada"),
+                "local_team": p.get("local"),
+                "away_team": p.get("visitante"),
+                "gl_calc": gl_c,
+                "gv_calc": gv_c,
+                "es_resultado_oficial": item["es_resultado_oficial"],
+            }
+            loc_tm = str(p["local"])
+            vis_tm = str(p["visitante"])
+            by_team_rows[loc_tm].append({**base_rec, "team": loc_tm, "GF": gl_c, "GA": gv_c, "result": res_l})
+            by_team_rows[vis_tm].append({**base_rec, "team": vis_tm, "GF": gv_c, "GA": gl_c, "result": res_v})
+        return _compute_table_and_form(by_team_rows)
 
     forma_all_by_team: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for fr in forma_all:
@@ -485,6 +570,25 @@ def _render_bloque_clasificacion_con_splits(
 
     home_tbl, home_form = _build_split("home")
     away_tbl, away_form = _build_split("away")
+    started_legs = _detect_started_legs()
+    leg_btns_html = ""
+    leg_panels_html = ""
+    if started_legs:
+        l_btns: list[str] = []
+        l_panels: list[str] = []
+        for leg_num, start_j, end_j in started_legs:
+            l_key = f"leg{leg_num}"
+            l_tbl, l_form = _build_leg_split(start_j, end_j)
+            l_btns.append(
+                f'<button type="button" class="seg-btn" data-standings-split="{l_key}">'
+                f'{t_html(ctx, f"standings_split_{l_key}")}</button>'
+            )
+            l_panels.append(
+                f'<div class="standings-split-panel" data-split-panel="{l_key}">'
+                f"{_render_one_table(l_tbl, l_form, show_zones=False)}</div>"
+            )
+        leg_btns_html = f'<div class="segmented-control" role="group">{"".join(l_btns)}</div>'
+        leg_panels_html = "".join(l_panels)
 
     legend_html = ""
     if estilos_comp is not None and estilos_comp.leyenda:
@@ -501,15 +605,18 @@ def _render_bloque_clasificacion_con_splits(
 
     return (
         '<div class="standings-split-widget">'
-        '<div class="standings-toolbar">'
-        '<div class="segmented-control standings-split-toggle" role="group">'
+        '<div class="standings-toolbar standings-split-toggle">'
+        '<div class="segmented-control" role="group">'
         f'<button type="button" class="seg-btn active" data-standings-split="all">{t_html(ctx, "standings_split_all")}</button>'
         f'<button type="button" class="seg-btn" data-standings-split="home">{t_html(ctx, "standings_split_home")}</button>'
         f'<button type="button" class="seg-btn" data-standings-split="away">{t_html(ctx, "standings_split_away")}</button>'
-        "</div></div>"
+        "</div>"
+        f"{leg_btns_html}"
+        "</div>"
         f'<div class="standings-split-panel active" data-split-panel="all">{_render_one_table(clasificacion_all, forma_all_by_team, show_zones=True)}{legend_html}</div>'
         f'<div class="standings-split-panel" data-split-panel="home">{_render_one_table(home_tbl, home_form, show_zones=False)}</div>'
         f'<div class="standings-split-panel" data-split-panel="away">{_render_one_table(away_tbl, away_form, show_zones=False)}</div>'
+        f"{leg_panels_html}"
         "</div>"
     )
 

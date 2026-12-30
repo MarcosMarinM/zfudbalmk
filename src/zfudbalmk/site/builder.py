@@ -14,7 +14,7 @@ from ..admin.exporter import build_admin_bundle
 from ..clock import Clock
 from ..pipeline import run_pipeline
 from ..stats import run_stats
-from .assets import export_static_assets, write_search_data
+from .assets import export_static_assets, write_player_compare_data, write_search_data
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import compact_html_whitespace
 from .fingerprint import compute_site_fingerprint
@@ -199,6 +199,7 @@ def build_site(opts: BuildOptions) -> BuildReport:
     )
     team_shared = build_team_shared_data(ctx)
     write_search_data(ctx, out_dir)
+    write_player_compare_data(ctx, out_dir)
     report.timings_s["context_and_search"] = time.perf_counter() - t0
 
     # 5. Render root pages, competition pages, and redirect stubs in main process (~2s)

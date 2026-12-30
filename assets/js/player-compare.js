@@ -1,0 +1,942 @@
+/* ==========================================================================
+ * Player Comparator widget (lazy-loaded on igracki/<id>.html when expanded)
+ * Supports general career stats comparison (by category) + Head-to-Head
+ * (as opponents AND as teammates) using sharded static JSON under assets/cmp/.
+ * ========================================================================== */
+(function () {
+  "use strict";
+
+  const I18N = {
+    mk: {
+      pickPlaceholder: "Избери фудбалерка за споредба...",
+      loading: "Се вчитуваат податоци...",
+      loadErr: "Не можеше да се вчитаат податоците за споредба.",
+      emptyHint: "Внеси име на фудбалерка погоре за да ги споредиш бројките и меѓусебните дуели.",
+      noMatchesFound: "Нема пронајдени фудбалерки.",
+      scopeAll: "Сите",
+      scopePrva: "Прва лига",
+      scopeSenior: "Сениори",
+      scopeYouth: "Младинци",
+      scopeCadet: "Кадети",
+      secGeneral: "Општа споредба",
+      secH2H: "Меѓусебни натпревари",
+      tabRivals: "Како ривалки",
+      tabTeammates: "Како соиграчки",
+      apps: "Натпревари",
+      starts: "Стартер",
+      mins: "Минути",
+      goals: "Голови",
+      goals90: "Голови / 90'",
+      yellows: "Жолти картони",
+      reds: "Црвени картони",
+      seasons: "Сезони",
+      gkApps: "Натпревари (Г)",
+      gkGa: "Примени голови",
+      gkCs: "Без примен гол",
+      wins: "Победи",
+      draws: "Нерешени",
+      losses: "Порази",
+      duelGoals: "Голови во дуелите",
+      duelMins: "Минути во дуелите",
+      duelCards: "Картони во дуелите",
+      teamRecord: "Биланс заедно",
+      combinedGoals: "Голови заедно",
+      noRivalDuels: "Не се соочиле како ривалки во оваа категорија.",
+      noTeammateMatches: "Не играле заедно во ист тим во оваа категорија.",
+      swapTitle: "Отвори ја споредбата од профилот на другата фудбалерка",
+      clearBtn: "Исчисти",
+      appsShort: "нат.",
+      goalsShort: "гол.",
+      historyTitle: "Историја на натпревари",
+    },
+    sq: {
+      pickPlaceholder: "Zgjidh një lojtare për krahasim...",
+      loading: "Duke ngarkuar të dhënat...",
+      loadErr: "Nuk u ngarkuan dot të dhënat e krahasimit.",
+      emptyHint: "Shkruaj emrin e një lojtareje më sipër për të krahasuar statistikat dhe duelet direkte.",
+      noMatchesFound: "Nuk u gjet asnjë lojtare.",
+      scopeAll: "Të gjitha",
+      scopePrva: "Liga e Parë",
+      scopeSenior: "Seniore",
+      scopeYouth: "Të reja",
+      scopeCadet: "Kadete",
+      secGeneral: "Krahasimi i përgjithshëm",
+      secH2H: "Përballjet direkte",
+      tabRivals: "Si rivale",
+      tabTeammates: "Si bashkëlojtare",
+      apps: "Ndeshje",
+      starts: "Titullare",
+      mins: "Minuta",
+      goals: "Gola",
+      goals90: "Gola / 90'",
+      yellows: "Kartonë të verdhë",
+      reds: "Kartonë të kuq",
+      seasons: "Sezone",
+      gkApps: "Ndeshje (P)",
+      gkGa: "Gola të pësuar",
+      gkCs: "Porta të paprekura",
+      wins: "Fitore",
+      draws: "Barazime",
+      losses: "Humbje",
+      duelGoals: "Gola në duele",
+      duelMins: "Minuta në duele",
+      duelCards: "Kartonë në duele",
+      teamRecord: "Bilanci së bashku",
+      combinedGoals: "Gola së bashku",
+      noRivalDuels: "Nuk janë përballur si rivale në këtë kategori.",
+      noTeammateMatches: "Nuk kanë luajtur së bashku në të njëjtin ekip në këtë kategori.",
+      swapTitle: "Hap krahasimin nga profili i lojtares tjetër",
+      clearBtn: "Pastro",
+      appsShort: "nd.",
+      goalsShort: "g.",
+      historyTitle: "Historiku i ndeshjeve",
+    },
+    es: {
+      pickPlaceholder: "Buscar jugadora para comparar...",
+      loading: "Cargando datos...",
+      loadErr: "No se pudieron cargar los datos del comparador.",
+      emptyHint: "Elige una jugadora en el desplegable para comparar sus cifras generales y sus cara a cara.",
+      noMatchesFound: "No se encontraron jugadoras.",
+      scopeAll: "Todas",
+      scopePrva: "Primera",
+      scopeSenior: "Sénior",
+      scopeYouth: "Juvenil",
+      scopeCadet: "Cadete",
+      secGeneral: "Comparativa general",
+      secH2H: "Cara a cara",
+      tabRivals: "Como rivales",
+      tabTeammates: "Como compañeras",
+      apps: "Partidos",
+      starts: "Titularidades",
+      mins: "Minutos",
+      goals: "Goles",
+      goals90: "Goles / 90'",
+      yellows: "Amarillas",
+      reds: "Rojas",
+      seasons: "Temporadas",
+      gkApps: "Partidos (POR)",
+      gkGa: "Goles encajados",
+      gkCs: "Porterías a cero",
+      wins: "Victorias",
+      draws: "Empates",
+      losses: "Derrotas",
+      duelGoals: "Goles en duelos",
+      duelMins: "Minutos en duelos",
+      duelCards: "Tarjetas en duelos",
+      teamRecord: "Balance juntas",
+      combinedGoals: "Goles combinados",
+      noRivalDuels: "No se han enfrentado como rivales en esta categoría.",
+      noTeammateMatches: "No han coincidido como compañeras en esta categoría.",
+      swapTitle: "Abrir comparación desde el perfil de la otra jugadora",
+      clearBtn: "Limpiar",
+      appsShort: "PJ",
+      goalsShort: "G",
+      historyTitle: "Historial de partidos",
+    },
+    en: {
+      pickPlaceholder: "Search player to compare...",
+      loading: "Loading data...",
+      loadErr: "Could not load comparison data.",
+      emptyHint: "Pick a player above to compare overall stats and head-to-head meetings.",
+      noMatchesFound: "No players found.",
+      scopeAll: "All",
+      scopePrva: "First League",
+      scopeSenior: "Senior",
+      scopeYouth: "Youth",
+      scopeCadet: "Cadet",
+      secGeneral: "Overall comparison",
+      secH2H: "Head to head",
+      tabRivals: "As opponents",
+      tabTeammates: "As teammates",
+      apps: "Matches",
+      starts: "Starts",
+      mins: "Minutes",
+      goals: "Goals",
+      goals90: "Goals / 90'",
+      yellows: "Yellow cards",
+      reds: "Red cards",
+      seasons: "Seasons",
+      gkApps: "Matches (GK)",
+      gkGa: "Goals conceded",
+      gkCs: "Clean sheets",
+      wins: "Wins",
+      draws: "Draws",
+      losses: "Losses",
+      duelGoals: "Goals in duels",
+      duelMins: "Minutes in duels",
+      duelCards: "Cards in duels",
+      teamRecord: "Record together",
+      combinedGoals: "Combined goals",
+      noRivalDuels: "They have not faced each other in this category.",
+      noTeammateMatches: "They have not played together in this category.",
+      swapTitle: "Open comparison on the other player's profile",
+      clearBtn: "Clear",
+      appsShort: "apps",
+      goalsShort: "G",
+      historyTitle: "Match history",
+    },
+  };
+
+  let indexCache = null;
+  let indexPromise = null;
+  let matchesCache = null;
+  let matchesPromise = null;
+  const bucketCache = new Map();
+  const bucketPromises = new Map();
+
+  let activeCtx = null;
+
+  function activeLang() {
+    const l = (document.documentElement.lang || "mk").toLowerCase();
+    return I18N[l] ? l : "mk";
+  }
+
+  function tr() {
+    return I18N[activeLang()];
+  }
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function normSearch(text) {
+    if (typeof window.normalizeForSearch === "function") {
+      return window.normalizeForSearch(text);
+    }
+    return String(text || "").toLowerCase().trim();
+  }
+
+  function playerLabel(row, lang) {
+    if (!row) return "";
+    if (lang === "mk") return row[2] || "";
+    const lat = row[3];
+    if (Array.isArray(lat)) {
+      const idx = lang === "sq" ? 0 : lang === "es" ? 1 : 2;
+      return lat[idx] || row[2] || "";
+    }
+    return lat || row[2] || "";
+  }
+
+  function clubLabel(clubRow, lang) {
+    if (!clubRow) return "";
+    const idx = lang === "mk" ? 0 : lang === "sq" ? 1 : lang === "es" ? 2 : 3;
+    return clubRow[idx] || clubRow[0] || "";
+  }
+
+  function compLabel(compRow, lang) {
+    if (!compRow) return "";
+    const idx = lang === "mk" ? 1 : lang === "sq" ? 2 : lang === "es" ? 3 : 4;
+    return compRow[idx] || compRow[1] || "";
+  }
+
+  function parseDateKey(dmy) {
+    const s = String(dmy || "");
+    if (s.length === 10 && s[2] === "." && s[5] === ".") {
+      return s.slice(6, 10) + s.slice(3, 5) + s.slice(0, 2);
+    }
+    return "00000000";
+  }
+
+  function fmtNumSpaced(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  function cacheVerQuery() {
+    const verEl = document.getElementById("site-last-updated");
+    const ver = verEl ? encodeURIComponent(verEl.getAttribute("datetime") || "") : "";
+    return ver ? `?v=${ver}` : "";
+  }
+
+  async function loadIndex(assetsBase) {
+    if (indexCache) return indexCache;
+    if (!indexPromise) {
+      const url = `${assetsBase}/cmp/index.json${cacheVerQuery()}`;
+      indexPromise = fetch(url)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((data) => {
+          const byId = new Map();
+          for (const row of data.p || []) {
+            byId.set(row[0], row);
+          }
+          indexCache = {
+            clubs: data.clubs || [],
+            comps: data.comps || [],
+            players: data.p || [],
+            byId,
+          };
+          return indexCache;
+        })
+        .catch((err) => {
+          indexPromise = null;
+          throw err;
+        });
+    }
+    return indexPromise;
+  }
+
+  async function loadMatches(assetsBase) {
+    if (matchesCache) return matchesCache;
+    if (!matchesPromise) {
+      const url = `${assetsBase}/cmp/matches.json${cacheVerQuery()}`;
+      matchesPromise = fetch(url)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((data) => {
+          matchesCache = data.m || [];
+          return matchesCache;
+        })
+        .catch((err) => {
+          matchesPromise = null;
+          throw err;
+        });
+    }
+    return matchesPromise;
+  }
+
+  async function loadBucket(assetsBase, bucketId) {
+    if (bucketCache.has(bucketId)) return bucketCache.get(bucketId);
+    if (!bucketPromises.has(bucketId)) {
+      const pad = String(bucketId).padStart(2, "0");
+      const url = `${assetsBase}/cmp/b${pad}.json${cacheVerQuery()}`;
+      const p = fetch(url)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((data) => {
+          bucketCache.set(bucketId, data || {});
+          return bucketCache.get(bucketId);
+        })
+        .catch((err) => {
+          bucketPromises.delete(bucketId);
+          throw err;
+        });
+      bucketPromises.set(bucketId, p);
+    }
+    return bucketPromises.get(bucketId);
+  }
+
+  function rowMatchesScope(appRow, matches, comps, scope) {
+    if (scope === "all") return true;
+    const m = matches[appRow[0]];
+    if (!m) return false;
+    const c = comps[m[2]];
+    if (!c) return false;
+    if (scope === "prva") return c[7] === 1;
+    if (scope === "senior") return c[6] === 0;
+    if (scope === "youth") return c[6] === 1;
+    if (scope === "cadet") return c[6] === 2;
+    return true;
+  }
+
+  function aggregatePlayerStats(rows, matches, comps, scope) {
+    let apps = 0;
+    let starts = 0;
+    let mins = 0;
+    let goals = 0;
+    let yellows = 0;
+    let reds = 0;
+    let gkApps = 0;
+    let gkGa = 0;
+    let gkCs = 0;
+    const seasons = new Set();
+
+    for (const r of rows) {
+      if (!rowMatchesScope(r, matches, comps, scope)) continue;
+      apps += 1;
+      starts += r[4] || 0;
+      mins += r[3] || 0;
+      goals += r[6] || 0;
+      yellows += r[7] || 0;
+      reds += r[8] || 0;
+      if (r[5] === 1) {
+        gkApps += 1;
+        gkGa += r[9] || 0;
+        gkCs += r[10] || 0;
+      }
+      const m = matches[r[0]];
+      const c = m ? comps[m[2]] : null;
+      if (c && c[5]) seasons.add(c[5]);
+    }
+    const seasonsList = Array.from(seasons).sort();
+    const g90 = mins > 0 ? (goals * 90) / mins : 0;
+    return {
+      apps,
+      starts,
+      mins,
+      goals,
+      g90,
+      yellows,
+      reds,
+      gkApps,
+      gkGa,
+      gkCs,
+      seasonsCount: seasonsList.length,
+      seasonsSpan:
+        seasonsList.length > 1
+          ? `${seasonsList[0]}–${seasonsList[seasonsList.length - 1]}`
+          : seasonsList[0] || "",
+    };
+  }
+
+  function computeSharedMatches(rowsA, rowsB, matches, comps, scope) {
+    const mapB = new Map();
+    for (const rb of rowsB) {
+      if (rowMatchesScope(rb, matches, comps, scope)) {
+        mapB.set(rb[0], rb);
+      }
+    }
+    const rivals = [];
+    const teammates = [];
+    for (const ra of rowsA) {
+      if (!rowMatchesScope(ra, matches, comps, scope)) continue;
+      const rb = mapB.get(ra[0]);
+      if (!rb) continue;
+      const m = matches[ra[0]];
+      if (!m) continue;
+      const entry = { mIdx: ra[0], m, ra, rb, dateKey: parseDateKey(m[1]) };
+      if (ra[1] !== rb[1]) {
+        rivals.push(entry);
+      } else {
+        teammates.push(entry);
+      }
+    }
+    const cmpDesc = (x, y) => (y.dateKey > x.dateKey ? 1 : y.dateKey < x.dateKey ? -1 : y.mIdx - x.mIdx);
+    rivals.sort(cmpDesc);
+    teammates.sort(cmpDesc);
+    return { rivals, teammates };
+  }
+
+  function clubCrestsHtml(clubIdxs, clubs, lang) {
+    if (!clubIdxs || !clubIdxs.length) return "";
+    return clubIdxs
+      .map((ci) => {
+        const cl = clubs[ci];
+        if (!cl) return "";
+        const lbl = clubLabel(cl, lang);
+        return `<a class="pcmp-crest-link" href="../timovi/${encodeURIComponent(cl[4])}.html" title="${esc(lbl)}" aria-label="${esc(lbl)}"><img class="mini-logo" src="${esc(cl[5])}" width="18" height="18" loading="lazy" decoding="async" alt=""></a>`;
+      })
+      .join("");
+  }
+
+  function renderStatBarRow(label, valA, valB, fmtA, fmtB, opts) {
+    const higherBetter = opts && opts.lowerBetter ? false : true;
+    const neutral = Boolean(opts && opts.neutral);
+    const numA = Number(valA) || 0;
+    const numB = Number(valB) || 0;
+    const tot = numA + numB;
+    const pctA = tot > 0 ? (numA / tot) * 100 : 50;
+    const pctB = tot > 0 ? (numB / tot) * 100 : 50;
+    let clsA = "pcmp-val";
+    let clsB = "pcmp-val";
+    if (!neutral && numA !== numB) {
+      const aWins = higherBetter ? numA > numB : numA < numB;
+      if (aWins) clsA += " is-lead";
+      else clsB += " is-lead";
+    }
+    return `<div class="pcmp-stat-row">
+      <div class="${clsA}">${esc(fmtA)}</div>
+      <div class="pcmp-stat-mid">
+        <div class="pcmp-stat-label">${esc(label)}</div>
+        <div class="pcmp-bar-track">
+          <div class="pcmp-bar-a" style="width:${pctA.toFixed(1)}%"></div>
+          <div class="pcmp-bar-b" style="width:${pctB.toFixed(1)}%"></div>
+        </div>
+      </div>
+      <div class="${clsB} pcmp-val--right">${esc(fmtB)}</div>
+    </div>`;
+  }
+
+  function renderMatchBadges(appRow, nameShort) {
+    const parts = [`${appRow[3]}'`];
+    if (appRow[6] > 0) parts.push(`⚽ ${appRow[6]}`);
+    if (appRow[7] > 0) parts.push(`🟨${appRow[7] > 1 ? appRow[7] : ""}`);
+    if (appRow[8] > 0) parts.push("🟥");
+    return `<span class="pcmp-m-badge" title="${esc(nameShort)}">${parts.join(" · ")}</span>`;
+  }
+
+  function renderH2HMatchRow(item, clubs, comps, lang, nameA, nameB, isRival) {
+    const m = item.m;
+    const loc = clubs[m[3]];
+    const vis = clubs[m[4]];
+    const comp = comps[m[2]];
+    const suf = m[7] === 1 ? "*" : "";
+    const scoreTxt = `${m[5]}-${m[6]}${suf}`;
+    const gl = m[5];
+    const gv = m[6];
+    const sideA = item.ra[1];
+    const resA = sideA === 0 ? (gl > gv ? "w" : gl < gv ? "l" : "d") : (gv > gl ? "w" : gv < gl ? "l" : "d");
+    const dotCls = `pcmp-res-dot pcmp-res-dot--${resA}`;
+    const href = `../natprevari/${encodeURIComponent(m[0])}.html`;
+
+    const badgeLeft = renderMatchBadges(item.ra, nameA);
+    const badgeRight = renderMatchBadges(item.rb, nameB);
+    const badgesHtml = isRival
+      ? `<div class="pcmp-m-contribs"><span class="pcmp-m-side-a">${badgeLeft}</span><span class="pcmp-m-vs">vs</span><span class="pcmp-m-side-b">${badgeRight}</span></div>`
+      : `<div class="pcmp-m-contribs"><span class="pcmp-m-side-a">${esc(nameA)}: ${badgeLeft}</span><span class="pcmp-m-side-b">${esc(nameB)}: ${badgeRight}</span></div>`;
+
+    return `<a class="pcmp-match-row" href="${href}">
+      <div class="pcmp-m-top">
+        <span class="${dotCls}" aria-hidden="true"></span>
+        <span class="pcmp-m-date">${esc(m[1] || "-")}</span>
+        <span class="pcmp-m-comp">${esc(compLabel(comp, lang))}</span>
+      </div>
+      <div class="pcmp-m-scoreline">
+        <span class="pcmp-m-team pcmp-m-team--home">${esc(clubLabel(loc, lang))}<img class="mini-logo" src="${esc(loc ? loc[5] : "")}" width="16" height="16" loading="lazy" alt=""></span>
+        <span class="pcmp-m-score">${esc(scoreTxt)}</span>
+        <span class="pcmp-m-team pcmp-m-team--away"><img class="mini-logo" src="${esc(vis ? vis[5] : "")}" width="16" height="16" loading="lazy" alt="">${esc(clubLabel(vis, lang))}</span>
+      </div>
+      ${badgesHtml}
+    </a>`;
+  }
+
+  function renderComparison(state) {
+    const out = state.resultEl;
+    if (!out) return;
+    const t = tr();
+    const lang = activeLang();
+    const { idx, matches, playerA, playerB, rowsA, rowsB, scope, h2hMode } = state;
+
+    if (!playerB) {
+      out.innerHTML = `<p class="pcmp-empty">${esc(t.emptyHint)}</p>`;
+      return;
+    }
+
+    const availScopes = ["all"];
+    for (const sc of ["prva", "senior", "youth", "cadet"]) {
+      const hasAny =
+        rowsA.some((r) => rowMatchesScope(r, matches, idx.comps, sc)) ||
+        rowsB.some((r) => rowMatchesScope(r, matches, idx.comps, sc));
+      if (hasAny) availScopes.push(sc);
+    }
+    const effScope = availScopes.includes(scope) ? scope : "all";
+    state.scope = effScope;
+
+    const scopeLabels = {
+      all: t.scopeAll,
+      prva: t.scopePrva,
+      senior: t.scopeSenior,
+      youth: t.scopeYouth,
+      cadet: t.scopeCadet,
+    };
+
+    const nameA = playerLabel(playerA, lang);
+    const nameB = playerLabel(playerB, lang);
+    const stA = aggregatePlayerStats(rowsA, matches, idx.comps, effScope);
+    const stB = aggregatePlayerStats(rowsB, matches, idx.comps, effScope);
+    const shared = computeSharedMatches(rowsA, rowsB, matches, idx.comps, effScope);
+
+    const swapHref = `${encodeURIComponent(playerB[0])}.html?compare=${encodeURIComponent(playerA[0])}`;
+    const profileBHref = `${encodeURIComponent(playerB[0])}.html`;
+
+    let html = "";
+
+    // Scope selector bar (only if > 1 scope exists)
+    if (availScopes.length > 2) {
+      html += '<div class="pcmp-scopes" role="group">';
+      for (const sc of availScopes) {
+        html += `<button type="button" class="pcmp-scope-btn${sc === effScope ? " active" : ""}" data-pcmp-scope="${sc}">${esc(scopeLabels[sc])}</button>`;
+      }
+      html += "</div>";
+    }
+
+    // Side-by-side header
+    html += `<div class="pcmp-header">
+      <div class="pcmp-player-col pcmp-player-col--a">
+        <div class="pcmp-player-name">${esc(nameA)}${playerA[5] ? `<span class="pcmp-pos-tag">${esc(playerA[5])}</span>` : ""}</div>
+        <div class="pcmp-crests">${clubCrestsHtml(playerA[8], idx.clubs, lang)}</div>
+      </div>
+      <div class="pcmp-header-mid">
+        <a class="pcmp-swap-link" href="${swapHref}" title="${esc(t.swapTitle)}" aria-label="${esc(t.swapTitle)}">⇄</a>
+      </div>
+      <div class="pcmp-player-col pcmp-player-col--b">
+        <div class="pcmp-player-name"><a href="${profileBHref}">${esc(nameB)}</a>${playerB[5] ? `<span class="pcmp-pos-tag">${esc(playerB[5])}</span>` : ""}</div>
+        <div class="pcmp-crests">${clubCrestsHtml(playerB[8], idx.clubs, lang)}</div>
+      </div>
+    </div>`;
+
+    // Section 1: General comparison
+    const pctStartA = stA.apps > 0 ? Math.round((stA.starts / stA.apps) * 100) : 0;
+    const pctStartB = stB.apps > 0 ? Math.round((stB.starts / stB.apps) * 100) : 0;
+    const seasFmtA = stA.seasonsSpan ? `${stA.seasonsCount} (${stA.seasonsSpan})` : "0";
+    const seasFmtB = stB.seasonsSpan ? `${stB.seasonsCount} (${stB.seasonsSpan})` : "0";
+
+    html += `<div class="pcmp-section">
+      <h4 class="pcmp-section-title">${esc(t.secGeneral)}</h4>
+      <div class="pcmp-bars">
+        ${renderStatBarRow(t.apps, stA.apps, stB.apps, String(stA.apps), String(stB.apps))}
+        ${renderStatBarRow(t.starts, stA.starts, stB.starts, `${stA.starts} (${pctStartA}%)`, `${stB.starts} (${pctStartB}%)`)}
+        ${renderStatBarRow(t.mins, stA.mins, stB.mins, fmtNumSpaced(stA.mins), fmtNumSpaced(stB.mins))}
+        ${renderStatBarRow(t.goals, stA.goals, stB.goals, String(stA.goals), String(stB.goals))}
+        ${renderStatBarRow(t.goals90, stA.g90, stB.g90, stA.g90.toFixed(2), stB.g90.toFixed(2))}
+        ${renderStatBarRow(t.yellows, stA.yellows, stB.yellows, String(stA.yellows), String(stB.yellows), { neutral: true })}
+        ${renderStatBarRow(t.reds, stA.reds, stB.reds, String(stA.reds), String(stB.reds), { neutral: true })}
+        ${renderStatBarRow(t.seasons, stA.seasonsCount, stB.seasonsCount, seasFmtA, seasFmtB, { neutral: true })}`;
+
+    if (stA.gkApps > 0 || stB.gkApps > 0) {
+      html += renderStatBarRow(t.gkApps, stA.gkApps, stB.gkApps, String(stA.gkApps), String(stB.gkApps));
+      html += renderStatBarRow(t.gkGa, stA.gkGa, stB.gkGa, String(stA.gkGa), String(stB.gkGa), { lowerBetter: true });
+      html += renderStatBarRow(t.gkCs, stA.gkCs, stB.gkCs, String(stA.gkCs), String(stB.gkCs));
+    }
+    html += "</div></div>";
+
+    // Section 2: Head-to-Head (as opponents + optional teammates tab)
+    const effH2HMode = h2hMode === "teammates" && shared.teammates.length > 0 ? "teammates" : "rivals";
+    state.h2hMode = effH2HMode;
+
+    html += `<div class="pcmp-section">
+      <div class="pcmp-h2h-head">
+        <h4 class="pcmp-section-title">${esc(t.secH2H)}</h4>
+        <div class="pcmp-h2h-tabs" role="tablist">
+          <button type="button" class="pcmp-h2h-tab${effH2HMode === "rivals" ? " active" : ""}" data-pcmp-h2h="rivals">${esc(t.tabRivals)} (${shared.rivals.length})</button>
+          ${shared.teammates.length > 0 ? `<button type="button" class="pcmp-h2h-tab${effH2HMode === "teammates" ? " active" : ""}" data-pcmp-h2h="teammates">${esc(t.tabTeammates)} (${shared.teammates.length})</button>` : ""}
+        </div>
+      </div>`;
+
+    if (effH2HMode === "rivals") {
+      if (shared.rivals.length === 0) {
+        html += `<p class="pcmp-empty">${esc(t.noRivalDuels)}</p>`;
+      } else {
+        let wA = 0, dr = 0, wB = 0;
+        let gA = 0, gB = 0, mA = 0, mB = 0, cA = 0, cB = 0;
+        for (const it of shared.rivals) {
+          const gl = it.m[5], gv = it.m[6];
+          const sideA = it.ra[1];
+          const aScore = sideA === 0 ? gl : gv;
+          const bScore = sideA === 0 ? gv : gl;
+          if (aScore > bScore) wA += 1;
+          else if (aScore < bScore) wB += 1;
+          else dr += 1;
+          gA += it.ra[6] || 0;
+          gB += it.rb[6] || 0;
+          mA += it.ra[3] || 0;
+          mB += it.rb[3] || 0;
+          cA += (it.ra[7] || 0) + (it.ra[8] || 0);
+          cB += (it.rb[7] || 0) + (it.rb[8] || 0);
+        }
+        const totD = shared.rivals.length;
+        const pctW = (wA / totD) * 100;
+        const pctD = (dr / totD) * 100;
+        const pctL = (wB / totD) * 100;
+
+        html += `<div class="pcmp-duel-summary">
+          <div class="pcmp-duel-trio">
+            <div class="pcmp-trio-item"><span class="pcmp-trio-num pcmp-trio-num--w">${wA}</span><span class="pcmp-trio-lbl">${esc(nameA)}</span></div>
+            <div class="pcmp-trio-item"><span class="pcmp-trio-num pcmp-trio-num--d">${dr}</span><span class="pcmp-trio-lbl">${esc(t.draws)}</span></div>
+            <div class="pcmp-trio-item"><span class="pcmp-trio-num pcmp-trio-num--l">${wB}</span><span class="pcmp-trio-lbl">${esc(nameB)}</span></div>
+          </div>
+          <div class="h2h-tug-bar">
+            ${pctW > 0 ? `<div class="h2h-tug-seg--w" style="width:${pctW.toFixed(1)}%"></div>` : ""}
+            ${pctD > 0 ? `<div class="h2h-tug-seg--d" style="width:${pctD.toFixed(1)}%"></div>` : ""}
+            ${pctL > 0 ? `<div class="h2h-tug-seg--l" style="width:${pctL.toFixed(1)}%"></div>` : ""}
+          </div>
+          <div class="pcmp-duel-kpis">
+            <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.duelGoals)}</span><span class="pcmp-kpi-val">${gA} : ${gB}</span></div>
+            <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.duelMins)}</span><span class="pcmp-kpi-val">${fmtNumSpaced(mA)}' : ${fmtNumSpaced(mB)}'</span></div>
+            <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.duelCards)}</span><span class="pcmp-kpi-val">${cA} : ${cB}</span></div>
+          </div>
+        </div>
+        <div class="pcmp-match-list">${shared.rivals.map((it) => renderH2HMatchRow(it, idx.clubs, idx.comps, lang, nameA, nameB, true)).join("")}</div>`;
+      }
+    } else {
+      if (shared.teammates.length === 0) {
+        html += `<p class="pcmp-empty">${esc(t.noTeammateMatches)}</p>`;
+      } else {
+        let tw = 0, td = 0, tl = 0, gA = 0, gB = 0;
+        for (const it of shared.teammates) {
+          const gl = it.m[5], gv = it.m[6];
+          const sideA = it.ra[1];
+          const myS = sideA === 0 ? gl : gv;
+          const oppS = sideA === 0 ? gv : gl;
+          if (myS > oppS) tw += 1;
+          else if (myS < oppS) tl += 1;
+          else td += 1;
+          gA += it.ra[6] || 0;
+          gB += it.rb[6] || 0;
+        }
+        html += `<div class="pcmp-duel-summary">
+          <div class="pcmp-duel-kpis">
+            <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.teamRecord)}</span><span class="pcmp-kpi-val">${tw}-${td}-${tl}</span></div>
+            <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.combinedGoals)}</span><span class="pcmp-kpi-val">${gA + gB} (${gA} + ${gB})</span></div>
+          </div>
+        </div>
+        <div class="pcmp-match-list">${shared.teammates.map((it) => renderH2HMatchRow(it, idx.clubs, idx.comps, lang, nameA, nameB, false)).join("")}</div>`;
+      }
+    }
+    html += "</div>";
+
+    out.innerHTML = html;
+
+    out.querySelectorAll("[data-pcmp-scope]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.scope = btn.getAttribute("data-pcmp-scope") || "all";
+        renderComparison(state);
+      });
+    });
+    out.querySelectorAll("[data-pcmp-h2h]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.h2hMode = btn.getAttribute("data-pcmp-h2h") || "rivals";
+        renderComparison(state);
+      });
+    });
+  }
+
+  async function initPlayerCompare(boxEl) {
+    if (!boxEl) return;
+    if (boxEl.dataset.initialized === "1") return;
+    boxEl.dataset.initialized = "1";
+
+    const bodyEl = boxEl.querySelector("#player-compare-body");
+    if (!bodyEl) return;
+    const playerAId = (boxEl.dataset.playerId || "").trim();
+    const assetsBase = (boxEl.dataset.assetsBase || "../assets").replace(/\/+$/, "");
+    if (!playerAId) return;
+
+    bodyEl.innerHTML = `<p class="pcmp-loading">${esc(tr().loading)}</p>`;
+
+    let idx;
+    let matches;
+    let bucketA;
+    try {
+      idx = await loadIndex(assetsBase);
+      const pRowA = idx.byId.get(playerAId);
+      if (!pRowA) {
+        bodyEl.innerHTML = `<p class="pcmp-empty">${esc(tr().noMatchesFound)}</p>`;
+        return;
+      }
+      [matches, bucketA] = await Promise.all([
+        loadMatches(assetsBase),
+        loadBucket(assetsBase, pRowA[1]),
+      ]);
+    } catch (_err) {
+      boxEl.dataset.initialized = "0";
+      bodyEl.innerHTML = `<p class="pcmp-empty">${esc(tr().loadErr)}</p>`;
+      return;
+    }
+
+    const playerA = idx.byId.get(playerAId);
+    const rowsA = bucketA[playerAId] || [];
+
+    const state = {
+      assetsBase,
+      idx,
+      matches,
+      playerA,
+      playerB: null,
+      rowsA,
+      rowsB: [],
+      scope: "all",
+      h2hMode: "rivals",
+      inputEl: null,
+      dropdownEl: null,
+      clearBtn: null,
+      resultEl: null,
+      activeIdx: -1,
+      currentList: [],
+    };
+    activeCtx = state;
+
+    bodyEl.innerHTML = `
+      <div class="pcmp-picker-bar">
+        <div class="pcmp-combo-wrap">
+          <input type="search" id="pcmp-search-input" class="pcmp-search-input" autocomplete="off"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false"
+                 placeholder="${esc(tr().pickPlaceholder)}">
+          <button type="button" id="pcmp-clear-btn" class="pcmp-clear-btn hidden" aria-label="${esc(tr().clearBtn)}">×</button>
+          <div id="pcmp-dropdown" class="pcmp-dropdown hidden" role="listbox"></div>
+        </div>
+      </div>
+      <div id="pcmp-result" class="pcmp-result"></div>
+    `;
+
+    state.inputEl = bodyEl.querySelector("#pcmp-search-input");
+    state.dropdownEl = bodyEl.querySelector("#pcmp-dropdown");
+    state.clearBtn = bodyEl.querySelector("#pcmp-clear-btn");
+    state.resultEl = bodyEl.querySelector("#pcmp-result");
+
+    function closeDropdown() {
+      state.dropdownEl.classList.add("hidden");
+      state.inputEl.setAttribute("aria-expanded", "false");
+      state.activeIdx = -1;
+    }
+
+    function updateHighlight() {
+      const opts = state.dropdownEl.querySelectorAll(".pcmp-opt");
+      opts.forEach((opt, i) => {
+        const active = i === state.activeIdx;
+        opt.classList.toggle("is-active", active);
+        opt.setAttribute("aria-selected", active ? "true" : "false");
+        if (active) opt.scrollIntoView({ block: "nearest" });
+      });
+    }
+
+    async function selectPlayerB(pRowB, syncUrl) {
+      if (!pRowB) return;
+      closeDropdown();
+      state.playerB = pRowB;
+      state.inputEl.value = playerLabel(pRowB, activeLang());
+      state.clearBtn.classList.remove("hidden");
+      state.resultEl.innerHTML = `<p class="pcmp-loading">${esc(tr().loading)}</p>`;
+
+      if (syncUrl && window.history && window.history.replaceState) {
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.set("compare", pRowB[0]);
+          window.history.replaceState({}, "", u.toString());
+        } catch (_e) {}
+      }
+
+      try {
+        const bData = await loadBucket(assetsBase, pRowB[1]);
+        state.rowsB = bData[pRowB[0]] || [];
+        renderComparison(state);
+      } catch (_err) {
+        state.resultEl.innerHTML = `<p class="pcmp-empty">${esc(tr().loadErr)}</p>`;
+      }
+    }
+
+    function renderDropdown(query) {
+      const lang = activeLang();
+      const t = tr();
+      const normQ = normSearch(query);
+      const tokens = normQ.split(/\s+/).filter(Boolean);
+
+      let matchesList;
+      if (tokens.length === 0) {
+        // Default suggestions when focused empty: top players by apps (excluding self)
+        matchesList = idx.players
+          .filter((r) => r[0] !== playerAId)
+          .slice()
+          .sort((a, b) => b[6] - a[6] || b[7] - a[7])
+          .slice(0, 14);
+      } else {
+        const scored = [];
+        for (const r of idx.players) {
+          if (r[0] === playerAId) continue;
+          const hay = r[4] || "";
+          if (!tokens.every((tok) => hay.includes(tok))) continue;
+          const dispNorm = normSearch(playerLabel(r, lang));
+          const score = dispNorm.startsWith(normQ) ? 0 : 1;
+          scored.push({ r, score });
+        }
+        scored.sort((a, b) => a.score - b.score || b.r[6] - a.r[6] || b.r[7] - a.r[7]);
+        matchesList = scored.slice(0, 16).map((x) => x.r);
+      }
+
+      state.currentList = matchesList;
+      state.activeIdx = -1;
+
+      if (matchesList.length === 0) {
+        state.dropdownEl.innerHTML = `<div class="pcmp-opt-empty">${esc(t.noMatchesFound)}</div>`;
+        state.dropdownEl.classList.remove("hidden");
+        state.inputEl.setAttribute("aria-expanded", "true");
+        return;
+      }
+
+      state.dropdownEl.innerHTML = matchesList
+        .map((r, i) => {
+          const nm = playerLabel(r, lang);
+          const firstClub = r[8] && r[8].length ? idx.clubs[r[8][0]] : null;
+          const crest = firstClub
+            ? `<img class="mini-logo" src="${esc(firstClub[5])}" width="16" height="16" loading="lazy" alt="">`
+            : "";
+          const pos = r[5] ? `<span class="pcmp-opt-pos">${esc(r[5])}</span>` : "";
+          const meta = `${r[6]} ${t.appsShort} · ${r[7]} ${t.goalsShort}`;
+          return `<button type="button" class="pcmp-opt" role="option" aria-selected="false" data-pcmp-idx="${i}">
+            <span class="pcmp-opt-left">${crest}<span class="pcmp-opt-name">${esc(nm)}</span>${pos}</span>
+            <span class="pcmp-opt-meta">${esc(meta)}</span>
+          </button>`;
+        })
+        .join("");
+
+      state.dropdownEl.querySelectorAll(".pcmp-opt").forEach((btn) => {
+        btn.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          const i = Number(btn.getAttribute("data-pcmp-idx"));
+          if (state.currentList[i]) selectPlayerB(state.currentList[i], true);
+        });
+      });
+
+      state.dropdownEl.classList.remove("hidden");
+      state.inputEl.setAttribute("aria-expanded", "true");
+    }
+
+    state.inputEl.addEventListener("focus", () => {
+      renderDropdown(state.playerB ? "" : state.inputEl.value);
+    });
+    state.inputEl.addEventListener("input", () => {
+      state.clearBtn.classList.toggle("hidden", !state.inputEl.value.trim());
+      renderDropdown(state.inputEl.value);
+    });
+    state.inputEl.addEventListener("blur", () => {
+      window.setTimeout(closeDropdown, 130);
+    });
+    state.inputEl.addEventListener("keydown", (ev) => {
+      if (state.dropdownEl.classList.contains("hidden") || !state.currentList.length) return;
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        state.activeIdx = (state.activeIdx + 1) % state.currentList.length;
+        updateHighlight();
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        state.activeIdx = (state.activeIdx - 1 + state.currentList.length) % state.currentList.length;
+        updateHighlight();
+      } else if (ev.key === "Enter" && state.activeIdx >= 0) {
+        ev.preventDefault();
+        selectPlayerB(state.currentList[state.activeIdx], true);
+      } else if (ev.key === "Escape") {
+        closeDropdown();
+      }
+    });
+
+    state.clearBtn.addEventListener("click", () => {
+      state.playerB = null;
+      state.rowsB = [];
+      state.inputEl.value = "";
+      state.clearBtn.classList.add("hidden");
+      if (window.history && window.history.replaceState) {
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.delete("compare");
+          window.history.replaceState({}, "", u.toString());
+        } catch (_e) {}
+      }
+      renderComparison(state);
+      state.inputEl.focus();
+    });
+
+    // Check deep-link ?compare=<other_id>
+    const initCmp = new URLSearchParams(window.location.search).get("compare");
+    if (initCmp && initCmp.trim() && initCmp.trim() !== playerAId) {
+      const targetRow = idx.byId.get(initCmp.trim());
+      if (targetRow) {
+        await selectPlayerB(targetRow, false);
+        return;
+      }
+    }
+    renderComparison(state);
+  }
+
+  function refreshLang() {
+    if (!activeCtx) return;
+    if (activeCtx.inputEl) {
+      activeCtx.inputEl.placeholder = tr().pickPlaceholder;
+      if (activeCtx.playerB) {
+        activeCtx.inputEl.value = playerLabel(activeCtx.playerB, activeLang());
+      }
+    }
+    renderComparison(activeCtx);
+  }
+
+  window.zfInitPlayerCompare = initPlayerCompare;
+  window.zfRefreshPlayerCompareLang = refreshLang;
+})();

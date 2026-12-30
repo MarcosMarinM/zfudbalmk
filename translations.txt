@@ -324,6 +324,9 @@ search_close_btn,Затвори пребарување,Mbyll kërkimin,Cerrar b�
 standings_split_all,Вкупно,Gjithsej,Total,Total
 standings_split_home,Дома,Shtëpi,Casa,Home
 standings_split_away,Гости,Mysafir,Fuera,Away
+standings_split_leg1,1. круг,Faza 1,1.ª vuelta,1st leg
+standings_split_leg2,2. круг,Faza 2,2.ª vuelta,2nd leg
+standings_split_leg3,3. круг,Faza 3,3.ª vuelta,3rd leg
 cup_bracket_title,Нокаут фаза,Faza eliminatore,Cuadro eliminatorio,Knockout bracket
 badge_gk,Г,P,POR,GK
 badge_cap,К,K,C,C

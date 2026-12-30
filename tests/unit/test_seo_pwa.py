@@ -282,3 +282,33 @@ def test_rendered_pages_have_seo_og_pwa_and_json_ld(tmp_path: Path) -> None:
     assert "index.html" in lastmod
     assert re.match(r"^\d{4}-\d{2}-\d{2}$", lastmod["index.html"])
     assert lastmod == compute_sitemap_lastmod(ctx)
+
+    # 7. Player comparator box + sharded static JSON export
+    assert 'id="player-compare-box"' in pl_html
+    assert (tmp_path / "assets" / "player-compare.js").is_file()
+    from zfudbalmk.site.assets import write_player_compare_data
+
+    cmp_summary = write_player_compare_data(ctx, tmp_path)
+    assert cmp_summary["players"] > 2000
+    assert cmp_summary["matches"] > 3000
+    assert (tmp_path / "assets" / "cmp" / "index.json").is_file()
+    assert (tmp_path / "assets" / "cmp" / "matches.json").is_file()
+    assert (tmp_path / "assets" / "cmp" / "b00.json").is_file()
+    assert (tmp_path / "assets" / "cmp" / "b31.json").is_file()
+
+    # 8. Standings per-leg splits (only activated once that leg has started)
+    from zfudbalmk.site.pages_competitions import _render_bloque_clasificacion_con_splits
+
+    st_p26 = _render_bloque_clasificacion_con_splits(ctx, ctx.comp_by_id["prva_liga_26_27"], "prva_liga_26_27")
+    assert 'data-standings-split="leg1"' in st_p26
+    assert 'data-standings-split="leg2"' in st_p26
+    assert 'data-standings-split="leg3"' not in st_p26
+
+    st_p25 = _render_bloque_clasificacion_con_splits(ctx, ctx.comp_by_id["prva_liga_25_26"], "prva_liga_25_26")
+    assert 'data-standings-split="leg1"' in st_p25
+    assert 'data-standings-split="leg2"' in st_p25
+    assert 'data-standings-split="leg3"' in st_p25
+
+    st_v26 = _render_bloque_clasificacion_con_splits(ctx, ctx.comp_by_id["vtora_liga_26_27"], "vtora_liga_26_27")
+    assert 'data-standings-split="leg1"' not in st_v26
+    assert 'data-standings-split="leg2"' not in st_v26

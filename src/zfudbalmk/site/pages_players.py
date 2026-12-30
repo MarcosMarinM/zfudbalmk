@@ -59,6 +59,28 @@ _STAT_GA_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill
 _STAT_CS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>'
 _CONTRIB_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>'
 
+_COMPARE_SUMMARY_LABELS: dict[str, str] = {
+    "mk": "Спореди со друга фудбалерка",
+    "sq": "Krahaso me lojtare tjetër",
+    "es": "Comparar con otra jugadora",
+    "en": "Compare with another player",
+}
+
+_COMPARE_ICON_SVG = (
+    '<svg class="player-compare-icon" viewBox="0 0 24 24" width="16" height="16" '
+    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M16 3l4 4-4 4"/><path d="M20 7H4"/>'
+    '<path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/>'
+    "</svg>"
+)
+
+_COMPARE_CHEVRON_SVG = (
+    '<svg class="player-compare-chevron" viewBox="0 0 24 24" width="16" height="16" '
+    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>'
+)
+
 _PITCH_COORDS: tuple[tuple[str, int, int], ...] = (
     ("SC", 50, 13),
     ("AML", 20, 27),
@@ -957,6 +979,20 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         f"{_CONTRIB_SVG}<span>{contrib_spans}</span>"
         "</button></div>"
     )
+    compare_spans = "".join(
+        f'<span class="lang-{lg}">{escape_html_text(_COMPARE_SUMMARY_LABELS.get(lg, _COMPARE_SUMMARY_LABELS["en"]))}</span>'
+        for lg in langs
+    )
+    player_compare_html = (
+        f'<details class="player-compare-box" id="player-compare-box"'
+        f' data-player-id="{escape_html_attr(id_j)}" data-assets-base="../assets">'
+        '<summary class="player-compare-summary">'
+        f'<span class="player-compare-summary-left">{_COMPARE_ICON_SVG}<span>{compare_spans}</span></span>'
+        f"{_COMPARE_CHEVRON_SVG}"
+        "</summary>"
+        '<div class="player-compare-body" id="player-compare-body"></div>'
+        "</details>"
+    )
     header_cls = "player-profile-header-new has-pitch" if mini_pitch_html else "player-profile-header-new"
     contenido = (
         f"{migas}"
@@ -973,6 +1009,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         f"{career_summary_table_html}"
         f"{top_opponents_html}"
         f"{career_accordion_html}"
+        f"{player_compare_html}"
     )
     p_career_rows = ctx.career_by_player_id.get(id_j, [])
     p_meta_apps = sum(int(r.get("Played") or 0) for r in p_career_rows)
