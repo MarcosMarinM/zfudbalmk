@@ -30,6 +30,7 @@
     <button type="button" class="tab-btn" data-tab="sanctions">Sanciones</button>
     <button type="button" class="tab-btn" data-tab="withdrawals">Retiradas y cancelaciones</button>
     <button type="button" class="tab-btn" data-tab="cancelled-comps">Competiciones canceladas</button>
+    <button type="button" class="tab-btn" data-tab="dictionaries">Diccionarios y rangos</button>
     <button type="button" class="tab-btn" data-tab="contributions">Aportes jugadoras <span id="contrib-badge" class="tab-badge hidden">0</span></button>
   </nav>
 
@@ -500,6 +501,246 @@
         </div>
       </div>
     </section>
+
+    <!-- 9. Diccionarios y rangos FFM -->
+    <section id="tab-dictionaries" class="tab-section hidden">
+      <div class="panel">
+        <h2>Diccionarios y rangos FFM</h2>
+        <p class="muted">
+          Edita equivalencias de nombres, transliteraciones en 4 idiomas, rangos de IDs del scraper y exclusiones de enlaces entre roles sin tocar archivos a mano.
+        </p>
+
+        <div class="subtabs" id="dict-subtabs">
+          <button type="button" class="subtab-btn active" data-dsub="conversions">Conversiones (<span id="dict-cnt-conv">0</span>)</button>
+          <button type="button" class="subtab-btn" data-dsub="names">Nombres latinos (<span id="dict-cnt-names">0</span>)</button>
+          <button type="button" class="subtab-btn" data-dsub="entities">Estadios y entidades (<span id="dict-cnt-entities">0</span>)</button>
+          <button type="button" class="subtab-btn" data-dsub="ranges">Rangos FFM (<span id="dict-cnt-ranges">0</span>)</button>
+          <button type="button" class="subtab-btn" data-dsub="ple">Enlaces excluidos (<span id="dict-cnt-ple">0</span>)</button>
+        </div>
+
+        <!-- 9.1 conversions.txt -->
+        <div id="dsub-conversions">
+          <form id="form-dict-conversion" class="section-card">
+            <h3>Añadir o actualizar conversión (<code>conversions.txt</code>)</h3>
+            <div class="form-grid">
+              <div class="field grow">
+                <label for="dc-orig">Original (tal como llega de Comet / FFM)</label>
+                <input id="dc-orig" type="text" required placeholder="Ej. Жфк Чашка 2023">
+              </div>
+              <div class="field grow">
+                <label for="dc-corr">Corregido (forma canónica)</label>
+                <input id="dc-corr" type="text" list="dl-search-entities" required placeholder="Ej. Чашка">
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="submit" class="btn btn-primary">Guardar conversión</button>
+            </div>
+          </form>
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="dc-search">Filtrar conversiones</label>
+              <input id="dc-search" type="search" placeholder="Buscar original o corregido...">
+            </div>
+          </div>
+          <p id="dc-count" class="muted"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Original</th>
+                  <th>Corregido</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="dc-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 9.2 name_corrections.txt -->
+        <div id="dsub-names" class="hidden">
+          <form id="form-dict-name" class="section-card">
+            <h3>Añadir o actualizar nombre latino (<code>name_corrections.txt</code>)</h3>
+            <div class="form-grid">
+              <div class="field grow">
+                <label for="dn-mk">Original (MK cirílico)</label>
+                <input id="dn-mk" type="text" list="dl-players" required placeholder="Ej. Агнеса Гаши">
+              </div>
+              <div class="field grow">
+                <label for="dn-sq">Albanés (SQ)</label>
+                <input id="dn-sq" type="text" required placeholder="Ej. Agnesa Gashi">
+              </div>
+              <div class="field grow">
+                <label for="dn-es">Español (ES)</label>
+                <input id="dn-es" type="text" required placeholder="Ej. Agnesa Gashi">
+              </div>
+              <div class="field grow">
+                <label for="dn-en">Inglés (EN)</label>
+                <input id="dn-en" type="text" required placeholder="Ej. Agnesa Gashi">
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="button" id="btn-dn-copy-sq" class="btn btn-sm">Copiar SQ a ES/EN vacíos</button>
+              <button type="submit" class="btn btn-primary">Guardar nombre</button>
+            </div>
+          </form>
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="dn-search">Filtrar nombres</label>
+              <input id="dn-search" type="search" placeholder="Buscar en cualquier idioma...">
+            </div>
+          </div>
+          <p id="dn-count" class="muted"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>MK</th>
+                  <th>SQ</th>
+                  <th>ES</th>
+                  <th>EN</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="dn-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 9.3 entity_corrections.txt -->
+        <div id="dsub-entities" class="hidden">
+          <form id="form-dict-entity" class="section-card">
+            <h3>Añadir o actualizar estadio o entidad (<code>entity_corrections.txt</code>)</h3>
+            <div class="form-grid">
+              <div class="field grow">
+                <label for="de-mk">Original (MK)</label>
+                <input id="de-mk" type="text" list="dl-stadiums" required placeholder="Ej. Градски стадион (Куманово)">
+              </div>
+              <div class="field grow">
+                <label for="de-sq">Albanés (SQ)</label>
+                <input id="de-sq" type="text" required>
+              </div>
+              <div class="field grow">
+                <label for="de-es">Español (ES)</label>
+                <input id="de-es" type="text" required>
+              </div>
+              <div class="field grow">
+                <label for="de-en">Inglés (EN)</label>
+                <input id="de-en" type="text" required>
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="submit" class="btn btn-primary">Guardar entidad</button>
+            </div>
+          </form>
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="de-search">Filtrar estadios y entidades</label>
+              <input id="de-search" type="search" placeholder="Buscar en cualquier idioma...">
+            </div>
+          </div>
+          <p id="de-count" class="muted"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>MK</th>
+                  <th>SQ</th>
+                  <th>ES</th>
+                  <th>EN</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="de-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 9.4 rangos_ids.txt -->
+        <div id="dsub-ranges" class="hidden">
+          <form id="form-dict-range" class="section-card">
+            <h3>Añadir rango de IDs FFM (<code>rangos_ids.txt</code>)</h3>
+            <div class="form-grid">
+              <div class="field small">
+                <label for="dr-start">ID inicio</label>
+                <input id="dr-start" type="number" min="1" required placeholder="12237790">
+              </div>
+              <div class="field small">
+                <label for="dr-end">ID fin</label>
+                <input id="dr-end" type="number" min="1" required placeholder="12237803">
+              </div>
+              <div class="field grow">
+                <label for="dr-comment">Comentario / competición (opcional)</label>
+                <input id="dr-comment" type="text" placeholder="Ej. Прва ЖФЛ 26/27 (ID ...)">
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="submit" class="btn btn-primary">Añadir rango</button>
+            </div>
+          </form>
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="dr-search">Filtrar rangos</label>
+              <input id="dr-search" type="search" placeholder="Buscar competición, temporada o ID...">
+            </div>
+          </div>
+          <p id="dr-count" class="muted"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Competición / comentario</th>
+                  <th class="num">Inicio</th>
+                  <th class="num">Fin</th>
+                  <th class="num">IDs</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="dr-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 9.5 person_links_exclude.txt -->
+        <div id="dsub-ple" class="hidden">
+          <form id="form-dict-ple" class="section-card">
+            <h3>Excluir falso enlace entre roles (<code>person_links_exclude.txt</code>)</h3>
+            <p class="muted">Evita que dos personas homónimas (p. ej. jugadora y árbitra/staff) se enlacen automáticamente en «También como...».</p>
+            <div class="form-grid">
+              <div class="field grow">
+                <label for="dp-name">Nombre completo (MK)</label>
+                <input id="dp-name" type="text" list="dl-search-entities" required placeholder="Ej. Ивана Пројковска">
+              </div>
+              <div class="field">
+                <label for="dp-pair">Tipo de cruce a excluir</label>
+                <select id="dp-pair">
+                  <option value="all">Todos los cruces (all)</option>
+                  <option value="player_staff">Jugadora ↔ Staff (player_staff)</option>
+                  <option value="player_referee">Jugadora ↔ Árbitra (player_referee)</option>
+                  <option value="referee_staff">Árbitra ↔ Staff (referee_staff)</option>
+                </select>
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="submit" class="btn btn-primary">Añadir exclusión</button>
+            </div>
+          </form>
+          <p id="dp-count" class="muted"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nombre (MK)</th>
+                  <th>Cruce excluido</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="dp-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Shared datalists (strictly post-correction names only) -->
@@ -777,6 +1018,7 @@
   <script src="github_adapter.js"></script>
   <script src="match_editor.js"></script>
   <script src="contributions.js"></script>
+  <script src="dictionaries.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -31,12 +31,45 @@ async function testRoundTripAllSixTxtFiles() {
     ["cancelled_matches.txt", S.parseCancelledMatches, S.renderCancelledMatches],
     ["cancelled_competitions.txt", S.parseCancelledCompetitions, S.renderCancelledCompetitions],
     ["sanctions.txt", S.parseSanctions, S.renderSanctions],
+    ["conversions.txt", S.parseConversions, S.renderConversions],
+    ["name_corrections.txt", S.parseNameCorrections, S.renderNameCorrections],
+    ["entity_corrections.txt", S.parseEntityCorrections, S.renderEntityCorrections],
+    ["rangos_ids.txt", S.parseRangosIds, S.renderRangosIds],
   ];
   for (const [fname, parseFn, renderFn] of cases) {
     const raw = fs.readFileSync(path.join(REPO_ROOT, fname), "utf8");
     const rendered = renderFn(parseFn(raw));
     assert.equal(rendered, raw, `JS round-trip byte mismatch on ${fname}`);
   }
+
+  // Test dictionary intent mutations (including creating person_links_exclude.txt from null)
+  const pleCreated = S.applyIntentToText("person_links_exclude.txt", null, {
+    op: "upsert",
+    nombre_mk: "Тест Име",
+    pair_type: "player_staff",
+  });
+  assert.equal(pleCreated, "nombre_mk,pair_type\nТест Име,player_staff\n");
+  const pleDeleted = S.applyIntentToText("person_links_exclude.txt", pleCreated, {
+    op: "delete",
+    nombre_mk: "Тест Име",
+    pair_type: "player_staff",
+  });
+  assert.equal(pleDeleted, "nombre_mk,pair_type\n");
+
+  const convUpdated = S.applyIntentToText("conversions.txt", 'original,corregido\n"A","B"\n', {
+    op: "upsert",
+    original: "A",
+    corregido: "C",
+  });
+  assert.equal(convUpdated, 'original,corregido\n"A","C"\n');
+
+  const rngAdded = S.applyIntentToText("rangos_ids.txt", "# 26/27\n100,110\n", {
+    op: "add_range",
+    start: 200,
+    end: 210,
+    comment: "Copa 26/27",
+  });
+  assert.equal(rngAdded, "# 26/27\n100,110\n# Copa 26/27\n200,210\n");
 }
 
 async function testValidators() {
@@ -109,6 +142,18 @@ async function testValidators() {
   assert.equal(mmBad.ok, false);
   assert.ok(mmBad.errors.some((e) => e.includes("900000000")));
   assert.ok(mmBad.errors.some((e) => e.includes("mismo club")));
+
+  // New dictionary & range validators
+  assert.equal(V.validateConversion({ original: "A", corregido: "B" }).ok, true);
+  assert.equal(V.validateConversion({ original: "", corregido: "B" }).ok, false);
+  assert.equal(
+    V.validateNameCorrection({ original_mk: "А", latin_sq: "A", latin_es: "A", latin_en: "A" }).ok,
+    true
+  );
+  assert.equal(V.validateIdRange({ start: 500, end: 400 }).ok, false);
+  assert.equal(V.validateIdRange({ start: 500, end: 520 }).ok, true);
+  assert.equal(V.validatePersonLinkExclude({ nombre_mk: "Тест", pair_type: "referee_staff" }).ok, true);
+  assert.equal(V.validatePersonLinkExclude({ nombre_mk: "Тест", pair_type: "invalid" }).ok, false);
 }
 
 async function testWebCryptoAesGcm() {

@@ -1,4 +1,4 @@
-"""Format-preserving readers/writers for the 6 editable dictionary .txt files.
+"""Format-preserving readers/writers for the editable dictionary .txt files.
 
 Used both by CLI validation/tooling and the Phase 6 /admin/ panel so edits
 produce minimal git diffs without reformatting comments, quoting, or trailing newlines.
@@ -6,10 +6,16 @@ produce minimal git diffs without reformatting comments, quoting, or trailing ne
 from __future__ import annotations
 
 import csv
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .models import CancelledMatchRule, OfficialResultEntry, PenaltyResultEntry, SanctionEntry
+
+_RE_RANGO_LINE = re.compile(r"^(\d+)\s*,\s*(\d+)$")
+VALID_PERSON_LINK_PAIR_TYPES: frozenset[str] = frozenset(
+    {"all", "player_staff", "player_referee", "referee_staff"}
+)
 
 
 def _count_trailing_newlines(text: str) -> int:
@@ -170,7 +176,6 @@ class CancelledMatchesFile:
         raw = path.read_text(encoding="utf-8")
         tnl = _count_trailing_newlines(raw)
         items: list[str | CancelledMatchRule] = []
-        # Strip only the exact trailing newlines so internal blank lines survive
         body = raw[: len(raw) - tnl] if tnl > 0 else raw
         for line in body.split("\n") if body else []:
             stripped = line.strip()
@@ -272,6 +277,221 @@ class SanctionsFile:
                 f"{_fmt_num(e.puntos_deducidos)},"
                 f"{_csv_quote_always(e.motivo)}"
             )
+        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 7. conversions.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class ConversionsFile:
+    entries: list[tuple[str, str]] = field(default_factory=list)
+    trailing_newlines: int = 1
+
+    @classmethod
+    def read(cls, path: Path) -> ConversionsFile:
+        raw = path.read_text(encoding="utf-8")
+        tnl = _count_trailing_newlines(raw)
+        entries: list[tuple[str, str]] = []
+        lines = raw.splitlines()
+        if lines:
+            reader = csv.reader(lines[1:])
+            for row in reader:
+                if not row or not any(c.strip() for c in row):
+                    continue
+                orig = row[0]
+                corr = row[1] if len(row) > 1 else ""
+                entries.append((orig, corr))
+        return cls(entries=entries, trailing_newlines=tnl)
+
+    def render(self) -> str:
+        lines = ["original,corregido"]
+        for orig, corr in self.entries:
+            lines.append(f"{_csv_quote_always(orig)},{_csv_quote_always(corr)}")
+        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 8. name_corrections.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class NameCorrectionsFile:
+    entries: list[tuple[str, str, str, str]] = field(default_factory=list)
+    trailing_newlines: int = 0
+
+    @classmethod
+    def read(cls, path: Path) -> NameCorrectionsFile:
+        raw = path.read_text(encoding="utf-8")
+        tnl = _count_trailing_newlines(raw)
+        entries: list[tuple[str, str, str, str]] = []
+        lines = raw.splitlines()
+        if lines:
+            reader = csv.reader(lines[1:])
+            for row in reader:
+                if not row or not any(c.strip() for c in row):
+                    continue
+                mk = row[0]
+                sq = row[1] if len(row) > 1 else ""
+                es = row[2] if len(row) > 2 else ""
+                en = row[3] if len(row) > 3 else ""
+                entries.append((mk, sq, es, en))
+        return cls(entries=entries, trailing_newlines=tnl)
+
+    def render(self) -> str:
+        lines = ["original_mk,latin_sq,latin_es,latin_en"]
+        for mk, sq, es, en in self.entries:
+            lines.append(
+                f"{_csv_quote_minimal(mk)},{_csv_quote_minimal(sq)},"
+                f"{_csv_quote_minimal(es)},{_csv_quote_minimal(en)}"
+            )
+        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 9. entity_corrections.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class EntityCorrectionsFile:
+    entries: list[tuple[str, str, str, str]] = field(default_factory=list)
+    trailing_newlines: int = 1
+
+    @classmethod
+    def read(cls, path: Path) -> EntityCorrectionsFile:
+        raw = path.read_text(encoding="utf-8")
+        tnl = _count_trailing_newlines(raw)
+        entries: list[tuple[str, str, str, str]] = []
+        lines = raw.splitlines()
+        if lines:
+            reader = csv.reader(lines[1:])
+            for row in reader:
+                if not row or not any(c.strip() for c in row):
+                    continue
+                mk = row[0]
+                sq = row[1] if len(row) > 1 else ""
+                es = row[2] if len(row) > 2 else ""
+                en = row[3] if len(row) > 3 else ""
+                entries.append((mk, sq, es, en))
+        return cls(entries=entries, trailing_newlines=tnl)
+
+    def render(self) -> str:
+        lines = ["original_mk,latin_sq,latin_es,latin_en"]
+        for mk, sq, es, en in self.entries:
+            lines.append(
+                f"{_csv_quote_always(mk)},{_csv_quote_always(sq)},"
+                f"{_csv_quote_always(es)},{_csv_quote_always(en)}"
+            )
+        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 10. rangos_ids.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class RangosIdsFile:
+    """Preserves comments, blank lines, and integer range pairs in order."""
+
+    items: list[str | tuple[int, int]] = field(default_factory=list)
+    trailing_newlines: int = 1
+
+    @classmethod
+    def read(cls, path: Path) -> RangosIdsFile:
+        raw = path.read_text(encoding="utf-8")
+        tnl = _count_trailing_newlines(raw)
+        body = raw[: len(raw) - tnl] if tnl > 0 else raw
+        items: list[str | tuple[int, int]] = []
+        for line in body.split("\n") if body else []:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                items.append(line)
+                continue
+            m = _RE_RANGO_LINE.match(stripped)
+            if m:
+                items.append((int(m.group(1)), int(m.group(2))))
+            else:
+                items.append(line)
+        return cls(items=items, trailing_newlines=tnl)
+
+    def ranges_with_comments(self) -> list[dict[str, int | str]]:
+        out: list[dict[str, int | str]] = []
+        last_comment = ""
+        for item in self.items:
+            if isinstance(item, tuple):
+                out.append({"start": item[0], "end": item[1], "comment": last_comment})
+            else:
+                s = item.strip()
+                if s.startswith("#"):
+                    last_comment = s.lstrip("#").strip()
+        return out
+
+    def render(self) -> str:
+        lines: list[str] = []
+        for item in self.items:
+            if isinstance(item, tuple):
+                lines.append(f"{item[0]},{item[1]}")
+            else:
+                lines.append(item)
+        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 11. person_links_exclude.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class PersonLinksExcludeFile:
+    """Preserves comments, blank lines, optional header, and (nombre_mk, pair_type) pairs."""
+
+    items: list[str | tuple[str, str]] = field(default_factory=list)
+    trailing_newlines: int = 1
+
+    @classmethod
+    def read(cls, path: Path) -> PersonLinksExcludeFile:
+        raw = path.read_text(encoding="utf-8")
+        tnl = _count_trailing_newlines(raw)
+        body = raw[: len(raw) - tnl] if tnl > 0 else raw
+        items: list[str | tuple[str, str]] = []
+        for line in body.split("\n") if body else []:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                items.append(line)
+                continue
+            row = next(csv.reader([stripped]), [])
+            if not row:
+                items.append(line)
+                continue
+            nm = row[0].strip()
+            pt = row[1].strip().lower() if len(row) >= 2 and row[1].strip() else "all"
+            if nm.lower() in ("nombre", "name", "nombre_mk"):
+                items.append(line)
+            else:
+                items.append((nm, pt))
+        return cls(items=items, trailing_newlines=tnl)
+
+    @property
+    def entries(self) -> list[tuple[str, str]]:
+        return [it for it in self.items if isinstance(it, tuple)]
+
+    def render(self) -> str:
+        lines: list[str] = []
+        for item in self.items:
+            if isinstance(item, tuple):
+                lines.append(f"{_csv_quote_minimal(item[0])},{item[1]}")
+            else:
+                lines.append(item)
         return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
 
     def write(self, path: Path) -> None:

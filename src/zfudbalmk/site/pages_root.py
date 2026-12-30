@@ -39,6 +39,7 @@ from .helpers import (
     title_map_for_key,
 )
 from .seo import (
+    meta_404,
     meta_about,
     meta_archive,
     meta_home,
@@ -904,4 +905,53 @@ def render_about_page(ctx: SiteContext) -> str:
         current_page_id="about",
         title_by_lang=title_map_for_key(ctx, "about_page_title"),
         page_meta=meta_about(ctx),
+    )
+
+
+def render_404_page(ctx: SiteContext) -> str:
+    """Render root-relative multilingual docs/404.html for Firebase Hosting."""
+    heading = (
+        '<span class="lang-mk">Страницата не е пронајдена</span>'
+        '<span class="lang-sq">Faqja nuk u gjet</span>'
+        '<span class="lang-es">Página no encontrada</span>'
+        '<span class="lang-en">Page not found</span>'
+    )
+    body_txt = (
+        '<span class="lang-mk">Оваа адреса можеби е променета или повеќе не постои. '
+        'Користи го пребарувачот погоре или врати се на главните секции.</span>'
+        '<span class="lang-sq">Kjo adresë mund të ketë ndryshuar ose nuk ekziston më. '
+        'Përdor kërkimin më lart ose kthehu te seksionet kryesore.</span>'
+        '<span class="lang-es">Esta dirección puede haber cambiado o ya no existir. '
+        'Usa el buscador superior o vuelve a las secciones principales.</span>'
+        '<span class="lang-en">This address may have moved or no longer exists. '
+        'Use the search bar above or jump back to the main sections.</span>'
+    )
+    contenido = (
+        '<section class="error-404-card">'
+        '<div class="error-404-code" aria-hidden="true">404</div>'
+        f'<h2 class="error-404-title">{heading}</h2>'
+        f'<p class="error-404-desc">{body_txt}</p>'
+        '<div class="error-404-actions">'
+        f'<a class="error-404-btn error-404-btn--primary" href="/index.html">{t_html(ctx, "menu_home")}</a>'
+        f'<a class="error-404-btn" href="/{ARCHIVOS["archive"]}.html">{t_html(ctx, "menu_archive")}</a>'
+        f'<a class="error-404-btn" href="/{ARCHIVOS["teams"]}.html">{t_html(ctx, "menu_teams")}</a>'
+        f'<a class="error-404-btn" href="/{ARCHIVOS["players"]}.html">{t_html(ctx, "menu_players")}</a>'
+        "</div>"
+        "</section>"
+    )
+    site_title_mk = t_text(ctx, "site_title", "mk")
+    titles = {
+        "mk": f"404 · Страницата не е пронајдена — {site_title_mk}",
+        "sq": f"404 · Faqja nuk u gjet — {site_title_mk}",
+        "es": f"404 · Página no encontrada — {site_title_mk}",
+        "en": f"404 · Page not found — {site_title_mk}",
+    }
+    return crear_pagina_html(
+        ctx,
+        contenido,
+        titles["mk"],
+        path_to_assets="/",
+        current_page_id="",
+        title_by_lang=titles,
+        page_meta=meta_404(),
     )

@@ -381,6 +381,266 @@
     return renderSanctions(doc);
   }
 
+  /* 7. conversions.txt */
+  function parseConversions(raw) {
+    const tnl = countTrailingNewlines(raw);
+    const lines = splitLinesPython(raw);
+    const entries = [];
+    for (let i = 1; i < lines.length; i += 1) {
+      const row = parseCsvRow(lines[i]);
+      if (!row.length || !row.some((c) => c.trim())) continue;
+      entries.push({
+        original: row[0],
+        corregido: row.length > 1 ? row[1] : "",
+      });
+    }
+    return { entries, trailingNewlines: raw ? tnl : 1 };
+  }
+
+  function renderConversions(doc) {
+    const lines = ["original,corregido"];
+    for (const e of doc.entries) {
+      lines.push(`${csvQuoteAlways(e.original)},${csvQuoteAlways(e.corregido)}`);
+    }
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function applyConversionIntent(raw, intent) {
+    const doc = parseConversions(raw || "");
+    const orig = String(intent.original || "").trim();
+    if (!orig) throw new Error("El campo 'original' no puede estar vacío.");
+    const op = intent.op || "upsert";
+    const existed = doc.entries.some((e) => e.original === orig);
+    if (op === "delete") {
+      if (!existed) throw new Error(`Conflicto: '${orig}' ya no existe en conversions.txt.`);
+      doc.entries = doc.entries.filter((e) => e.original !== orig);
+    } else if (op === "upsert") {
+      const corr = String(intent.corregido || "").trim();
+      if (!corr) throw new Error("El campo 'corregido' no puede estar vacío.");
+      let updated = false;
+      const next = [];
+      for (const e of doc.entries) {
+        if (e.original === orig) {
+          if (!updated) {
+            next.push({ original: orig, corregido: corr });
+            updated = true;
+          }
+        } else {
+          next.push(e);
+        }
+      }
+      if (!updated) next.push({ original: orig, corregido: corr });
+      doc.entries = next;
+    } else {
+      throw new Error(`Operación no soportada para conversions.txt: ${op}`);
+    }
+    return renderConversions(doc);
+  }
+
+  /* 8. name_corrections.txt & 9. entity_corrections.txt */
+  function parseQuadCorrections(raw, defaultTnl) {
+    const tnl = countTrailingNewlines(raw);
+    const lines = splitLinesPython(raw);
+    const entries = [];
+    for (let i = 1; i < lines.length; i += 1) {
+      const row = parseCsvRow(lines[i]);
+      if (!row.length || !row.some((c) => c.trim())) continue;
+      entries.push({
+        original_mk: row[0],
+        latin_sq: row.length > 1 ? row[1] : "",
+        latin_es: row.length > 2 ? row[2] : "",
+        latin_en: row.length > 3 ? row[3] : "",
+      });
+    }
+    return { entries, trailingNewlines: raw ? tnl : defaultTnl };
+  }
+
+  function parseNameCorrections(raw) {
+    return parseQuadCorrections(raw, 0);
+  }
+
+  function renderNameCorrections(doc) {
+    const lines = ["original_mk,latin_sq,latin_es,latin_en"];
+    for (const e of doc.entries) {
+      lines.push(
+        `${csvQuoteMinimal(e.original_mk)},${csvQuoteMinimal(e.latin_sq)},` +
+          `${csvQuoteMinimal(e.latin_es)},${csvQuoteMinimal(e.latin_en)}`
+      );
+    }
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function parseEntityCorrections(raw) {
+    return parseQuadCorrections(raw, 1);
+  }
+
+  function renderEntityCorrections(doc) {
+    const lines = ["original_mk,latin_sq,latin_es,latin_en"];
+    for (const e of doc.entries) {
+      lines.push(
+        `${csvQuoteAlways(e.original_mk)},${csvQuoteAlways(e.latin_sq)},` +
+          `${csvQuoteAlways(e.latin_es)},${csvQuoteAlways(e.latin_en)}`
+      );
+    }
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function applyQuadCorrectionIntent(raw, intent, { isEntity }) {
+    const doc = isEntity ? parseEntityCorrections(raw || "") : parseNameCorrections(raw || "");
+    const fname = isEntity ? "entity_corrections.txt" : "name_corrections.txt";
+    const mk = String(intent.original_mk || "").trim();
+    if (!mk) throw new Error("El campo 'original_mk' no puede estar vacío.");
+    const op = intent.op || "upsert";
+    const existed = doc.entries.some((e) => e.original_mk === mk);
+    if (op === "delete") {
+      if (!existed) throw new Error(`Conflicto: '${mk}' ya no existe en ${fname}.`);
+      doc.entries = doc.entries.filter((e) => e.original_mk !== mk);
+    } else if (op === "upsert") {
+      const sq = String(intent.latin_sq || "").trim();
+      const es = String(intent.latin_es || "").trim();
+      const en = String(intent.latin_en || "").trim();
+      if (!sq || !es || !en) throw new Error("Debes rellenar latin_sq, latin_es y latin_en.");
+      let updated = false;
+      const next = [];
+      for (const e of doc.entries) {
+        if (e.original_mk === mk) {
+          if (!updated) {
+            next.push({ original_mk: mk, latin_sq: sq, latin_es: es, latin_en: en });
+            updated = true;
+          }
+        } else {
+          next.push(e);
+        }
+      }
+      if (!updated) next.push({ original_mk: mk, latin_sq: sq, latin_es: es, latin_en: en });
+      doc.entries = next;
+    } else {
+      throw new Error(`Operación no soportada para ${fname}: ${op}`);
+    }
+    return isEntity ? renderEntityCorrections(doc) : renderNameCorrections(doc);
+  }
+
+  function applyNameCorrectionIntent(raw, intent) {
+    return applyQuadCorrectionIntent(raw, intent, { isEntity: false });
+  }
+
+  function applyEntityCorrectionIntent(raw, intent) {
+    return applyQuadCorrectionIntent(raw, intent, { isEntity: true });
+  }
+
+  /* 10. rangos_ids.txt */
+  function parseRangosIds(raw) {
+    const tnl = countTrailingNewlines(raw);
+    const body = tnl > 0 ? raw.slice(0, raw.length - tnl) : raw;
+    const items = [];
+    if (body) {
+      for (const line of body.split("\n")) {
+        const stripped = line.trim();
+        if (!stripped || stripped.startsWith("#")) {
+          items.push({ kind: "raw", text: line });
+        } else {
+          const m = /^(\d+)\s*,\s*(\d+)$/.exec(stripped);
+          if (m) {
+            items.push({ kind: "range", start: parseInt(m[1], 10), end: parseInt(m[2], 10) });
+          } else {
+            items.push({ kind: "raw", text: line });
+          }
+        }
+      }
+    }
+    return { items, trailingNewlines: raw ? tnl : 1 };
+  }
+
+  function renderRangosIds(doc) {
+    const lines = doc.items.map((it) => (it.kind === "range" ? `${it.start},${it.end}` : it.text));
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function applyRangosIdsIntent(raw, intent) {
+    const doc = parseRangosIds(raw || "");
+    const op = intent.op || "add_range";
+    const start = parseInt(String(intent.start), 10);
+    const end = parseInt(String(intent.end), 10);
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start <= 0 || end <= 0 || start > end) {
+      throw new Error("Rango no válido (debe cumplir 0 < inicio <= fin).");
+    }
+    const eqRange = (it) => it.kind === "range" && it.start === start && it.end === end;
+    if (op === "delete_range") {
+      if (!doc.items.some(eqRange)) {
+        throw new Error(`Conflicto: el rango ${start},${end} ya no existe en rangos_ids.txt.`);
+      }
+      doc.items = doc.items.filter((it) => !eqRange(it));
+    } else if (op === "add_range") {
+      if (!doc.items.some(eqRange)) {
+        const comment = String(intent.comment || "").trim().replace(/^#+\s*/, "");
+        if (comment) {
+          doc.items.push({ kind: "raw", text: `# ${comment}` });
+        }
+        doc.items.push({ kind: "range", start, end });
+      }
+    } else {
+      throw new Error(`Operación no soportada para rangos_ids.txt: ${op}`);
+    }
+    return renderRangosIds(doc);
+  }
+
+  /* 11. person_links_exclude.txt */
+  const VALID_PERSON_LINK_PAIRS = new Set(["all", "player_staff", "player_referee", "referee_staff"]);
+
+  function parsePersonLinksExclude(raw) {
+    const tnl = countTrailingNewlines(raw);
+    const body = tnl > 0 ? raw.slice(0, raw.length - tnl) : raw;
+    const items = [];
+    if (body) {
+      for (const line of body.split("\n")) {
+        const stripped = line.trim();
+        if (!stripped || stripped.startsWith("#")) {
+          items.push({ kind: "raw", text: line });
+          continue;
+        }
+        const row = parseCsvRow(stripped);
+        const nm = (row[0] || "").trim();
+        const pt = (row[1] || "all").trim().toLowerCase() || "all";
+        if (!nm || ["nombre", "name", "nombre_mk"].includes(nm.toLowerCase())) {
+          items.push({ kind: "raw", text: line });
+        } else {
+          items.push({ kind: "entry", nombre_mk: nm, pair_type: pt });
+        }
+      }
+    }
+    return { items, trailingNewlines: raw ? tnl : 1 };
+  }
+
+  function renderPersonLinksExclude(doc) {
+    const lines = doc.items.map((it) =>
+      it.kind === "entry" ? `${csvQuoteMinimal(it.nombre_mk)},${it.pair_type}` : it.text
+    );
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function applyPersonLinksExcludeIntent(raw, intent) {
+    const doc = parsePersonLinksExclude(raw || "nombre_mk,pair_type\n");
+    const nm = String(intent.nombre_mk || "").trim();
+    const pt = String(intent.pair_type || "all").trim().toLowerCase();
+    if (!nm) throw new Error("El campo 'nombre_mk' no puede estar vacío.");
+    if (!VALID_PERSON_LINK_PAIRS.has(pt)) {
+      throw new Error(`Tipo de cruce no válido: ${pt}`);
+    }
+    const op = intent.op || "upsert";
+    const eqItem = (it) => it.kind === "entry" && it.nombre_mk === nm && it.pair_type === pt;
+    if (op === "delete" && !doc.items.some(eqItem)) {
+      throw new Error(`Conflicto: la exclusión (${nm}, ${pt}) ya no existe.`);
+    }
+    doc.items = doc.items.filter((it) => !eqItem(it));
+    if (op === "upsert") {
+      if (!doc.items.length) doc.items.push({ kind: "raw", text: "nombre_mk,pair_type" });
+      doc.items.push({ kind: "entry", nombre_mk: nm, pair_type: pt });
+    } else if (op !== "delete") {
+      throw new Error(`Operación no soportada para person_links_exclude.txt: ${op}`);
+    }
+    return renderPersonLinksExclude(doc);
+  }
+
   function applyIntentToText(path, currentText, intent) {
     if (path === "official_results.txt") return applyOfficialResultIntent(currentText, intent);
     if (path === "penalty_results.txt") return applyPenaltyResultIntent(currentText, intent);
@@ -388,6 +648,11 @@
     if (path === "cancelled_matches.txt") return applyCancelledMatchIntent(currentText, intent);
     if (path === "cancelled_competitions.txt") return applyCancelledCompetitionIntent(currentText, intent);
     if (path === "sanctions.txt") return applySanctionIntent(currentText, intent);
+    if (path === "conversions.txt") return applyConversionIntent(currentText, intent);
+    if (path === "name_corrections.txt") return applyNameCorrectionIntent(currentText, intent);
+    if (path === "entity_corrections.txt") return applyEntityCorrectionIntent(currentText, intent);
+    if (path === "rangos_ids.txt") return applyRangosIdsIntent(currentText, intent);
+    if (path === "person_links_exclude.txt") return applyPersonLinksExcludeIntent(currentText, intent);
     if (path.startsWith("overrides/matches/") || path.startsWith("overrides/manual_matches/")) {
       if (intent.op === "delete") {
         if (currentText === null) {
@@ -419,6 +684,21 @@
     parseSanctions,
     renderSanctions,
     applySanctionIntent,
+    parseConversions,
+    renderConversions,
+    applyConversionIntent,
+    parseNameCorrections,
+    renderNameCorrections,
+    applyNameCorrectionIntent,
+    parseEntityCorrections,
+    renderEntityCorrections,
+    applyEntityCorrectionIntent,
+    parseRangosIds,
+    renderRangosIds,
+    applyRangosIdsIntent,
+    parsePersonLinksExclude,
+    renderPersonLinksExclude,
+    applyPersonLinksExcludeIntent,
     applyIntentToText,
   };
 });

@@ -32,6 +32,7 @@ from .pages_profiles import (
 )
 from .pages_records import render_records_page
 from .pages_root import (
+    render_404_page,
     render_about_page,
     render_archive_page,
     render_index_page,
@@ -45,7 +46,7 @@ from .pages_teams import (
     render_club_redirect_stubs,
     render_team_page,
 )
-from .seo import write_seo_and_pwa_files
+from .seo import compute_sitemap_lastmod, write_seo_and_pwa_files
 
 # Module-level state inherited via fork COW by worker processes (zero pickling!)
 _FORK_CTX: SiteContext | None = None
@@ -209,6 +210,7 @@ def build_site(opts: BuildOptions) -> BuildReport:
         (f"{ARCHIVOS['players']}.html", render_players_page(ctx)),
         (f"{ARCHIVOS['about']}.html", render_about_page(ctx)),
         (f"{ARCHIVOS['records']}.html", render_records_page(ctx)),
+        ("404.html", render_404_page(ctx)),
     ]
     for fn, html in root_pages:
         _write_html(out_dir / fn, html, minify=opts.minify)
@@ -291,10 +293,12 @@ def build_site(opts: BuildOptions) -> BuildReport:
 
     # 5c. SEO & PWA root files (robots.txt, sitemap.xml, manifest.webmanifest, sw.js)
     t0 = time.perf_counter()
-    redirect_relpaths = {f"{CARPETAS['timovi']}/{fn}" for fn in redirect_stubs}
+    excluded_relpaths = {f"{CARPETAS['timovi']}/{fn}" for fn in redirect_stubs} | {"404.html"}
+    lastmod_map = compute_sitemap_lastmod(ctx)
     seo_counts = write_seo_and_pwa_files(
         out_dir,
-        excluded_html_relpaths=redirect_relpaths,
+        excluded_html_relpaths=excluded_relpaths,
+        lastmod_by_rel=lastmod_map,
     )
     report.counts["sitemap_urls"] = seo_counts["sitemap_urls"]
     report.timings_s["seo_pwa"] = time.perf_counter() - t0

@@ -12,7 +12,7 @@ from ..stats.models import StatsResult
 from ..text.names import normalize_for_join, str_squish
 from ..text.slug import generar_id_seguro
 
-CDN_LOGOS_URL = "https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@main/Logos/"
+LOCAL_LOGOS_URL = "/assets/logos/"
 
 CARPETAS: dict[str, str] = {
     "assets": "assets",

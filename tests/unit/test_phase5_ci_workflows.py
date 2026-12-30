@@ -113,6 +113,8 @@ def test_production_workflow_invariants() -> None:
     assert "db-cache.meta.json" in text
     assert "zfudbalmk db-check-cache" in text
     assert "zfudbalmk db-restore" in text
+    assert "--summary-out" in text
+    assert "should_save_cache" in text
 
 
 def test_site_fingerprint_determinism_and_cdn_injection(tmp_path: Path) -> None:

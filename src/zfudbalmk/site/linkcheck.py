@@ -27,6 +27,8 @@ _SEARCH_FOLDER_MAP = {
 
 
 def _resolve_rel_link(page_rel: str, href: str) -> str:
+    if href.startswith("/"):
+        return posixpath.normpath(href.lstrip("/"))
     base_dir = posixpath.dirname(page_rel)
     joined = posixpath.join(base_dir, href) if base_dir else href
     return posixpath.normpath(joined)

@@ -231,6 +231,7 @@ function activateDefaultAlphabetLetter(langCode) {
 }
 
 function getBasePath() {
+  if (document.body && document.body.dataset.rootRelative === '1') return '/';
   const isSubfolder = /\/(natprevaruvanja|natprevari|igracki|timovi|sudii|stadioni|staff)\//.test(window.location.pathname);
   return isSubfolder ? '../' : './';
 }
@@ -352,8 +353,8 @@ const SEARCH_TYPE_ORDER = ['t', 'c', 'p', 'r', 's', 'f'];
 let searchActiveIndex = -1;
 
 function getSearchClubCrestHtml(item) {
-  if (!item || !item._v2 || item._t !== 't' || !item._mk) return '';
-  const src = `https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@main/Logos/64/${encodeURIComponent(item._mk)}.webp`;
+  if (!item || !item._v2 || item._t !== 't' || !item._id) return '';
+  const src = `/assets/logos/64/${encodeURIComponent(item._id)}.webp`;
   return `<img class="search-item-crest" src="${src}" width="18" height="18" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'">`;
 }
 
@@ -405,12 +406,21 @@ function closeSearchResultsPanel() {
   if (mainContent) mainContent.style.display = '';
 }
 
+function setSearchSuggestionsOpen(isOpen) {
+  const suggestions = document.getElementById('search-suggestions');
+  const searchInput = document.getElementById('search-input');
+  if (suggestions) suggestions.style.display = isOpen ? 'block' : 'none';
+  if (searchInput) searchInput.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+}
+
 function updateSearchActiveHighlight(suggestionsContainer) {
   if (!suggestionsContainer) return;
   const links = suggestionsContainer.querySelectorAll('a.search-suggestion-item');
   links.forEach((a, idx) => {
-    a.classList.toggle('is-active', idx === searchActiveIndex);
-    if (idx === searchActiveIndex) a.scrollIntoView({ block: 'nearest' });
+    const isActive = idx === searchActiveIndex;
+    a.classList.toggle('is-active', isActive);
+    a.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    if (isActive) a.scrollIntoView({ block: 'nearest' });
   });
 }
 
@@ -446,7 +456,7 @@ function initializeSearch() {
         return;
       }
       if (event.key === 'Escape') {
-        if (suggestionsContainer) suggestionsContainer.style.display = 'none';
+        setSearchSuggestionsOpen(false);
         searchActiveIndex = -1;
         closeSearchResultsPanel();
       }
@@ -455,9 +465,20 @@ function initializeSearch() {
   }
 
   document.addEventListener('keydown', function(event) {
-    if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const tag = (event.target && event.target.tagName || '').toLowerCase();
-      if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' && searchInput) {
+    const isCmdK = (event.key === 'k' || event.key === 'K') && (event.metaKey || event.ctrlKey) && !event.altKey;
+    const isSlash = event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (isCmdK && searchInput) {
+      event.preventDefault();
+      ensureSearchDataLoaded();
+      searchInput.focus();
+      searchInput.select();
+      return;
+    }
+    if (isSlash) {
+      const target = event.target;
+      const tag = (target && target.tagName || '').toLowerCase();
+      const editable = Boolean(target && target.isContentEditable);
+      if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' && !editable && searchInput) {
         event.preventDefault();
         ensureSearchDataLoaded();
         searchInput.focus();
@@ -472,8 +493,7 @@ function initializeSearch() {
   document.addEventListener('click', function(event) {
       const searchContainer = document.querySelector('.search-container');
       if (searchContainer && !searchContainer.contains(event.target)) {
-        const suggestions = document.getElementById('search-suggestions');
-        if(suggestions) suggestions.style.display = 'none';
+        setSearchSuggestionsOpen(false);
         searchActiveIndex = -1;
       }
       const closeBtn = event.target.closest('#search-close-btn');
@@ -510,7 +530,7 @@ function renderSearchSuggestionsForValue(rawInput) {
   const suggestionsContainer = document.getElementById('search-suggestions');
   if (!suggestionsContainer) return;
   searchActiveIndex = -1;
-  if (rawInput.length < 2) { suggestionsContainer.style.display = 'none'; return; }
+  if (rawInput.length < 2) { setSearchSuggestionsOpen(false); return; }
   const normalizedInput = normalizeForSearch(rawInput);
   const allMatches = searchData.filter(item => matchesSearchQuery(item, normalizedInput));
   const groups = groupSearchMatches(allMatches, 12);
@@ -520,23 +540,22 @@ function renderSearchSuggestionsForValue(rawInput) {
       const hdr = getGroupHeaderLabel(g.code);
       if (hdr) html += `<div class="search-group-header">${hdr}</div>`;
       g.items.forEach(item => {
-        html += `<a class="search-suggestion-item" role="option" href="${getSearchItemHref(item)}">${getSearchClubCrestHtml(item)}<span>${getSearchItemLabelHtml(item)}</span></a>`;
+        html += `<a class="search-suggestion-item" role="option" aria-selected="false" href="${getSearchItemHref(item)}">${getSearchClubCrestHtml(item)}<span>${getSearchItemLabelHtml(item)}</span></a>`;
       });
     });
     suggestionsContainer.innerHTML = html;
-    suggestionsContainer.style.display = 'block';
+    setSearchSuggestionsOpen(true);
   } else {
-    suggestionsContainer.style.display = 'none';
+    setSearchSuggestionsOpen(false);
   }
 }
 
 function handleSearchInput(event) {
     const inputEl = event.target || document.getElementById('search-input');
     const rawInput = inputEl ? inputEl.value.trim() : '';
-    const suggestionsContainer = document.getElementById('search-suggestions');
     if (event.key === 'Enter') { if (event.preventDefault) event.preventDefault(); showSearchResults(); return; }
     if (rawInput.length < 2) {
-      if (suggestionsContainer) suggestionsContainer.style.display = 'none';
+      setSearchSuggestionsOpen(false);
       searchActiveIndex = -1;
       return;
     }
@@ -553,12 +572,11 @@ function handleSearchInput(event) {
 function showSearchResults() {
     const inputEl = document.getElementById('search-input');
     const rawInput = inputEl ? inputEl.value.trim() : '';
-    const suggestionsContainer = document.getElementById('search-suggestions');
     const panel = document.getElementById('search-results-panel');
     const mainContent = document.getElementById('main-content');
     const targetEl = panel || mainContent;
     const body = document.body;
-    if (suggestionsContainer) suggestionsContainer.style.display = 'none';
+    setSearchSuggestionsOpen(false);
     searchActiveIndex = -1;
     const titleObj = JSON.parse(body.dataset.searchResultsTitle || '{"mk":"Search"}');
     const noResultsObj = JSON.parse(body.dataset.noSearchResultsMsg || '{"mk":"No results"}');
@@ -2045,7 +2063,7 @@ function initializeTeamProfilePage() {
           <div class="h2h-big-stat"><span class="h2h-big-num h2h-big-num--l">${l}</span><span class="h2h-big-lbl">${t.h2h_losses || 'Losses'}</span></div>
         </div>
         <div class="h2h-duel-side">
-          <img src="${String(rivalMeta.rivalLogo || '').replace('/Logos/64/', '/Logos/')}" class="h2h-duel-logo" width="50" height="50" decoding="async" alt="">
+          <img src="${String(rivalMeta.rivalLogo || '').replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/')}" class="h2h-duel-logo" width="50" height="50" decoding="async" alt="">
           <a class="h2h-duel-team-name" href="${basePath}timovi/${rivalMeta.rivalSlug}.html?tab=h2h&cat=${encodeURIComponent(catKey)}&rival=${encodeURIComponent(pageData.team_slug)}">${rivalMeta.rivalLang}</a>
           ${rivalRecent.length > 0 ? `<div class="h2h-recent-form-block"><span class="h2h-recent-form-caption">${t.h2h_recent_form_cat || 'Recent form'}</span>${renderMiniFormChipsHtml(rivalRecent, t, basePath)}</div>` : ''}
         </div>
@@ -3763,7 +3781,7 @@ function drawNextRoundSnapshot(ctx, W, H, data) {
 function loadRankingSnapshotLogo(url) {
     return new Promise((resolve) => {
       if (!url) return resolve(null);
-      const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
+      const fullResUrl = String(url).replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/');
       const tryLoad = (src, useCors, onFail) => {
         const img = new Image();
         if (useCors) img.crossOrigin = 'anonymous';
@@ -3964,7 +3982,7 @@ async function shareScorersSnapshot() {
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
-        const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
+        const fullResUrl = String(url).replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/');
         const tryLoad = (src, useCors, onFail) => {
           const img = new Image();
           if (useCors) img.crossOrigin = 'anonymous';
@@ -4077,7 +4095,7 @@ async function shareMatchSnapshot() {
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
-        const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
+        const fullResUrl = String(url).replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/');
         const tryLoad = (src, useCors, onFail) => {
           const img = new Image();
           if (useCors) img.crossOrigin = 'anonymous';
@@ -4446,7 +4464,7 @@ function initializeCompetitionHub() {
 
       const loadLogo = (url) => new Promise((resolve) => {
         if (!url) return resolve(null);
-        const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
+        const fullResUrl = String(url).replace('/assets/logos/64/', '/assets/logos/').replace('/Logos/64/', '/Logos/');
         const tryLoad = (src, useCors, onFail) => {
           const img = new Image();
           if (useCors) img.crossOrigin = 'anonymous';

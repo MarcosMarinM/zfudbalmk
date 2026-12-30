@@ -25,8 +25,13 @@ from ..db import Database
 from ..dictionaries import (
     CancelledCompetitionsFile,
     CancelledMatchesFile,
+    ConversionsFile,
+    EntityCorrectionsFile,
+    NameCorrectionsFile,
     OfficialResultsFile,
     PenaltyResultsFile,
+    PersonLinksExcludeFile,
+    RangosIdsFile,
     RefereeNotesFile,
     SanctionsFile,
     resolver_club_canonico,
@@ -550,6 +555,49 @@ def _read_current_txt_state(root_dir: Path) -> dict[str, Any]:
     }
 
 
+def _read_dictionaries_state(root_dir: Path) -> dict[str, Any]:
+    conv_p = root_dir / "conversions.txt"
+    name_p = root_dir / "name_corrections.txt"
+    ent_p = root_dir / "entity_corrections.txt"
+    rangos_p = root_dir / "rangos_ids.txt"
+    ple_p = root_dir / "person_links_exclude.txt"
+
+    conversions = (
+        [{"original": o, "corregido": c} for o, c in ConversionsFile.read(conv_p).entries]
+        if conv_p.exists()
+        else []
+    )
+    name_corrections = (
+        [
+            {"original_mk": mk, "latin_sq": sq, "latin_es": es, "latin_en": en}
+            for mk, sq, es, en in NameCorrectionsFile.read(name_p).entries
+        ]
+        if name_p.exists()
+        else []
+    )
+    entity_corrections = (
+        [
+            {"original_mk": mk, "latin_sq": sq, "latin_es": es, "latin_en": en}
+            for mk, sq, es, en in EntityCorrectionsFile.read(ent_p).entries
+        ]
+        if ent_p.exists()
+        else []
+    )
+    rangos_ids = RangosIdsFile.read(rangos_p).ranges_with_comments() if rangos_p.exists() else []
+    person_links_exclude = (
+        [{"nombre_mk": nm, "pair_type": pt} for nm, pt in PersonLinksExcludeFile.read(ple_p).entries]
+        if ple_p.exists()
+        else []
+    )
+    return {
+        "conversions": conversions,
+        "name_corrections": name_corrections,
+        "entity_corrections": entity_corrections,
+        "rangos_ids": rangos_ids,
+        "person_links_exclude": person_links_exclude,
+    }
+
+
 def export_admin_data(
     pipe: PipelineResult,
     stats: StatsResult,
@@ -935,6 +983,7 @@ def export_admin_data(
         "manual_match_ids": sorted(ov_manual_dict.keys()),
     }
     _json_write(data_dir / "meta.json", meta_payload)
+    _json_write(data_dir / "dictionaries.json", _read_dictionaries_state(root_dir))
 
     return {
         "seasons": len(seasons_sorted),

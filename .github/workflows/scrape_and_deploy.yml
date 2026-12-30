@@ -130,6 +130,7 @@ jobs:
           echo "DB generation before scrape: ${BEFORE_GEN}"
 
       - name: Scrape FFM
+        id: scrape-ffm
         if: inputs.skip_scrape != true && github.event_name != 'push'
         env:
           SCRAPE_MINUTES: ${{ inputs.scrape_minutes || '2' }}
@@ -137,7 +138,10 @@ jobs:
           .venv/bin/zfudbalmk scrape \
             --db data/zfudbalmk.sqlite \
             --max-minutes "$SCRAPE_MINUTES" \
-            --trigger "${{ github.event_name }}"
+            --trigger "${{ github.event_name }}" \
+            --summary-out /tmp/scrape_summary.json
+          HTTP_REQS=$(.venv/bin/python -c "import json; d=json.load(open('/tmp/scrape_summary.json')); print(int(d.get('http_requests') or 0))")
+          echo "http_requests=${HTTP_REQS}" >> "$GITHUB_OUTPUT"
 
       - name: Validate overrides, dictionaries and DB
         run: |
@@ -316,6 +320,7 @@ jobs:
           BEFORE_GEN: ${{ steps.db-before.outputs.generation }}
           RELEASE_GEN: ${{ steps.db-check.outputs.release_generation }}
           CACHE_MATCHED_KEY: ${{ steps.cache-db.outputs.cache-matched-key }}
+          SCRAPE_HTTP_REQS: ${{ steps.scrape-ffm.outputs.http_requests || '0' }}
           DEPLOY_OUTCOME: ${{ steps.firebase-deploy.outcome }}
           SHOULD_DEPLOY: ${{ steps.deploy-check.outputs.should_deploy }}
           SITE_FP: ${{ steps.deploy-check.outputs.site_fingerprint }}
@@ -349,13 +354,18 @@ jobs:
             exit 1
           fi
 
-          SHOULD_SAVE=false
+          SHOULD_SAVE_RELEASE=false
           if [ "$AFTER_GEN" -gt "$BEFORE_GEN" ] || [ -z "$CACHE_MATCHED_KEY" ]; then
-            SHOULD_SAVE=true
+            SHOULD_SAVE_RELEASE=true
+          fi
+          SHOULD_SAVE_CACHE="$SHOULD_SAVE_RELEASE"
+          if [ "${SCRAPE_HTTP_REQS:-0}" -gt 0 ]; then
+            SHOULD_SAVE_CACHE=true
           fi
           echo "generation=${AFTER_GEN}" >> "$GITHUB_OUTPUT"
-          echo "should_save=${SHOULD_SAVE}" >> "$GITHUB_OUTPUT"
-          echo "DB generation before=${BEFORE_GEN}, after=${AFTER_GEN}, should_save=${SHOULD_SAVE}"
+          echo "should_save=${SHOULD_SAVE_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "should_save_cache=${SHOULD_SAVE_CACHE}" >> "$GITHUB_OUTPUT"
+          echo "DB generation before=${BEFORE_GEN}, after=${AFTER_GEN}, http_requests=${SCRAPE_HTTP_REQS}, save_release=${SHOULD_SAVE_RELEASE}, save_cache=${SHOULD_SAVE_CACHE}"
 
       - name: Upload atomic SQLite snapshot to actas-cache release
         if: always() && steps.db-after.outputs.should_save == 'true'
@@ -392,7 +402,7 @@ jobs:
           rm -rf /tmp/db-snap
 
       - name: Save SQLite DB to actions/cache
-        if: always() && steps.db-after.outputs.should_save == 'true'
+        if: always() && steps.db-after.outputs.should_save_cache == 'true'
         uses: actions/cache/save@v4
         with:
           path: data/zfudbalmk.sqlite

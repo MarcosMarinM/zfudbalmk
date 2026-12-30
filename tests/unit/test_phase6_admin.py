@@ -94,6 +94,11 @@ def test_allowed_admin_path_whitelist() -> None:
     assert is_allowed_admin_path("cancelled_matches.txt") is True
     assert is_allowed_admin_path("cancelled_competitions.txt") is True
     assert is_allowed_admin_path("sanctions.txt") is True
+    assert is_allowed_admin_path("conversions.txt") is True
+    assert is_allowed_admin_path("name_corrections.txt") is True
+    assert is_allowed_admin_path("entity_corrections.txt") is True
+    assert is_allowed_admin_path("rangos_ids.txt") is True
+    assert is_allowed_admin_path("person_links_exclude.txt") is True
     assert is_allowed_admin_path("overrides/matches/6961904.json") is True
     assert is_allowed_admin_path("overrides/manual_matches/900000001.json") is True
 
@@ -174,6 +179,57 @@ def test_python_apply_intent_mutations(tmp_path: Path) -> None:
 
     apply_intent(tmp_path, {"kind": "match_override", "op": "delete", "id_partido": "1002364"})
     assert not ov_p.exists()
+
+    # Dictionary & range intents
+    for fname in ("conversions.txt", "name_corrections.txt", "entity_corrections.txt", "rangos_ids.txt"):
+        shutil.copy2(REPO_ROOT / fname, tmp_path / fname)
+
+    apply_intent(
+        tmp_path,
+        {"kind": "conversion", "op": "upsert", "original": "Тест Оригинал", "corregido": "Тест Корегирано"},
+    )
+    assert '"Тест Оригинал","Тест Корегирано"' in (tmp_path / "conversions.txt").read_text(encoding="utf-8")
+
+    apply_intent(
+        tmp_path,
+        {
+            "kind": "name_correction",
+            "op": "upsert",
+            "original_mk": "Тест Име",
+            "latin_sq": "Test Ime",
+            "latin_es": "Test Ime",
+            "latin_en": "Test Ime",
+        },
+    )
+    assert "Тест Име,Test Ime,Test Ime,Test Ime" in (tmp_path / "name_corrections.txt").read_text(encoding="utf-8")
+
+    apply_intent(
+        tmp_path,
+        {
+            "kind": "entity_correction",
+            "op": "upsert",
+            "original_mk": "Тест Стадион",
+            "latin_sq": "Stadiumi Test",
+            "latin_es": "Estadio Test",
+            "latin_en": "Test Stadium",
+        },
+    )
+    assert '"Тест Стадион","Stadiumi Test","Estadio Test","Test Stadium"' in (
+        tmp_path / "entity_corrections.txt"
+    ).read_text(encoding="utf-8")
+
+    apply_intent(
+        tmp_path,
+        {"kind": "id_range", "op": "add_range", "start": 99000100, "end": 99000120, "comment": "Test League 26/27"},
+    )
+    rangos_txt = (tmp_path / "rangos_ids.txt").read_text(encoding="utf-8")
+    assert "# Test League 26/27\n99000100,99000120" in rangos_txt
+
+    apply_intent(
+        tmp_path,
+        {"kind": "person_link_exclude", "op": "upsert", "nombre_mk": "Тест Лице", "pair_type": "player_referee"},
+    )
+    assert "Тест Лице,player_referee" in (tmp_path / "person_links_exclude.txt").read_text(encoding="utf-8")
 
 
 def _req_json(
@@ -317,6 +373,15 @@ def test_admin_bundle_determinism_and_withdrawal_preview(tmp_path: Path) -> None
     assert (out1 / "index.html").is_file()
     assert (out1 / "schemas" / "match_override.schema.json").is_file()
     assert (out1 / "data" / "meta.json").read_bytes() == (out2 / "data" / "meta.json").read_bytes()
+    assert (out1 / "data" / "dictionaries.json").read_bytes() == (
+        out2 / "data" / "dictionaries.json"
+    ).read_bytes()
+    dicts_json = json.loads((out1 / "data" / "dictionaries.json").read_text(encoding="utf-8"))
+    assert len(dicts_json["conversions"]) > 500
+    assert len(dicts_json["name_corrections"]) > 100
+    assert len(dicts_json["entity_corrections"]) > 50
+    assert len(dicts_json["rangos_ids"]) > 30
+    assert isinstance(dicts_json["person_links_exclude"], list)
     assert (out1 / "data" / "index-26_27.json").read_bytes() == (
         out2 / "data" / "index-26_27.json"
     ).read_bytes()

@@ -223,7 +223,12 @@ def _cmd_scrape(args: argparse.Namespace) -> int:
         trigger=args.trigger,
     )
     summary = run_scrape(opts)
-    print(json.dumps(summary.__dict__, ensure_ascii=False, indent=2))
+    payload = summary.__dict__
+    if args.summary_out:
+        sp = Path(args.summary_out)
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        sp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -435,6 +440,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_scr.add_argument("--dry-run", action="store_true")
     p_scr.add_argument("--now", default=None, help="Fixed ISO timestamp (Europe/Skopje)")
     p_scr.add_argument("--trigger", default="local")
+    p_scr.add_argument("--summary-out", default=None, help="Write ScrapeSummary JSON to path")
     p_scr.set_defaults(func=_cmd_scrape)
 
     p_val = sub.add_parser("validate", help="Validate overrides, dictionaries, and conflict rules")

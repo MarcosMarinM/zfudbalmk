@@ -6,11 +6,14 @@ import datetime as dt
 import json
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from xml.sax.saxutils import escape as xml_escape
 
+from ..dictionaries import resolver_club_canonico
+from ..text.slug import generar_id_seguro
 from .context import ARCHIVOS, CARPETAS
 
 if TYPE_CHECKING:
@@ -37,7 +40,7 @@ _RE_YMD = re.compile(r"^\s*(\d{4})-(\d{1,2})-(\d{1,2})")
 class PageMeta:
     """Per-page SEO, Open Graph, and JSON-LD metadata."""
 
-    canonical_path: str
+    canonical_path: str | None
     description: str
     og_type: str = "website"
     og_title: str | None = None
@@ -47,6 +50,43 @@ class PageMeta:
     robots: str | None = None
     json_ld: dict[str, Any] | list[dict[str, Any]] | None = None
     google_site_verification: str | None = None
+
+
+def _breadcrumb_ld(items: list[tuple[str, str | None]]) -> dict[str, Any]:
+    """Build Schema.org BreadcrumbList JSON-LD from `(name, canonical_path)` pairs."""
+    elems: list[dict[str, Any]] = []
+    for pos, (name, cpath) in enumerate(items, start=1):
+        el: dict[str, Any] = {
+            "@type": "ListItem",
+            "position": pos,
+            "name": name,
+        }
+        if cpath is not None:
+            el["item"] = canonical_url(cpath)
+        elems.append(el)
+    return {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": elems,
+    }
+
+
+def _merge_json_ld(
+    primary: dict[str, Any] | None,
+    breadcrumb: dict[str, Any] | None,
+) -> dict[str, Any] | list[dict[str, Any]] | None:
+    if primary is not None and breadcrumb is not None:
+        return [primary, breadcrumb]
+    return primary or breadcrumb
+
+
+def meta_404() -> PageMeta:
+    """Metadata for multilingual 404 page (noindex, no canonical/hreflang)."""
+    return PageMeta(
+        canonical_path=None,
+        description="404 — Страницата не е пронајдена / Page not found (@zfudbalmk).",
+        robots="noindex, nofollow",
+    )
 
 
 def canonical_url(canonical_path: str, *, base_url: str = SITE_BASE_URL) -> str:
@@ -215,9 +255,26 @@ def meta_competition(
         "golmanki": f"Голманки / Goalkeepers stats for {label} — goals conceded, clean sheets & minutes (@zfudbalmk).",
         "disciplinska": f"Дисциплина / Disciplinary stats for {label} — yellow & red cards (@zfudbalmk).",
     }.get(section, f"{label} — Macedonian women's football stats & results (@zfudbalmk).")
+    cpath = f"{CARPETAS['competiciones']}/{filename}"
+    comp_id = str(comp_info.get("competicion_id") or "")
+    hub_cpath = f"{CARPETAS['competiciones']}/{comp_id}.html" if comp_id else cpath
+    section_names_mk = {
+        "raspored": "Распоред и резултати",
+        "tabela": "Табела",
+        "strelci": "Стрелци",
+        "golmanki": "Голманки",
+        "disciplinska": "Дисциплина",
+    }
+    crumbs: list[tuple[str, str | None]] = [
+        ("Натпреварувања", f"{ARCHIVOS['archive']}.html"),
+        (mk_nm or label, hub_cpath),
+    ]
+    if section != "hub" and section in section_names_mk:
+        crumbs.append((section_names_mk[section], cpath))
     return PageMeta(
-        canonical_path=f"{CARPETAS['competiciones']}/{filename}",
+        canonical_path=cpath,
         description=truncate_description(section_desc),
+        json_ld=_breadcrumb_ld(crumbs),
     )
 
 
@@ -232,9 +289,11 @@ def meta_reprezentacija(
     desc = truncate_description(
         f"{label} — Macedonia women's national football team matches, caps & goals (@zfudbalmk)."
     )
+    cpath = f"{CARPETAS['competiciones']}/{filename}"
     return PageMeta(
-        canonical_path=f"{CARPETAS['competiciones']}/{filename}",
+        canonical_path=cpath,
         description=desc,
+        json_ld=_breadcrumb_ld([("Натпреварувања", f"{ARCHIVOS['archive']}.html"), (title_mk, cpath)]),
     )
 
 
@@ -245,6 +304,7 @@ def meta_team(
     *,
     total_matches: int = 0,
     aliases_mk: list[str] | None = None,
+    logo_url: str | None = None,
 ) -> PageMeta:
     team_en = _entity_name(ctx, team_mk, "en")
     label = bilingual_label(team_mk, team_en)
@@ -273,13 +333,18 @@ def meta_team(
         "sport": "Women's Football",
         "url": canonical_url(cpath),
     }
+    if logo_url and not logo_url.endswith("NOLOGO.webp"):
+        json_ld["logo"] = (
+            logo_url if logo_url.startswith(("http://", "https://")) else canonical_url(logo_url)
+        )
     if alt_names:
         json_ld["alternateName"] = alt_names if len(alt_names) > 1 else alt_names[0]
+    crumbs = _breadcrumb_ld([("Клубови", f"{ARCHIVOS['teams']}.html"), (team_mk, cpath)])
     return PageMeta(
         canonical_path=cpath,
         description=desc,
         og_type="website",
-        json_ld=json_ld,
+        json_ld=_merge_json_ld(json_ld, crumbs),
     )
 
 
@@ -320,11 +385,12 @@ def meta_player(
     }
     if name_en and name_en.lower() != name_mk.lower():
         json_ld["alternateName"] = name_en
+    crumbs = _breadcrumb_ld([("Фудбалерки", f"{ARCHIVOS['players']}.html"), (name_mk, cpath)])
     return PageMeta(
         canonical_path=cpath,
         description=desc,
         og_type="profile",
-        json_ld=json_ld,
+        json_ld=_merge_json_ld(json_ld, crumbs),
     )
 
 
@@ -374,11 +440,17 @@ def meta_match(
         json_ld["startDate"] = iso_d
     if estadio_mk:
         json_ld["location"] = {"@type": "Place", "name": estadio_mk}
+    comp_row = ctx.comp_by_name_season.get((comp_nm, comp_temp))
+    crumbs_list: list[tuple[str, str | None]] = [("Натпреварувања", f"{ARCHIVOS['archive']}.html")]
+    if comp_row is not None and comp_row.get("competicion_id"):
+        comp_full_mk = str(comp_row.get("nombre_completo_mk") or comp_str)
+        crumbs_list.append((comp_full_mk, f"{CARPETAS['competiciones']}/{comp_row['competicion_id']}.html"))
+    crumbs_list.append((f"{loc_mk} - {vis_mk}", cpath))
     return PageMeta(
         canonical_path=cpath,
         description=desc,
         og_type="website",
-        json_ld=json_ld,
+        json_ld=_merge_json_ld(json_ld, _breadcrumb_ld(crumbs_list)),
     )
 
 
@@ -399,7 +471,13 @@ def meta_referee(ctx: SiteContext, name_mk: str, slug: str, *, total_matches: in
     }
     if name_en and name_en.lower() != name_mk.lower():
         json_ld["alternateName"] = name_en
-    return PageMeta(canonical_path=cpath, description=desc, og_type="profile", json_ld=json_ld)
+    crumbs = _breadcrumb_ld([("Судии", None), (name_mk, cpath)])
+    return PageMeta(
+        canonical_path=cpath,
+        description=desc,
+        og_type="profile",
+        json_ld=_merge_json_ld(json_ld, crumbs),
+    )
 
 
 def meta_staff(ctx: SiteContext, name_mk: str, slug: str, *, total_matches: int = 0) -> PageMeta:
@@ -419,7 +497,13 @@ def meta_staff(ctx: SiteContext, name_mk: str, slug: str, *, total_matches: int 
     }
     if name_en and name_en.lower() != name_mk.lower():
         json_ld["alternateName"] = name_en
-    return PageMeta(canonical_path=cpath, description=desc, og_type="profile", json_ld=json_ld)
+    crumbs = _breadcrumb_ld([("Стручен штаб", None), (name_mk, cpath)])
+    return PageMeta(
+        canonical_path=cpath,
+        description=desc,
+        og_type="profile",
+        json_ld=_merge_json_ld(json_ld, crumbs),
+    )
 
 
 def meta_stadium(ctx: SiteContext, name_mk: str, slug: str, *, total_matches: int = 0) -> PageMeta:
@@ -438,7 +522,13 @@ def meta_stadium(ctx: SiteContext, name_mk: str, slug: str, *, total_matches: in
     }
     if name_en and name_en.lower() != name_mk.lower():
         json_ld["alternateName"] = name_en
-    return PageMeta(canonical_path=cpath, description=desc, og_type="website", json_ld=json_ld)
+    crumbs = _breadcrumb_ld([("Стадиони", None), (name_mk, cpath)])
+    return PageMeta(
+        canonical_path=cpath,
+        description=desc,
+        og_type="website",
+        json_ld=_merge_json_ld(json_ld, crumbs),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -546,14 +636,119 @@ def _sitemap_priority(rel: str) -> str:
     return "0.5"
 
 
+def compute_sitemap_lastmod(ctx: SiteContext) -> dict[str, str]:
+    """Compute deterministic ISO YYYY-MM-DD `<lastmod>` dates from played match dates."""
+    lastmod: dict[str, str] = {}
+
+    def _bump(rel: str, iso_d: str | None) -> None:
+        if not iso_d:
+            return
+        prev = lastmod.get(rel)
+        if prev is None or iso_d > prev:
+            lastmod[rel] = iso_d
+
+    dicts = ctx.pipe.dictionaries
+    continuity = dicts.club_continuity
+    mapa_lat = dicts.mapa_nombres_latinos
+
+    match_date_by_id: dict[str, str] = {}
+    comp_latest: dict[str, str] = {}
+    global_latest: str | None = None
+
+    for p in ctx.pipe.partidos_df:
+        iso_d = _parse_iso_date(p.get("fecha"))
+        if not iso_d:
+            continue
+        mid = str(p.get("id_partido") or "")
+        if mid:
+            match_date_by_id[mid] = iso_d
+            _bump(f"{CARPETAS['partidos']}/{mid}.html", iso_d)
+
+        is_played = p.get("es_programado") is not True and p.get("es_cancelado") is not True
+        if is_played and (global_latest is None or iso_d > global_latest):
+            global_latest = iso_d
+
+        cn = str(p.get("competicion_nombre") or "")
+        ct = str(p.get("competicion_temporada") or "")
+        crow = ctx.comp_by_name_season.get((cn, ct))
+        if crow is not None and crow.get("competicion_id"):
+            cid = str(crow["competicion_id"])
+            prev_c = comp_latest.get(cid)
+            if prev_c is None or iso_d > prev_c:
+                comp_latest[cid] = iso_d
+
+        for side_k in ("local", "visitante"):
+            tm = p.get(side_k)
+            if tm:
+                canon = resolver_club_canonico(str(tm), continuity) or str(tm)
+                _bump(f"{CARPETAS['timovi']}/{ctx.club_slug(canon)}.html", iso_d)
+
+    for cid, iso_d in comp_latest.items():
+        base = f"{CARPETAS['competiciones']}/{cid}"
+        _bump(f"{base}.html", iso_d)
+        for suffix in (
+            ARCHIVOS["partidos"],
+            ARCHIVOS["clasificacion"],
+            ARCHIVOS["goleadoras"],
+            ARCHIVOS["sanciones"],
+            "golmanki",
+        ):
+            _bump(f"{base}_{suffix}.html", iso_d)
+
+    for ap in ctx.pipe.apariciones_df:
+        pid = str(ap.get("id") or "")
+        mid = str(ap.get("id_partido") or "")
+        if pid and mid:
+            _bump(f"{CARPETAS['jugadoras']}/{pid}.html", match_date_by_id.get(mid))
+
+    for r in ctx.pipe.arbitros_df:
+        nm = r.get("ime")
+        mid = str(r.get("id_partido") or "")
+        if nm and mid:
+            sl = generar_id_seguro(str(nm), mapa_lat)
+            if sl:
+                _bump(f"{CARPETAS['arbitros']}/{sl}.html", match_date_by_id.get(mid))
+
+    for s in ctx.pipe.estadios_df:
+        nm = s.get("estadio")
+        mid = str(s.get("id_partido") or "")
+        if nm and mid:
+            sl = generar_id_seguro(str(nm), mapa_lat)
+            if sl:
+                _bump(f"{CARPETAS['estadios']}/{sl}.html", match_date_by_id.get(mid))
+
+    for st in ctx.pipe.staff_df:
+        nm = st.get("nombre")
+        mid = str(st.get("id_partido") or "")
+        if nm and mid:
+            sl = generar_id_seguro(str(nm), mapa_lat)
+            if sl:
+                _bump(f"{CARPETAS['staff']}/{sl}.html", match_date_by_id.get(mid))
+
+    if global_latest:
+        for root_rel in (
+            "index.html",
+            f"{ARCHIVOS['archive']}.html",
+            f"{ARCHIVOS['teams']}.html",
+            f"{ARCHIVOS['players']}.html",
+            f"{ARCHIVOS['records']}.html",
+            f"{ARCHIVOS['about']}.html",
+        ):
+            _bump(root_rel, global_latest)
+
+    return lastmod
+
+
 def render_sitemap_xml(
     out_dir: Path,
     *,
     excluded_html_relpaths: set[str] | None = None,
+    lastmod_by_rel: Mapping[str, str] | None = None,
     base_url: str = SITE_BASE_URL,
 ) -> tuple[str, int]:
     """Generate deterministic sitemap.xml over all public canonical HTML files in out_dir."""
     excluded = set(excluded_html_relpaths or ())
+    lm_map = lastmod_by_rel or {}
     html_rels: list[str] = []
     for root, dirs, files in os.walk(out_dir):
         dirs[:] = sorted(d for d in dirs if d != "admin")
@@ -575,7 +770,9 @@ def render_sitemap_xml(
     for rel in html_rels:
         loc = xml_escape(canonical_url(rel, base_url=base_url))
         prio = _sitemap_priority(rel)
-        lines.append(f"<url><loc>{loc}</loc><priority>{prio}</priority></url>")
+        lm = lm_map.get(rel)
+        lm_tag = f"<lastmod>{xml_escape(lm)}</lastmod>" if lm else ""
+        lines.append(f"<url><loc>{loc}</loc>{lm_tag}<priority>{prio}</priority></url>")
     lines.append("</urlset>\n")
     return "\n".join(lines), len(html_rels)
 
@@ -584,6 +781,7 @@ def write_seo_and_pwa_files(
     out_dir: Path,
     *,
     excluded_html_relpaths: set[str] | None = None,
+    lastmod_by_rel: Mapping[str, str] | None = None,
     base_url: str = SITE_BASE_URL,
 ) -> dict[str, int]:
     """Write robots.txt, sitemap.xml, manifest.webmanifest, and sw.js into out_dir."""
@@ -593,6 +791,7 @@ def write_seo_and_pwa_files(
     sitemap_xml, url_count = render_sitemap_xml(
         out_dir,
         excluded_html_relpaths=excluded_html_relpaths,
+        lastmod_by_rel=lastmod_by_rel,
         base_url=base_url,
     )
     (out_dir / "sitemap.xml").write_text(sitemap_xml, encoding="utf-8")

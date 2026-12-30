@@ -128,6 +128,7 @@
       errPartialDate: "За датум на раѓање избери ден, месец и година (или остави ги сите празни).",
       errInvalidDate: "Избраниот датум не е валиден (провери 29 февруари / престапна година).",
       errNetwork: "Не можеше да се испрати предлогот. Обиди се повторно подоцна.",
+      errCooldown: "Почекај неколку секунди пред да испратиш нов предлог.",
       okSent: "Благодариме! Предлогот е примен и ќе биде прегледан пред објавување.",
       close: "Затвори",
     },
@@ -160,6 +161,7 @@
       errPartialDate: "Për datën e lindjes zgjidh ditën, muajin dhe vitin (ose lëri të gjitha bosh).",
       errInvalidDate: "Data e zgjedhur nuk është e vlefshme (kontrollo 29 shkurtin / vitin e brishtë).",
       errNetwork: "Sugjerimi nuk u dërgua dot. Provo përsëri më vonë.",
+      errCooldown: "Prit disa sekonda para se të dërgosh një sugjerim tjetër.",
       okSent: "Faleminderit! Sugjerimi u pranua dhe do të shqyrtohet para publikimit.",
       close: "Mbyll",
     },
@@ -192,6 +194,7 @@
       errPartialDate: "Para la fecha de nacimiento elige día, mes y año (o deja los tres vacíos).",
       errInvalidDate: "La fecha elegida no es válida (revisa el 29 de febrero en años no bisiestos).",
       errNetwork: "No se pudo enviar la propuesta. Inténtalo de nuevo más tarde.",
+      errCooldown: "Espera unos segundos antes de enviar otra propuesta.",
       okSent: "¡Gracias! La propuesta se ha enviado y se revisará antes de publicarse.",
       close: "Cerrar",
     },
@@ -224,6 +227,7 @@
       errPartialDate: "For date of birth select day, month, and year (or leave all three blank).",
       errInvalidDate: "Selected calendar date is invalid (check Feb 29 leap year).",
       errNetwork: "Could not send suggestion. Please try again later.",
+      errCooldown: "Please wait a few seconds before sending another suggestion.",
       okSent: "Thank you! Your suggestion has been received and will be reviewed.",
       close: "Close",
     },
@@ -232,6 +236,35 @@
   let citiesCache = null;
   let citiesPromise = null;
   let activeOverlay = null;
+  const MIN_HUMAN_FILL_MS = 1500;
+  const GLOBAL_COOLDOWN_MS = 5000;
+  const PLAYER_COOLDOWN_MS = 15000;
+  const COOLDOWN_KEY_GLOBAL = "zfudbalmk-pc-last-submit";
+  const COOLDOWN_KEY_PREFIX = "zfudbalmk-pc-last-player:";
+
+  function readCooldownTs(key) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      const n = Number(raw);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    } catch (_e) {
+      return 0;
+    }
+  }
+
+  function writeCooldownTs(key, nowMs) {
+    try {
+      window.localStorage.setItem(key, String(nowMs));
+    } catch (_e) {}
+  }
+
+  function isOnSubmitCooldown(playerId, nowMs) {
+    const lastGlobal = readCooldownTs(COOLDOWN_KEY_GLOBAL);
+    if (lastGlobal && nowMs - lastGlobal < GLOBAL_COOLDOWN_MS) return true;
+    const lastPlayer = readCooldownTs(COOLDOWN_KEY_PREFIX + playerId);
+    if (lastPlayer && nowMs - lastPlayer < PLAYER_COOLDOWN_MS) return true;
+    return false;
+  }
 
   const CYR_TO_LAT = {
     а: "a", б: "b", в: "v", г: "g", д: "d", ѓ: "gj", е: "e", ж: "z", з: "z",
@@ -475,6 +508,7 @@
     if (!playerId) return;
 
     const cities = await loadCities(assetsBase);
+    const modalOpenedAt = Date.now();
 
     // State
     const posState = {
@@ -808,10 +842,17 @@
       e.preventDefault();
       statusMsg.classList.add("hidden");
 
-      // Bot honeypot trap
-      if (hpInput.value && hpInput.value.trim() !== "") {
+      // Bot honeypot + instant-submit trap
+      const nowMs = Date.now();
+      if ((hpInput.value && hpInput.value.trim() !== "") || nowMs - modalOpenedAt < MIN_HUMAN_FILL_MS) {
         showStatus(tr.okSent, "ok");
         form.classList.add("hidden");
+        return;
+      }
+
+      // Client-side rate limit / cooldown against accidental double-submits or simple spam
+      if (isOnSubmitCooldown(playerId, nowMs)) {
+        showStatus(tr.errCooldown, "err");
         return;
       }
 
@@ -914,6 +955,9 @@
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
+        const sentAt = Date.now();
+        writeCooldownTs(COOLDOWN_KEY_GLOBAL, sentAt);
+        writeCooldownTs(COOLDOWN_KEY_PREFIX + playerId, sentAt);
         showStatus(tr.okSent, "ok");
         form.classList.add("hidden");
       } catch (_err) {

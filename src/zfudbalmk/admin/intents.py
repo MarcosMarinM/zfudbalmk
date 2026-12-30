@@ -10,10 +10,16 @@ from typing import Any
 
 from ..db import Database
 from ..dictionaries import (
+    VALID_PERSON_LINK_PAIR_TYPES,
     CancelledCompetitionsFile,
     CancelledMatchesFile,
+    ConversionsFile,
+    EntityCorrectionsFile,
+    NameCorrectionsFile,
     OfficialResultsFile,
     PenaltyResultsFile,
+    PersonLinksExcludeFile,
+    RangosIdsFile,
     RefereeNotesFile,
     SanctionsFile,
     load_dictionaries,
@@ -38,6 +44,11 @@ EDITABLE_TXT_FILES: frozenset[str] = frozenset(
         "cancelled_matches.txt",
         "cancelled_competitions.txt",
         "sanctions.txt",
+        "conversions.txt",
+        "name_corrections.txt",
+        "entity_corrections.txt",
+        "rangos_ids.txt",
+        "person_links_exclude.txt",
     }
 )
 
@@ -191,6 +202,112 @@ def apply_intent(root_dir: Path, intent: dict[str, Any]) -> dict[str, Any]:
             doc.lines.append(cid)
         doc.write(p)
         return {"path": "cancelled_competitions.txt", "op": op, "competicion_id": cid}
+
+    if kind == "conversion":
+        p = root / "conversions.txt"
+        doc = ConversionsFile.read(p) if p.exists() else ConversionsFile()
+        orig = str(intent["original"]).strip()
+        if not orig:
+            raise ValueError("Conversion original cannot be empty")
+        op = str(intent.get("op") or "upsert")
+        if op == "delete":
+            doc.entries = [(o, c) for o, c in doc.entries if o != orig]
+        elif op == "upsert":
+            corr = str(intent["corregido"]).strip()
+            if not corr:
+                raise ValueError("Conversion corregido cannot be empty")
+            updated = False
+            new_entries: list[tuple[str, str]] = []
+            for o, c in doc.entries:
+                if o == orig:
+                    if not updated:
+                        new_entries.append((orig, corr))
+                        updated = True
+                else:
+                    new_entries.append((o, c))
+            if not updated:
+                new_entries.append((orig, corr))
+            doc.entries = new_entries
+        else:
+            raise ValueError(f"Unsupported conversion op: {op!r}")
+        doc.write(p)
+        return {"path": "conversions.txt", "op": op, "original": orig}
+
+    if kind in ("name_correction", "entity_correction"):
+        is_entity = kind == "entity_correction"
+        fname = "entity_corrections.txt" if is_entity else "name_corrections.txt"
+        cls = EntityCorrectionsFile if is_entity else NameCorrectionsFile
+        p = root / fname
+        doc = cls.read(p) if p.exists() else cls()
+        mk = str(intent["original_mk"]).strip()
+        if not mk:
+            raise ValueError("original_mk cannot be empty")
+        op = str(intent.get("op") or "upsert")
+        if op == "delete":
+            doc.entries = [row for row in doc.entries if row[0] != mk]
+        elif op == "upsert":
+            sq = str(intent["latin_sq"]).strip()
+            es = str(intent["latin_es"]).strip()
+            en = str(intent["latin_en"]).strip()
+            if not sq or not es or not en:
+                raise ValueError("latin_sq, latin_es and latin_en are required")
+            updated = False
+            new_rows: list[tuple[str, str, str, str]] = []
+            for row in doc.entries:
+                if row[0] == mk:
+                    if not updated:
+                        new_rows.append((mk, sq, es, en))
+                        updated = True
+                else:
+                    new_rows.append(row)
+            if not updated:
+                new_rows.append((mk, sq, es, en))
+            doc.entries = new_rows
+        else:
+            raise ValueError(f"Unsupported {kind} op: {op!r}")
+        doc.write(p)
+        return {"path": fname, "op": op, "original_mk": mk}
+
+    if kind == "id_range":
+        p = root / "rangos_ids.txt"
+        doc = RangosIdsFile.read(p) if p.exists() else RangosIdsFile()
+        op = str(intent.get("op") or "add_range")
+        start = int(intent["start"])
+        end = int(intent["end"])
+        if start <= 0 or end <= 0 or start > end:
+            raise ValueError("Invalid ID range (must satisfy 0 < start <= end)")
+        if op == "delete_range":
+            doc.items = [it for it in doc.items if not (isinstance(it, tuple) and it == (start, end))]
+        elif op == "add_range":
+            comment = str(intent.get("comment") or "").strip()
+            if not any(isinstance(it, tuple) and it == (start, end) for it in doc.items):
+                if comment:
+                    doc.items.append(f"# {comment.lstrip('#').strip()}")
+                doc.items.append((start, end))
+        else:
+            raise ValueError(f"Unsupported id_range op: {op!r}")
+        doc.write(p)
+        return {"path": "rangos_ids.txt", "op": op, "start": start, "end": end}
+
+    if kind == "person_link_exclude":
+        p = root / "person_links_exclude.txt"
+        doc = PersonLinksExcludeFile.read(p) if p.exists() else PersonLinksExcludeFile(items=["nombre_mk,pair_type"])
+        nm = str(intent["nombre_mk"]).strip()
+        pt = str(intent.get("pair_type") or "all").strip().lower()
+        if not nm:
+            raise ValueError("nombre_mk cannot be empty")
+        if pt not in VALID_PERSON_LINK_PAIR_TYPES:
+            raise ValueError(f"Invalid pair_type: {pt!r}")
+        op = str(intent.get("op") or "upsert")
+        doc.items = [it for it in doc.items if not (isinstance(it, tuple) and it == (nm, pt))]
+        if op == "upsert":
+            if not doc.items:
+                doc.items.append("nombre_mk,pair_type")
+            doc.items.append((nm, pt))
+        elif op != "delete":
+            raise ValueError(f"Unsupported person_link_exclude op: {op!r}")
+        doc.write(p)
+        return {"path": "person_links_exclude.txt", "op": op, "nombre_mk": nm, "pair_type": pt}
 
     if kind == "match_override":
         mid = str(intent["id_partido"]).strip()

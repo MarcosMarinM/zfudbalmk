@@ -331,6 +331,66 @@
     return { ok: errors.length === 0, errors, warnings };
   }
 
+  function validateConversion(data) {
+    const errors = [];
+    const warnings = [];
+    const orig = String(data.original || "").trim();
+    const corr = String(data.corregido || "").trim();
+    if (!orig) errors.push("Indica el texto original.");
+    if (!corr) errors.push("Indica el texto corregido.");
+    if (orig && corr && orig === corr) {
+      warnings.push("El valor original y el corregido son idénticos.");
+    }
+    return { ok: errors.length === 0, errors, warnings };
+  }
+
+  function validateQuadCorrection(data) {
+    const errors = [];
+    const warnings = [];
+    if (!String(data.original_mk || "").trim()) errors.push("Indica el nombre original en macedonio (original_mk).");
+    if (!String(data.latin_sq || "").trim()) errors.push("Indica la forma en albanés (latin_sq).");
+    if (!String(data.latin_es || "").trim()) errors.push("Indica la forma en español (latin_es).");
+    if (!String(data.latin_en || "").trim()) errors.push("Indica la forma en inglés (latin_en).");
+    return { ok: errors.length === 0, errors, warnings };
+  }
+
+  function validateIdRange(data, ctx) {
+    const errors = [];
+    const warnings = [];
+    const start = Number(data.start);
+    const end = Number(data.end);
+    if (!Number.isInteger(start) || start <= 0) {
+      errors.push("El ID inicial debe ser un entero positivo.");
+    }
+    if (!Number.isInteger(end) || end <= 0) {
+      errors.push("El ID final debe ser un entero positivo.");
+    }
+    if (Number.isInteger(start) && Number.isInteger(end) && start > end) {
+      errors.push("El ID inicial no puede ser mayor que el ID final.");
+    }
+    if (Number.isInteger(start) && Number.isInteger(end) && end >= start && end - start > 1000) {
+      warnings.push(`El rango cubre ${end - start + 1} IDs; confirma que no haya un dígito de más.`);
+    }
+    if (ctx && Array.isArray(ctx.existingRanges)) {
+      if (ctx.existingRanges.some((r) => r.start === start && r.end === end)) {
+        warnings.push(`El rango ${start},${end} ya existe en rangos_ids.txt.`);
+      }
+    }
+    return { ok: errors.length === 0, errors, warnings };
+  }
+
+  function validatePersonLinkExclude(data) {
+    const errors = [];
+    const warnings = [];
+    const nm = String(data.nombre_mk || "").trim();
+    const pt = String(data.pair_type || "all").trim().toLowerCase();
+    if (!nm) errors.push("Indica el nombre completo en macedonio (nombre_mk).");
+    if (!["all", "player_staff", "player_referee", "referee_staff"].includes(pt)) {
+      errors.push(`Tipo de cruce no válido: ${pt}`);
+    }
+    return { ok: errors.length === 0, errors, warnings };
+  }
+
   return {
     RE_DATE,
     RE_TIME,
@@ -342,5 +402,10 @@
     validateSanction,
     validateWithdrawalRule,
     validateCancelledCompetition,
+    validateConversion,
+    validateNameCorrection: validateQuadCorrection,
+    validateEntityCorrection: validateQuadCorrection,
+    validateIdRange,
+    validatePersonLinkExclude,
   };
 });

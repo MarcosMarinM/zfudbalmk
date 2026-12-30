@@ -224,6 +224,14 @@
         triggerRebuild: triggerSiteRebuild,
       });
     }
+
+    if (window.ZfAdminDictionaries && typeof window.ZfAdminDictionaries.init === "function") {
+      window.ZfAdminDictionaries.init({
+        prepareCommit,
+        showBanner,
+        getMeta: () => state.meta,
+      });
+    }
   }
 
   async function triggerSiteRebuild() {
@@ -982,6 +990,9 @@
         for (const sec of document.querySelectorAll(".tab-section")) {
           sec.classList.toggle("hidden", sec.id !== `tab-${target}`);
         }
+        if (target === "dictionaries" && window.ZfAdminDictionaries) {
+          window.ZfAdminDictionaries.onTabOpen();
+        }
       });
     }
 
@@ -1395,6 +1406,9 @@
           "ok"
         );
         await loadMeta();
+        if (window.ZfAdminDictionaries && typeof window.ZfAdminDictionaries.refresh === "function") {
+          await window.ZfAdminDictionaries.refresh();
+        }
       } catch (err) {
         showBanner(`Error en build local: ${err.message}`, "err");
       } finally {

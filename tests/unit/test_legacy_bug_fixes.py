@@ -215,3 +215,9 @@ def test_live_pipeline_fixes_mila_aleyna_3word_names_and_dob_splits() -> None:
     assert len(pipe.dob_split_player_ids) <= 20
     assert "aleksandra_ristevska_2" not in pipe.dob_split_player_ids
     assert "nikica_trendova_2" not in pipe.dob_split_player_ids
+
+    # Жфк Чашка 2023 conversion ensures matches 7070333 & 7070339 attribute Čaška's goals cleanly
+    for mid in ("7070333", "7070339"):
+        m_goals = [g for g in pipe.goles_df_unificado if str(g.get("id_partido")) == mid]
+        assert any(g.get("equipo_acreditado") == "Чашка" for g in m_goals), f"Missing Чашка goal in {mid}"
+        assert all(g.get("equipo_acreditado") != "Жфк Чашка 2023" for g in m_goals)

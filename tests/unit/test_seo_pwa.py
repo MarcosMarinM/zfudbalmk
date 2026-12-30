@@ -23,6 +23,7 @@ from zfudbalmk.site.pages_profiles import (
 )
 from zfudbalmk.site.pages_records import render_records_page
 from zfudbalmk.site.pages_root import (
+    render_404_page,
     render_about_page,
     render_archive_page,
     render_index_page,
@@ -39,6 +40,7 @@ from zfudbalmk.site.seo import (
     DEFAULT_OG_IMAGE_URL,
     SITE_BASE_URL,
     canonical_url,
+    compute_sitemap_lastmod,
     meta_player,
     render_manifest_webmanifest,
     render_robots_txt,
@@ -195,12 +197,21 @@ def test_rendered_pages_have_seo_og_pwa_and_json_ld(tmp_path: Path) -> None:
         assert f'<link rel="canonical" href="{expected_canon}"/>' in html_str
         assert '<meta name="twitter:card" content="summary_large_image"/>' in html_str
 
-    # 3. Team page + redirect stub canonical
+    # 3. Team page + redirect stub canonical + self-hosted logos + BreadcrumbList + hreflang
+    assert (tmp_path / "assets" / "logos" / "64").is_dir()
+    assert any((tmp_path / "assets" / "logos" / "64").glob("*.webp"))
+    assert 'hreflang="en"' in home_html
+    assert 'hreflang="x-default"' in home_html
+    assert "cdn.jsdelivr.net" not in home_html
+
     tm = list_teams_to_generate(ctx)[0]
     tm_html = render_team_page(ctx, tm, shared)
     m_tm_ld = _RE_JSON_LD.search(tm_html)
     assert m_tm_ld is not None
-    assert json.loads(m_tm_ld.group(1))["@type"] == "SportsTeam"
+    tm_ld = json.loads(m_tm_ld.group(1))
+    assert isinstance(tm_ld, list)
+    assert tm_ld[0]["@type"] == "SportsTeam"
+    assert tm_ld[1]["@type"] == "BreadcrumbList"
     assert '<link rel="manifest" href="../manifest.webmanifest"/>' in tm_html
 
     stubs = render_club_redirect_stubs(ctx)
@@ -208,15 +219,24 @@ def test_rendered_pages_have_seo_og_pwa_and_json_ld(tmp_path: Path) -> None:
     sample_stub = next(iter(stubs.values()))
     assert f'<link rel="canonical" href="{SITE_BASE_URL}/timovi/' in sample_stub
 
-    # 4. Player page (profile OG type + Person JSON-LD + no DOB leak)
+    # 3b. 404 page (root-relative assets, noindex, no hreflang)
+    html_404 = render_404_page(ctx)
+    assert 'data-root-relative="1"' in html_404
+    assert '<meta name="robots" content="noindex, nofollow"/>' in html_404
+    assert 'href="/assets/style.css"' in html_404
+    assert "hreflang=" not in html_404
+
+    # 4. Player page (profile OG type + Person + BreadcrumbList JSON-LD + no DOB leak)
     pl = list_players_to_generate(ctx)[0]
     pl_html = render_player_page(ctx, pl)
     assert '<meta property="og:type" content="profile"/>' in pl_html
     m_pl_ld = _RE_JSON_LD.search(pl_html)
     assert m_pl_ld is not None
     pl_ld = json.loads(m_pl_ld.group(1))
-    assert pl_ld["@type"] == "Person"
-    assert "birthDate" not in pl_ld
+    assert isinstance(pl_ld, list)
+    assert pl_ld[0]["@type"] == "Person"
+    assert pl_ld[1]["@type"] == "BreadcrumbList"
+    assert "birthDate" not in pl_ld[0]
 
     # Under-16 privacy double-check on meta_player directly
     minor_meta = meta_player(
@@ -231,14 +251,17 @@ def test_rendered_pages_have_seo_og_pwa_and_json_ld(tmp_path: Path) -> None:
         goals=2,
     )
     assert "2012" not in minor_meta.description
-    assert minor_meta.json_ld is not None and "birthDate" not in minor_meta.json_ld
+    assert isinstance(minor_meta.json_ld, list)
+    assert "birthDate" not in minor_meta.json_ld[0]
 
     # 5. Match, referee, stadium, staff pages
     m_row = list_matches_to_generate(ctx)[0]
     m_html = render_match_page(ctx, m_row)
     m_m_ld = _RE_JSON_LD.search(m_html)
     assert m_m_ld is not None
-    assert json.loads(m_m_ld.group(1))["@type"] == "SportsEvent"
+    m_ld = json.loads(m_m_ld.group(1))
+    assert m_ld[0]["@type"] == "SportsEvent"
+    assert m_ld[1]["@type"] == "BreadcrumbList"
 
     ref_nm, ref_sl = list_referees_to_generate(ctx)[0]
     ref_html = render_referee_page(ctx, ref_nm, ref_sl)
@@ -248,8 +271,16 @@ def test_rendered_pages_have_seo_og_pwa_and_json_ld(tmp_path: Path) -> None:
     est_html = render_stadium_page(ctx, est_nm, est_sl)
     m_e_ld = _RE_JSON_LD.search(est_html)
     assert m_e_ld is not None
-    assert json.loads(m_e_ld.group(1))["@type"] == "StadiumOrArena"
+    est_ld = json.loads(m_e_ld.group(1))
+    assert est_ld[0]["@type"] == "StadiumOrArena"
+    assert est_ld[1]["@type"] == "BreadcrumbList"
 
     st_nm, st_sl = list_staff_to_generate(ctx)[0]
     st_html = render_staff_page(ctx, st_nm, st_sl)
     assert '<meta property="og:type" content="profile"/>' in st_html
+
+    # 6. Deterministic sitemap lastmod from played match dates
+    lastmod = compute_sitemap_lastmod(ctx)
+    assert "index.html" in lastmod
+    assert re.match(r"^\d{4}-\d{2}-\d{2}$", lastmod["index.html"])
+    assert lastmod == compute_sitemap_lastmod(ctx)

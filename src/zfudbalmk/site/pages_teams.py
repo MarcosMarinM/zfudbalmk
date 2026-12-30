@@ -1169,6 +1169,7 @@ def render_team_page(
             ctx.club_slug(team_mk),
             total_matches=len(ids_partidos_equipo),
             aliases_mk=[al for al in team_aliases_list if al != team_mk],
+            logo_url=ruta_logo_principal,
         ),
     )
 

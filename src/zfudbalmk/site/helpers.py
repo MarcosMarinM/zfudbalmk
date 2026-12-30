@@ -13,7 +13,7 @@ from ..dictionaries import (
 )
 from ..text.names import normalize_for_join, str_squish
 from ..text.slug import generar_id_seguro
-from .context import ARCHIVOS, CARPETAS, CDN_LOGOS_URL, SiteContext
+from .context import ARCHIVOS, CARPETAS, LOCAL_LOGOS_URL, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .seo import (
     DEFAULT_DESCRIPTION,
@@ -81,10 +81,13 @@ _ANTI_FOUC_SCRIPT = (
 
 
 def pjoin(*parts: str) -> str:
-    """Match R's file.path() joining with forward slashes (preserving leading `.` or `..`)."""
+    """Join URL path segments with forward slashes (supporting `.`, `..`, and root `/`)."""
     cleaned = [str(p) for p in parts if p is not None and str(p) != ""]
     if not cleaned:
         return ""
+    if cleaned[0] == "/":
+        rest = "/".join(p.lstrip("/") for p in cleaned[1:] if p.lstrip("/"))
+        return f"/{rest}"
     return "/".join(cleaned)
 
 
@@ -256,12 +259,12 @@ def get_club_logo_path(ctx: SiteContext, nombre_equipo_mk: str | None, size: str
         if canon_mk and canon_mk != nombre_eff:
             canon_file = f"{generar_id_seguro(canon_mk, mapa_lat) or ''}.webp"
             if canon_file in ctx.logos_existentes_slugs:
-                nombre_eff = canon_mk
+                slug_file = canon_file
                 existe_logo = True
-    archivo_mk = f"{nombre_eff}.webp" if existe_logo else "NOLOGO.webp"
-    if size == "sm" and ctx.use_logo_thumbnails and archivo_mk in ctx.logos_64_existentes:
-        return f"{CDN_LOGOS_URL}64/{archivo_mk}"
-    return f"{CDN_LOGOS_URL}{archivo_mk}"
+    archivo_slug = slug_file if existe_logo else "NOLOGO.webp"
+    if size == "sm" and ctx.use_logo_thumbnails and archivo_slug in ctx.logos_64_existentes:
+        return f"{LOCAL_LOGOS_URL}64/{archivo_slug}"
+    return f"{LOCAL_LOGOS_URL}{archivo_slug}"
 
 
 def get_logo_tag(
@@ -830,13 +833,27 @@ def crear_pagina_html(
         title_by_lang["mk"] if (title_by_lang and title_by_lang.get("mk")) else titulo_pagina
     )
     meta_desc = page_meta.description if (page_meta and page_meta.description) else DEFAULT_DESCRIPTION
-    canon_href = canonical_url(page_meta.canonical_path) if page_meta is not None else None
+    canon_href = (
+        canonical_url(page_meta.canonical_path)
+        if (page_meta is not None and page_meta.canonical_path is not None)
+        else None
+    )
+    meta_robots_val = page_meta.robots if page_meta else None
+    is_noindex = bool(meta_robots_val and "noindex" in meta_robots_val.lower())
+    hreflang_links: list[tuple[str, str]] = []
+    if canon_href and not is_noindex:
+        hreflang_links = [
+            ("mk", escape_html_attr(canon_href)),
+            ("sq", escape_html_attr(f"{canon_href}?lang=sq")),
+            ("es", escape_html_attr(f"{canon_href}?lang=es")),
+            ("en", escape_html_attr(f"{canon_href}?lang=en")),
+            ("x-default", escape_html_attr(canon_href)),
+        ]
     og_title_val = (page_meta.og_title if (page_meta and page_meta.og_title) else resolved_title)
     og_desc_val = (page_meta.og_description if (page_meta and page_meta.og_description) else meta_desc)
     og_type_val = page_meta.og_type if page_meta else "website"
     og_img_val = (page_meta.og_image_url if (page_meta and page_meta.og_image_url) else DEFAULT_OG_IMAGE_URL)
     og_img_alt_val = (page_meta.og_image_alt if (page_meta and page_meta.og_image_alt) else DEFAULT_OG_IMAGE_ALT)
-    meta_robots_val = page_meta.robots if page_meta else None
     gsv_val = page_meta.google_site_verification if page_meta else None
     json_ld_str = (
         serialize_json_ld(page_meta.json_ld)
@@ -848,11 +865,13 @@ def crear_pagina_html(
     tmpl = env.get_template("base.html")
     return tmpl.render(
         html_lang=langs[0],
+        is_root_relative=(path_to_assets == "/"),
         resolved_title=escape_html_text(resolved_title),
         meta_description=escape_html_attr(meta_desc),
         google_site_verification=escape_html_attr(gsv_val) if gsv_val else None,
         meta_robots=escape_html_attr(meta_robots_val) if meta_robots_val else None,
         canonical_href=escape_html_attr(canon_href) if canon_href else None,
+        hreflang_links=hreflang_links,
         favicon_href=escape_html_attr(pjoin(path_to_assets, "favicon.png")),
         apple_touch_icon_href=escape_html_attr(
             pjoin(path_to_assets, CARPETAS["assets"], "icons", "apple-touch-icon.png")
