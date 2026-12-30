@@ -458,6 +458,7 @@
           <div class="subtabs">
             <button type="button" id="btn-csub-pending" class="subtab-btn active">Pendientes (0)</button>
             <button type="button" id="btn-csub-approved" class="subtab-btn">Almacén privado aprobado (0)</button>
+            <button type="button" id="btn-csub-missing" class="subtab-btn">Activas sin bio (0)</button>
           </div>
 
           <div class="toolbar">
@@ -498,6 +499,37 @@
               </table>
             </div>
           </div>
+
+          <div id="contrib-missing-view" class="hidden">
+            <div class="toolbar">
+              <div class="field">
+                <label for="contrib-missing-filter">Mostrar</label>
+                <select id="contrib-missing-filter">
+                  <option value="any_missing">Con algún dato faltante</option>
+                  <option value="no_pos">Sin posición</option>
+                  <option value="no_dob">Sin fecha de nacimiento</option>
+                  <option value="no_place">Sin lugar de nacimiento</option>
+                  <option value="all_active">Todas las activas</option>
+                </select>
+              </div>
+              <span id="contrib-missing-summary" class="muted"></span>
+            </div>
+            <div id="contrib-missing-editor" class="hidden"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Jugadora</th>
+                    <th>Club</th>
+                    <th class="num">PJ (2 temp.)</th>
+                    <th>Falta</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="contrib-missing-tbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -516,6 +548,9 @@
           <button type="button" class="subtab-btn" data-dsub="entities">Estadios y entidades (<span id="dict-cnt-entities">0</span>)</button>
           <button type="button" class="subtab-btn" data-dsub="ranges">Rangos FFM (<span id="dict-cnt-ranges">0</span>)</button>
           <button type="button" class="subtab-btn" data-dsub="ple">Enlaces excluidos (<span id="dict-cnt-ple">0</span>)</button>
+          <button type="button" class="subtab-btn" data-dsub="cities">Ciudades (<span id="dict-cnt-cities">0</span>)</button>
+          <button type="button" class="subtab-btn" data-dsub="continuity">Continuidad (<span id="dict-cnt-cc">0</span>)</button>
+          <button type="button" class="subtab-btn" data-dsub="styles">Zonas tabla (<span id="dict-cnt-cs">0</span>)</button>
         </div>
 
         <!-- 9.1 conversions.txt -->
@@ -736,6 +771,149 @@
                 </tr>
               </thead>
               <tbody id="dp-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 9.6 gradovi.txt -->
+        <div id="dsub-cities" class="hidden">
+          <form id="form-dict-city" class="section-card">
+            <h3>Añadir o actualizar ciudad (<code>gradovi.txt</code>)</h3>
+            <div class="form-grid">
+              <div class="field grow">
+                <label for="dg-mk">Macedonio (MK)</label>
+                <input id="dg-mk" type="text" required placeholder="Ej. Белград">
+              </div>
+              <div class="field grow">
+                <label for="dg-sq">Albanés (SQ)</label>
+                <input id="dg-sq" type="text" required placeholder="Ej. Beograd">
+              </div>
+              <div class="field grow">
+                <label for="dg-es">Español (ES)</label>
+                <input id="dg-es" type="text" required placeholder="Ej. Belgrado">
+              </div>
+              <div class="field grow">
+                <label for="dg-en">Inglés (EN)</label>
+                <input id="dg-en" type="text" required placeholder="Ej. Belgrade">
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="submit" class="btn btn-primary">Guardar ciudad</button>
+            </div>
+          </form>
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="dg-search">Filtrar ciudades</label>
+              <input id="dg-search" type="search" placeholder="Buscar en cualquier idioma...">
+            </div>
+          </div>
+          <p id="dg-count" class="muted"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>MK</th>
+                  <th>SQ</th>
+                  <th>ES</th>
+                  <th>EN</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="dg-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 9.7 club_continuity.txt -->
+        <div id="dsub-continuity" class="hidden">
+          <form id="form-dict-cc" class="section-card">
+            <h3>Añadir o actualizar continuidad de club (<code>club_continuity.txt</code>)</h3>
+            <div class="form-grid">
+              <div class="field grow">
+                <label for="dcc-old">Nombre anterior (MK)</label>
+                <input id="dcc-old" type="text" list="dl-clubs" required placeholder="Ej. Драгон">
+              </div>
+              <div class="field grow">
+                <label for="dcc-new">Nombre nuevo (MK)</label>
+                <input id="dcc-new" type="text" list="dl-clubs" required placeholder="Ej. Скопје 2014">
+              </div>
+              <div class="field small">
+                <label for="dcc-season">Desde temporada</label>
+                <input id="dcc-season" type="text" list="dl-seasons" required placeholder="20/21">
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="submit" class="btn btn-primary">Guardar continuidad</button>
+            </div>
+          </form>
+          <p id="dcc-count" class="muted"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nombre anterior</th>
+                  <th>Nombre nuevo</th>
+                  <th>Desde</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="dcc-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 9.8 classification_styles.txt -->
+        <div id="dsub-styles" class="hidden">
+          <form id="form-dict-cs" class="section-card">
+            <h3>Añadir o actualizar franja de clasificación (<code>classification_styles.txt</code>)</h3>
+            <div class="form-grid">
+              <div class="field grow">
+                <label for="dcs-comp">Competición y temporada (ej. Прва ЖФЛ 26/27)</label>
+                <input id="dcs-comp" type="text" required placeholder="Прва ЖФЛ 26/27">
+              </div>
+              <div class="field small">
+                <label for="dcs-pos">Puesto</label>
+                <input id="dcs-pos" type="number" min="1" max="30" value="1" required>
+              </div>
+              <div class="field small">
+                <label for="dcs-color">Color hex</label>
+                <input id="dcs-color" type="text" value="#008000" required placeholder="#008000">
+              </div>
+              <div class="field grow">
+                <label for="dcs-key">Clave leyenda</label>
+                <select id="dcs-key">
+                  <option value="legend_champions_league">UWCL (legend_champions_league)</option>
+                  <option value="legend_direct_promotion">Ascenso directo (legend_direct_promotion)</option>
+                  <option value="legend_promotion_playoff">Play-off ascenso (legend_promotion_playoff)</option>
+                  <option value="legend_promotion">Ascenso (legend_promotion)</option>
+                  <option value="legend_relegation_playoff">Play-off descenso (legend_relegation_playoff)</option>
+                  <option value="legend_direct_relegation">Descenso directo (legend_direct_relegation)</option>
+                </select>
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="submit" class="btn btn-primary">Guardar franja</button>
+            </div>
+          </form>
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="dcs-search">Filtrar franjas</label>
+              <input id="dcs-search" type="search" placeholder="Buscar por competición o temporada...">
+            </div>
+          </div>
+          <p id="dcs-count" class="muted"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Competición</th>
+                  <th class="num">Puesto</th>
+                  <th>Color</th>
+                  <th>Clave leyenda</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="dcs-tbody"></tbody>
             </table>
           </div>
         </div>

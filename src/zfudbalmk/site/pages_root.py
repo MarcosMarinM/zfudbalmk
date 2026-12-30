@@ -20,6 +20,7 @@ from ..stats.cup_bracket import crear_mapa_claves_ronda_copa
 from ..text.collation import mk_sort_key
 from ..text.names import str_squish
 from ..text.search_terms import generar_terminos_busqueda
+from .calendars import render_cal_subscribe_widget
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
@@ -44,6 +45,7 @@ from .seo import (
     meta_archive,
     meta_home,
     meta_players_directory,
+    meta_schedule,
     meta_teams_directory,
 )
 
@@ -121,7 +123,6 @@ def _crear_bloque_resultados_competicion(
         pid_str = str(pid) if pid is not None else ""
         has_link = (
             bool(pid_str)
-            and not is_scheduled
             and (not is_cancelled or is_official)
             and (pid_str in ctx.generated_match_ids)
         )
@@ -144,7 +145,7 @@ def _crear_bloque_resultados_competicion(
 
         gl = partido.get("goles_local")
         gv = partido.get("goles_visitante")
-        show_score = has_link and gl is not None and gv is not None
+        show_score = (not is_scheduled) and has_link and gl is not None and gv is not None
         pl = partido.get("penales_local")
         pv = partido.get("penales_visitante")
         has_pen = show_score and pl is not None and pv is not None
@@ -510,7 +511,10 @@ def render_index_page(ctx: SiteContext) -> str:
         if tabla_cls:
             clasificacion_blocks.append(tabla_cls)
 
+    agenda_strip_html = _render_home_agenda_strip(ctx)
+
     contenido = (
+        f"{agenda_strip_html}"
         f'<h3 class="main-content-title">{t_html(ctx, "latest_results_title")}</h3>'
         f'{"".join(resultados_blocks)}'
         f'<h3 class="main-content-title standings-grid-title">{t_html(ctx, "standings_main_title")}</h3>'
@@ -905,6 +909,290 @@ def render_about_page(ctx: SiteContext) -> str:
         current_page_id="about",
         title_by_lang=title_map_for_key(ctx, "about_page_title"),
         page_meta=meta_about(ctx),
+    )
+
+
+def _collect_upcoming_season_matches(ctx: SiteContext) -> list[dict[str, Any]]:
+    """Return all non-cancelled scheduled club matches of the current season, deterministically ordered."""
+    season = ctx.temporada_actual
+    out: list[dict[str, Any]] = []
+    for p in ctx.pipe.partidos_df:
+        if str(p.get("competicion_temporada") or "") != season:
+            continue
+        if bool(p.get("es_partido_seleccion")):
+            continue
+        if bool(p.get("es_cancelado")):
+            continue
+        if not bool(p.get("es_programado")):
+            continue
+        out.append(p)
+
+    def _sort_key(m: dict[str, Any]) -> tuple[int, int, str, str]:
+        f_dt = _parse_dmy(m.get("fecha"))
+        h_s = str(m.get("hora") or "").strip()
+        if not h_s or h_s == "00:00" or h_s.upper() == "NA":
+            h_s = "99:99"
+        return (
+            0 if f_dt is not None else 1,
+            f_dt.toordinal() if f_dt is not None else 9999999,
+            h_s,
+            str(m.get("id_partido") or ""),
+        )
+
+    out.sort(key=_sort_key)
+    return out
+
+
+def _render_agenda_match_card(ctx: SiteContext, p: dict[str, Any], *, path_to_root: str = ".") -> str:
+    pid_s = str(p.get("id_partido") or "")
+    cn = str(p.get("competicion_nombre") or "")
+    ct = str(p.get("competicion_temporada") or "")
+    c_ref = ctx.comp_by_name_season.get((cn, ct))
+    cid = str(c_ref.get("competicion_id") or "") if c_ref else ""
+    comp_lbl = comp_name_spans(ctx, c_ref, season_override="") if c_ref else escape_html_text(cn)
+
+    f_dt = _parse_dmy(p.get("fecha"))
+    ymd = f_dt.strftime("%Y-%m-%d") if f_dt is not None else ""
+    fecha_txt = str(p.get("fecha") or "").strip()
+    if fecha_txt.upper() == "NA":
+        fecha_txt = ""
+    hora_txt = str(p.get("hora") or "").strip()
+    if not hora_txt or hora_txt == "00:00" or hora_txt.upper() == "NA":
+        hora_txt = ""
+
+    est_mk = ctx.estadio_by_match_id.get(pid_s) if pid_s else None
+    stad_html = (
+        f'<span class="agenda-stadium">{entity_name_spans(ctx, est_mk)}</span>'
+        if est_mk
+        else ""
+    )
+    has_link = bool(pid_s) and pid_s in ctx.generated_match_ids
+    tag = "a" if has_link else "div"
+    href_attr = (
+        f' href="{escape_html_attr(pjoin(path_to_root, CARPETAS["partidos"], f"{pid_s}.html"))}"'
+        if has_link
+        else ""
+    )
+    time_badge = escape_html_text(hora_txt) if hora_txt else "—"
+    return (
+        f'<{tag} class="agenda-match-row{" is-link" if has_link else ""}"{href_attr} '
+        f'data-comp-id="{escape_html_attr(cid)}" data-ymd="{escape_html_attr(ymd)}">'
+        f'<div class="agenda-row-meta">'
+        f'<span class="agenda-time">{time_badge}</span>'
+        f'<span class="agenda-comp-pill">{comp_lbl}</span>'
+        f"{stad_html}"
+        "</div>"
+        '<div class="agenda-row-teams">'
+        '<span class="agenda-team agenda-team--home">'
+        f'<span class="agenda-team-name">{entity_name_spans(ctx, p.get("local"))}</span>'
+        f'{get_logo_tag(ctx, p.get("local"), css_class="mini-logo", size="sm", width=18, height=18)}'
+        "</span>"
+        '<span class="agenda-vs">vs</span>'
+        '<span class="agenda-team agenda-team--away">'
+        f'{get_logo_tag(ctx, p.get("visitante"), css_class="mini-logo", size="sm", width=18, height=18)}'
+        f'<span class="agenda-team-name">{entity_name_spans(ctx, p.get("visitante"))}</span>'
+        "</span>"
+        "</div>"
+        f"</{tag}>"
+    )
+
+
+def _render_home_agenda_strip(ctx: SiteContext) -> str:
+    """Render a compact upcoming-fixtures strip at the top of index.html."""
+    upcoming = _collect_upcoming_season_matches(ctx)
+    dated = [p for p in upcoming if _parse_dmy(p.get("fecha")) is not None]
+    sched_href = f"{ARCHIVOS['partidos']}.html"
+    cal_widget = render_cal_subscribe_widget("assets/cal/all.ics", path_to_root=".", compact=True)
+
+    title_spans = (
+        '<span class="lang-mk">Претстојни натпревари</span>'
+        '<span class="lang-sq">Ndeshjet e ardhshme</span>'
+        '<span class="lang-es">Próximos partidos</span>'
+        '<span class="lang-en">Upcoming fixtures</span>'
+    )
+    all_link_spans = (
+        '<span class="lang-mk">Целосен распоред</span>'
+        '<span class="lang-sq">Orari i plotë</span>'
+        '<span class="lang-es">Agenda completa</span>'
+        '<span class="lang-en">Full schedule</span>'
+    )
+
+    if not dated:
+        if not upcoming:
+            return ""
+        return (
+            '<section class="home-agenda-strip home-agenda-strip--compact">'
+            '<div class="home-agenda-head">'
+            f'<h3 class="home-agenda-title">{title_spans}</h3>'
+            '<div class="home-agenda-actions">'
+            f"{cal_widget}"
+            f'<a class="results-link" href="{escape_html_attr(sched_href)}">{all_link_spans} &gt;</a>'
+            "</div></div></section>"
+        )
+
+    # Emit dated upcoming matches (max 24 in DOM; JS highlights current week/next matchday window!)
+    cards = "".join(_render_agenda_match_card(ctx, p, path_to_root=".") for p in dated[:24])
+    return (
+        '<section class="home-agenda-strip" id="home-agenda-strip">'
+        '<div class="home-agenda-head">'
+        f'<h3 class="home-agenda-title">{title_spans}</h3>'
+        '<div class="home-agenda-actions">'
+        f"{cal_widget}"
+        f'<a class="results-link" href="{escape_html_attr(sched_href)}">{all_link_spans} &gt;</a>'
+        "</div></div>"
+        f'<div class="home-agenda-list" id="home-agenda-list">{cards}</div>'
+        "</section>"
+    )
+
+
+def render_schedule_page(ctx: SiteContext) -> str:
+    """Render docs/raspored.html — unified upcoming schedule across all current-season competitions."""
+    upcoming = _collect_upcoming_season_matches(ctx)
+    season = ctx.temporada_actual
+    dated = [p for p in upcoming if _parse_dmy(p.get("fecha")) is not None]
+    undated = [p for p in upcoming if _parse_dmy(p.get("fecha")) is None]
+
+    # Unique competitions present in upcoming list
+    comps_present: list[dict[str, Any]] = []
+    seen_cids: set[str] = set()
+    for p in upcoming:
+        c_ref = ctx.comp_by_name_season.get((str(p.get("competicion_nombre") or ""), season))
+        if c_ref and str(c_ref["competicion_id"]) not in seen_cids:
+            seen_cids.add(str(c_ref["competicion_id"]))
+            comps_present.append(c_ref)
+
+    comp_pills = [
+        (
+            '<button type="button" class="agenda-comp-btn active" data-agenda-comp="all">'
+            '<span class="lang-mk">Сите</span><span class="lang-sq">Të gjitha</span>'
+            '<span class="lang-es">Todas</span><span class="lang-en">All</span></button>'
+        )
+    ]
+    for c_ref in comps_present:
+        cid = str(c_ref["competicion_id"])
+        comp_pills.append(
+            f'<button type="button" class="agenda-comp-btn" data-agenda-comp="{escape_html_attr(cid)}">'
+            f'{comp_name_spans(ctx, c_ref, season_override="")}</button>'
+        )
+
+    day_names_i18n = {
+        "mk": ("Пон", "Вто", "Сре", "Чет", "Пет", "Саб", "Нед"),
+        "sq": ("Hën", "Mar", "Mër", "Enj", "Pre", "Sht", "Die"),
+        "es": ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"),
+        "en": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+    }
+
+    dated_blocks: list[str] = []
+    by_day: dict[dt.date, list[dict[str, Any]]] = defaultdict(list)
+    for p in dated:
+        d = _parse_dmy(p.get("fecha"))
+        if d is not None:
+            by_day[d].append(p)
+
+    for d in sorted(by_day.keys()):
+        wd = d.weekday()
+        d_str = d.strftime("%d.%m.%Y")
+        ymd = d.strftime("%Y-%m-%d")
+        day_lbl = "".join(
+            f'<span class="lang-{lg}">{day_names_i18n[lg][wd]}, {d_str}</span>'
+            for lg in ("mk", "sq", "es", "en")
+        )
+        rows_html = "".join(_render_agenda_match_card(ctx, p, path_to_root=".") for p in by_day[d])
+        dated_blocks.append(
+            f'<div class="agenda-day-group" data-ymd="{ymd}">'
+            f'<h3 class="agenda-day-heading">{day_lbl}</h3>'
+            f'<div class="agenda-day-matches">{rows_html}</div>'
+            "</div>"
+        )
+
+    undated_section = ""
+    if undated:
+        # Group undated by competition + next round only (limit noise while showing full upcoming rounds)
+        by_comp_u: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for p in undated:
+            c_ref = ctx.comp_by_name_season.get((str(p.get("competicion_nombre") or ""), season))
+            cid = str(c_ref["competicion_id"]) if c_ref else str(p.get("competicion_nombre") or "")
+            by_comp_u[cid].append(p)
+
+        u_blocks: list[str] = []
+        for cid, plist in by_comp_u.items():
+            # Show next 2 scheduled rounds per competition cleanly
+            uniq_j = ordenar_jornadas(list({str(x.get("jornada") or "") for x in plist}), descendente=False)
+            next_rounds = set(uniq_j[:2])
+            subset = [x for x in plist if str(x.get("jornada") or "") in next_rounds]
+            c_ref = ctx.comp_by_id.get(cid)
+            chdr = comp_name_spans(ctx, c_ref) if c_ref else escape_html_text(cid)
+            cards_u = "".join(_render_agenda_match_card(ctx, x, path_to_root=".") for x in subset)
+            u_blocks.append(
+                f'<div class="agenda-day-group agenda-tbc-group" data-comp-id="{escape_html_attr(cid)}">'
+                f'<h4 class="agenda-tbc-comp">{chdr}</h4>'
+                f'<div class="agenda-day-matches">{cards_u}</div>'
+                "</div>"
+            )
+        tbc_hdr = (
+            '<span class="lang-mk">Следни кола (термин дополнително)</span>'
+            '<span class="lang-sq">Xhirot e ardhshme (orari do të konfirmohet)</span>'
+            '<span class="lang-es">Próximas jornadas (fecha por confirmar)</span>'
+            '<span class="lang-en">Upcoming rounds (date TBC)</span>'
+        )
+        undated_section = (
+            '<section class="agenda-tbc-section">'
+            f'<h3 class="agenda-section-sub">{tbc_hdr}</h3>'
+            f'{"".join(u_blocks)}</section>'
+        )
+
+    cal_widget = render_cal_subscribe_widget("assets/cal/all.ics", path_to_root=".")
+    week_toggle = ""
+    if dated:
+        week_toggle = (
+            '<div class="segmented-control agenda-window-toggle" role="group">'
+            '<button type="button" class="seg-btn active" data-agenda-window="all">'
+            '<span class="lang-mk">Сите закажани</span><span class="lang-sq">Të gjitha</span>'
+            '<span class="lang-es">Todos</span><span class="lang-en">All scheduled</span></button>'
+            '<button type="button" class="seg-btn" data-agenda-window="week">'
+            '<span class="lang-mk">Оваа недела</span><span class="lang-sq">Këtë javë</span>'
+            '<span class="lang-es">Esta semana</span><span class="lang-en">This week</span></button>'
+            "</div>"
+        )
+
+    empty_msg = ""
+    if not dated and not undated:
+        empty_msg = (
+            '<p class="muted">'
+            '<span class="lang-mk">Моментално нема закажани натпревари.</span>'
+            '<span class="lang-sq">Aktualisht nuk ka ndeshje të planifikuara.</span>'
+            '<span class="lang-es">No hay partidos programados actualmente.</span>'
+            '<span class="lang-en">No scheduled fixtures at the moment.</span></p>'
+        )
+
+    contenido = (
+        '<div class="agenda-page" id="agenda-page">'
+        '<div class="agenda-page-head">'
+        f'<h2 class="main-content-title">{t_html(ctx, "schedule_title")} ({escape_html_text(season)})</h2>'
+        f'<div class="agenda-head-actions">{week_toggle}{cal_widget}</div>'
+        "</div>"
+        f'<div class="agenda-comp-filters">{"".join(comp_pills)}</div>'
+        f'{empty_msg}'
+        f'<div id="agenda-dated-container">{"".join(dated_blocks)}</div>'
+        f"{undated_section}"
+        "</div>"
+    )
+
+    site_title_mk = t_text(ctx, "site_title", "mk")
+    titles = {
+        "mk": f"Распоред ({season}) · {site_title_mk}",
+        "sq": f"Orari ({season}) · {site_title_mk}",
+        "es": f"Agenda de partidos ({season}) · {site_title_mk}",
+        "en": f"Fixtures ({season}) · {site_title_mk}",
+    }
+    return crear_pagina_html(
+        ctx,
+        contenido,
+        titles["mk"],
+        path_to_assets=".",
+        current_page_id="schedule",
+        title_by_lang=titles,
+        page_meta=meta_schedule(ctx),
     )
 
 

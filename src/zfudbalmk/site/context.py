@@ -359,13 +359,23 @@ class SiteContext:
             if e.nombre_macedonio and e.codigo_iso and e.nombre_macedonio not in self.iso_by_mk:
                 self.iso_by_mk[e.nombre_macedonio] = e.codigo_iso.lower()
 
-        # Generated match IDs (non-cancelled OR official result, non-scheduled, has goals or official)
+        # Generated match IDs: played/official matches + current-season scheduled match previews
         self.generated_match_ids = {
             str(p["id_partido"])
             for p in self.pipe.partidos_df
             if p.get("id_partido") is not None
-            and not (p.get("es_cancelado") is True and p.get("es_resultado_oficial") is not True)
-            and p.get("es_programado") is not True
+            and (
+                (
+                    not (p.get("es_cancelado") is True and p.get("es_resultado_oficial") is not True)
+                    and p.get("es_programado") is not True
+                )
+                or (
+                    p.get("es_programado") is True
+                    and str(p.get("competicion_temporada") or "") == self.temporada_actual
+                    and p.get("es_cancelado") is not True
+                    and not bool(p.get("es_partido_seleccion"))
+                )
+            )
         }
 
         skip_stads = set(self.stats.stadium_ids_to_skip)

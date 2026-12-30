@@ -13,8 +13,11 @@ from ..dictionaries import (
     VALID_PERSON_LINK_PAIR_TYPES,
     CancelledCompetitionsFile,
     CancelledMatchesFile,
+    ClassificationStylesFile,
+    ClubContinuityFile,
     ConversionsFile,
     EntityCorrectionsFile,
+    GradoviFile,
     NameCorrectionsFile,
     OfficialResultsFile,
     PenaltyResultsFile,
@@ -49,6 +52,9 @@ EDITABLE_TXT_FILES: frozenset[str] = frozenset(
         "entity_corrections.txt",
         "rangos_ids.txt",
         "person_links_exclude.txt",
+        "gradovi.txt",
+        "club_continuity.txt",
+        "classification_styles.txt",
     }
 )
 
@@ -308,6 +314,103 @@ def apply_intent(root_dir: Path, intent: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"Unsupported person_link_exclude op: {op!r}")
         doc.write(p)
         return {"path": "person_links_exclude.txt", "op": op, "nombre_mk": nm, "pair_type": pt}
+
+    if kind == "gradovi":
+        p = root / "gradovi.txt"
+        doc = GradoviFile.read(p) if p.exists() else GradoviFile()
+        mk = str(intent["mk"]).strip()
+        if not mk:
+            raise ValueError("mk city name cannot be empty")
+        op = str(intent.get("op") or "upsert")
+        if op == "delete":
+            doc.entries = [r for r in doc.entries if r[0] != mk]
+        elif op == "upsert":
+            sq = str(intent["sq"]).strip()
+            es = str(intent["es"]).strip()
+            en = str(intent["en"]).strip()
+            if not sq or not es or not en:
+                raise ValueError("sq, es and en city names are required")
+            updated = False
+            new_rows: list[tuple[str, str, str, str]] = []
+            for r in doc.entries:
+                if r[0] == mk:
+                    if not updated:
+                        new_rows.append((mk, sq, es, en))
+                        updated = True
+                else:
+                    new_rows.append(r)
+            if not updated:
+                new_rows.append((mk, sq, es, en))
+            doc.entries = new_rows
+        else:
+            raise ValueError(f"Unsupported gradovi op: {op!r}")
+        doc.write(p)
+        return {"path": "gradovi.txt", "op": op, "mk": mk}
+
+    if kind == "club_continuity":
+        p = root / "club_continuity.txt"
+        doc = ClubContinuityFile.read(p) if p.exists() else ClubContinuityFile()
+        old_nm = str(intent["old_name"]).strip()
+        if not old_nm:
+            raise ValueError("old_name cannot be empty")
+        op = str(intent.get("op") or "upsert")
+        if op == "delete":
+            doc.entries = [r for r in doc.entries if r[0] != old_nm]
+        elif op == "upsert":
+            new_nm = str(intent["new_name"]).strip()
+            s_from = str(intent["season_from"]).strip()
+            if not new_nm or not s_from:
+                raise ValueError("new_name and season_from are required")
+            updated = False
+            new_rows_c: list[tuple[str, str, str]] = []
+            for r in doc.entries:
+                if r[0] == old_nm:
+                    if not updated:
+                        new_rows_c.append((old_nm, new_nm, s_from))
+                        updated = True
+                else:
+                    new_rows_c.append(r)
+            if not updated:
+                new_rows_c.append((old_nm, new_nm, s_from))
+            doc.entries = new_rows_c
+        else:
+            raise ValueError(f"Unsupported club_continuity op: {op!r}")
+        doc.write(p)
+        return {"path": "club_continuity.txt", "op": op, "old_name": old_nm}
+
+    if kind == "classification_style":
+        p = root / "classification_styles.txt"
+        doc = ClassificationStylesFile.read(p) if p.exists() else ClassificationStylesFile()
+        comp_key = str(intent["competicion"]).strip()
+        pos = int(intent["puesto"])
+        if not comp_key or pos < 1:
+            raise ValueError("competicion and positive puesto are required")
+        op = str(intent.get("op") or "upsert")
+        found_sec = False
+        new_secs: list[tuple[str, list[tuple[int, str, str]]]] = []
+        for sk, rules in doc.sections:
+            if sk == comp_key:
+                found_sec = True
+                filtered = [r for r in rules if r[0] != pos]
+                if op == "upsert":
+                    color = str(intent["color"]).strip()
+                    tkey = str(intent["texto_key"]).strip()
+                    if not color or not tkey:
+                        raise ValueError("color and texto_key are required")
+                    filtered.append((pos, color, tkey))
+                if filtered:
+                    new_secs.append((sk, sorted(filtered, key=lambda r: r[0])))
+            else:
+                new_secs.append((sk, rules))
+        if not found_sec and op == "upsert":
+            color = str(intent["color"]).strip()
+            tkey = str(intent["texto_key"]).strip()
+            if not color or not tkey:
+                raise ValueError("color and texto_key are required")
+            new_secs.append((comp_key, [(pos, color, tkey)]))
+        doc.sections = new_secs
+        doc.write(p)
+        return {"path": "classification_styles.txt", "op": op, "competicion": comp_key, "puesto": pos}
 
     if kind == "match_override":
         mid = str(intent["id_partido"]).strip()

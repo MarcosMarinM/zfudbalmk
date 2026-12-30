@@ -190,7 +190,14 @@ jobs:
           PREV_SEARCH_SHA: ${{ steps.db-check.outputs.last_search_data_sha256 }}
           PREV_CDN_HASH: ${{ steps.db-check.outputs.last_cdn_hash }}
           FORCE_DEPLOY: ${{ inputs.force_deploy || false }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
+          PREV_CMP_SHA=$(.venv/bin/zfudbalmk db-meta --db data/zfudbalmk.sqlite --get last_cmp_data_sha256 2>/dev/null || true)
+          CHANGED_FILES=""
+          if [ "$EVENT_NAME" = "push" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+          fi
+          export PREV_CMP_SHA CHANGED_FILES
           .venv/bin/python - <<'PY'
           import json, os
           from pathlib import Path
@@ -198,10 +205,14 @@ jobs:
           manifest = json.loads(Path("/tmp/build_manifest.json").read_text(encoding="utf-8"))
           site_fp = manifest.get("site_fingerprint") or ""
           search_sha = manifest.get("search_data_sha256") or ""
+          cmp_sha = manifest.get("cmp_data_sha256") or ""
           prev_fp = os.environ.get("PREV_SITE_FP", "").strip()
           prev_search = os.environ.get("PREV_SEARCH_SHA", "").strip()
+          prev_cmp = os.environ.get("PREV_CMP_SHA", "").strip()
           prev_cdn = os.environ.get("PREV_CDN_HASH", "").strip()
           force = os.environ.get("FORCE_DEPLOY", "false").lower() == "true"
+          event_name = os.environ.get("EVENT_NAME", "").strip()
+          changed = [ln.strip() for ln in os.environ.get("CHANGED_FILES", "").splitlines() if ln.strip()]
           target_ch = os.environ.get("TARGET_CHANNEL", "live").strip() or "live"
 
           should_deploy = force or (target_ch != "live") or (site_fp != prev_fp)
@@ -209,24 +220,42 @@ jobs:
               should_deploy
               and target_ch == "live"
               and bool(search_sha)
-              and (search_sha != prev_search or not prev_cdn)
+              and (search_sha != prev_search or (bool(cmp_sha) and cmp_sha != prev_cmp) or not prev_cdn)
+          )
+
+          admin_paths = ("admin/", "src/zfudbalmk/admin/", "firebase.admin.json", "src/zfudbalmk/dictionaries/writers.py")
+          rules_paths = ("firestore.rules", "firestore.indexes.json")
+          admin_files_changed = any(f.startswith(admin_paths) or f in admin_paths for f in changed)
+          rules_files_changed = any(f in rules_paths for f in changed)
+
+          should_deploy_admin = (
+              target_ch == "live"
+              and (should_deploy or force or (event_name == "push" and (admin_files_changed or not changed)))
+          )
+          should_deploy_rules = (
+              target_ch == "live"
+              and (force or (event_name == "push" and rules_files_changed))
           )
 
           out = Path(os.environ["GITHUB_OUTPUT"])
           with out.open("a", encoding="utf-8") as f:
               f.write(f"site_fingerprint={site_fp}\n")
               f.write(f"search_data_sha256={search_sha}\n")
+              f.write(f"cmp_data_sha256={cmp_sha}\n")
               f.write(f"should_deploy={'true' if should_deploy else 'false'}\n")
               f.write(f"should_push_cdn={'true' if should_push_cdn else 'false'}\n")
+              f.write(f"should_deploy_admin={'true' if should_deploy_admin else 'false'}\n")
+              f.write(f"should_deploy_rules={'true' if should_deploy_rules else 'false'}\n")
               f.write(f"effective_cdn_hash={prev_cdn}\n")
 
           print(
               f"fingerprint={site_fp[:12]} prev={prev_fp[:12]} "
-              f"should_deploy={should_deploy} should_push_cdn={should_push_cdn} channel={target_ch}"
+              f"should_deploy={should_deploy} should_push_cdn={should_push_cdn} "
+              f"deploy_admin={should_deploy_admin} deploy_rules={should_deploy_rules} channel={target_ch}"
           )
           PY
 
-      - name: Push search_data.json to data-cdn orphan branch (only when changed)
+      - name: Push search_data.json and cmp/*.json to data-cdn orphan branch (only when changed)
         id: cdn-push
         if: steps.deploy-check.outputs.should_push_cdn == 'true'
         run: |
@@ -237,13 +266,16 @@ jobs:
           rm -rf /tmp/cdn-push
           mkdir -p /tmp/cdn-push
           cp docs/assets/search_data.json /tmp/cdn-push/search_data.json
+          if [ -d docs/assets/cmp ]; then
+            cp -R docs/assets/cmp /tmp/cdn-push/cmp
+          fi
           cd /tmp/cdn-push
 
           git init
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b data-cdn
-          git add search_data.json
+          git add -A
           git commit -m "CDN Data Update"
 
           git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/MarcosMarinM/zfudbalmk.git"
@@ -251,9 +283,9 @@ jobs:
 
           CDN_HASH=$(git ls-remote origin data-cdn | awk '{print $1}')
           echo "cdn_hash=${CDN_HASH}" >> "$GITHUB_OUTPUT"
-          echo "Pushed docs/assets/search_data.json to data-cdn (${CDN_HASH})"
+          echo "Pushed search_data.json + cmp/ to data-cdn (${CDN_HASH})"
 
-      - name: Inject jsDelivr CDN URL into docs/assets/script.js
+      - name: Inject jsDelivr CDN URLs into built JS assets and prune cmp/ from Firebase Hosting
         if: steps.deploy-check.outputs.should_deploy == 'true' && env.TARGET_CHANNEL == 'live'
         env:
           NEW_CDN_HASH: ${{ steps.cdn-push.outputs.cdn_hash }}
@@ -261,11 +293,18 @@ jobs:
         run: |
           CDN_HASH="${NEW_CDN_HASH:-$PREV_CDN_HASH}"
           if [ -z "$CDN_HASH" ]; then
-            echo "::warning::No CDN_HASH available; keeping relative assets/search_data.json fallback."
+            echo "::warning::No CDN_HASH available; keeping relative assets/ fallbacks."
             exit 0
           fi
           CDN_URL="https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@${CDN_HASH}/search_data.json"
-          .venv/bin/zfudbalmk inject-cdn --script docs/assets/script.js --url "$CDN_URL"
+          CMP_URL="https://cdn.jsdelivr.net/gh/MarcosMarinM/zfudbalmk@${CDN_HASH}/cmp"
+          .venv/bin/zfudbalmk inject-cdn \
+            --script docs/assets/script.js \
+            --url "$CDN_URL" \
+            --cmp-script docs/assets/player-compare.js \
+            --cmp-url "$CMP_URL"
+          # Comparator JSONs are served 100% from jsDelivr CDN (0 bytes Spark storage & egress)
+          rm -rf docs/assets/cmp
 
       - name: Deploy to Firebase Hosting
         id: firebase-deploy
@@ -278,34 +317,39 @@ jobs:
           projectId: zfudbalmk-mmm
 
       - name: Build and deploy isolated /admin/ site (zfudbalmk-admin.web.app)
-        if: (steps.deploy-check.outputs.should_deploy == 'true' || github.event_name == 'push') && env.TARGET_CHANNEL == 'live'
+        id: admin-deploy
+        if: steps.deploy-check.outputs.should_deploy_admin == 'true' || steps.deploy-check.outputs.should_deploy_rules == 'true'
         env:
           FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DEPLOY_ADMIN: ${{ steps.deploy-check.outputs.should_deploy_admin }}
+          DEPLOY_RULES: ${{ steps.deploy-check.outputs.should_deploy_rules }}
         run: |
-          .venv/bin/zfudbalmk build-admin \
-            --root . \
-            --db data/zfudbalmk.sqlite \
-            --out docs_admin
-
           SA_FILE=$(mktemp /tmp/fb-sa-XXXXXX.json)
           chmod 600 "$SA_FILE"
           trap 'rm -f "$SA_FILE"' EXIT
           printf '%s' "$FIREBASE_SA_JSON" > "$SA_FILE"
           export GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE"
 
-          # Create isolated Spark site zfudbalmk-admin once if it does not exist yet
-          npx -y firebase-tools@latest hosting:sites:create zfudbalmk-admin \
-            --project zfudbalmk-mmm --non-interactive 2>&1 || true
+          if [ "$DEPLOY_ADMIN" = "true" ]; then
+            .venv/bin/zfudbalmk build-admin \
+              --root . \
+              --db data/zfudbalmk.sqlite \
+              --out docs_admin
 
-          if ! npx -y firebase-tools@latest deploy \
-            --config firebase.admin.json \
-            --only hosting \
-            --project zfudbalmk-mmm \
-            --non-interactive; then
-            echo "::warning::Isolated admin site deploy failed. If site 'zfudbalmk-admin' does not exist yet in Firebase Console (Spark), create it once under Hosting -> Add another site -> zfudbalmk-admin."
+            # Create isolated Spark site zfudbalmk-admin once if it does not exist yet
+            npx -y firebase-tools@latest hosting:sites:create zfudbalmk-admin \
+              --project zfudbalmk-mmm --non-interactive 2>&1 || true
+
+            if ! npx -y firebase-tools@latest deploy \
+              --config firebase.admin.json \
+              --only hosting \
+              --project zfudbalmk-mmm \
+              --non-interactive; then
+              echo "::warning::Isolated admin site deploy failed. If site 'zfudbalmk-admin' does not exist yet in Firebase Console (Spark), create it once under Hosting -> Add another site -> zfudbalmk-admin."
+            fi
           fi
 
-          if [ -f firestore.rules ]; then
+          if [ "$DEPLOY_RULES" = "true" ] && [ -f firestore.rules ]; then
             npx -y firebase-tools@latest deploy \
               --config firebase.json \
               --only firestore:rules,firestore:indexes \
@@ -325,6 +369,7 @@ jobs:
           SHOULD_DEPLOY: ${{ steps.deploy-check.outputs.should_deploy }}
           SITE_FP: ${{ steps.deploy-check.outputs.site_fingerprint }}
           SEARCH_SHA: ${{ steps.deploy-check.outputs.search_data_sha256 }}
+          CMP_SHA: ${{ steps.deploy-check.outputs.cmp_data_sha256 }}
           NEW_CDN_HASH: ${{ steps.cdn-push.outputs.cdn_hash }}
           PREV_CDN_HASH: ${{ steps.deploy-check.outputs.effective_cdn_hash }}
         run: |
@@ -334,6 +379,7 @@ jobs:
             SET_ARGS=()
             [ -n "$SITE_FP" ] && SET_ARGS+=(--set "last_site_fingerprint=${SITE_FP}")
             [ -n "$SEARCH_SHA" ] && SET_ARGS+=(--set "last_search_data_sha256=${SEARCH_SHA}")
+            [ -n "$CMP_SHA" ] && SET_ARGS+=(--set "last_cmp_data_sha256=${CMP_SHA}")
             [ -n "$FINAL_CDN" ] && SET_ARGS+=(--set "last_cdn_hash=${FINAL_CDN}")
             if [ ${#SET_ARGS[@]} -gt 0 ]; then
               .venv/bin/zfudbalmk db-meta --db data/zfudbalmk.sqlite "${SET_ARGS[@]}" >/dev/null
@@ -407,3 +453,60 @@ jobs:
         with:
           path: data/zfudbalmk.sqlite
           key: db-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Write execution summary
+        if: always()
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SHOULD_DEPLOY: ${{ steps.deploy-check.outputs.should_deploy || 'false' }}
+          SHOULD_PUSH_CDN: ${{ steps.deploy-check.outputs.should_push_cdn || 'false' }}
+          SHOULD_DEPLOY_ADMIN: ${{ steps.deploy-check.outputs.should_deploy_admin || 'false' }}
+          SHOULD_DEPLOY_RULES: ${{ steps.deploy-check.outputs.should_deploy_rules || 'false' }}
+          DEPLOY_OUTCOME: ${{ steps.firebase-deploy.outcome || 'skipped' }}
+          ADMIN_OUTCOME: ${{ steps.admin-deploy.outcome || 'skipped' }}
+          SITE_FP: ${{ steps.deploy-check.outputs.site_fingerprint || '' }}
+          CDN_HASH: ${{ steps.cdn-push.outputs.cdn_hash || steps.deploy-check.outputs.effective_cdn_hash || '' }}
+          DB_GEN: ${{ steps.db-after.outputs.generation || steps.db-before.outputs.generation || '' }}
+        run: |
+          .venv/bin/python - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not summary_path:
+              raise SystemExit(0)
+
+          scrape = {}
+          if Path("/tmp/scrape_summary.json").is_file():
+              scrape = json.loads(Path("/tmp/scrape_summary.json").read_text(encoding="utf-8"))
+          manifest = {}
+          if Path("/tmp/build_manifest.json").is_file():
+              manifest = json.loads(Path("/tmp/build_manifest.json").read_text(encoding="utf-8"))
+
+          lines = [
+              "## zfudbalmk — Run summary",
+              "",
+              "| Metric | Value |",
+              "|---|---|",
+              f"| Trigger | `{os.environ.get('EVENT_NAME', '')}` |",
+              f"| Channel | `{os.environ.get('TARGET_CHANNEL', 'live')}` |",
+              f"| DB generation | `{os.environ.get('DB_GEN', '-')}` |",
+              f"| Site fingerprint | `{(os.environ.get('SITE_FP') or '-')[:12]}` |",
+              f"| CDN commit (`data-cdn`) | `{(os.environ.get('CDN_HASH') or '-')[:12]}` (pushed: `{os.environ.get('SHOULD_PUSH_CDN')}`) |",
+              f"| Firebase Hosting deploy | `{os.environ.get('DEPLOY_OUTCOME')}` (needed: `{os.environ.get('SHOULD_DEPLOY')}`) |",
+              f"| Admin / Firestore rules | `{os.environ.get('ADMIN_OUTCOME')}` (admin: `{os.environ.get('SHOULD_DEPLOY_ADMIN')}`, rules: `{os.environ.get('SHOULD_DEPLOY_RULES')}`) |",
+          ]
+          if scrape:
+              lines.extend([
+                  f"| Scraper HTTP requests | `{scrape.get('http_requests', 0)}` |",
+                  f"| Matches updated / created | `{scrape.get('matches_updated', 0)}` |",
+                  f"| Scraper errors | `{scrape.get('errors', 0)}` |",
+              ])
+          if manifest:
+              timings = manifest.get("timings_s") or {}
+              lines.extend([
+                  f"| HTML pages built | `{manifest.get('total_html', 0)}` |",
+                  f"| Total build time | `{timings.get('total', '-')} s` |",
+              ])
+          Path(summary_path).open("a", encoding="utf-8").write("\n".join(lines) + "\n")
+          PY

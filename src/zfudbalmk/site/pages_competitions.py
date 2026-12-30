@@ -20,6 +20,7 @@ from ..stats.default_round import seleccionar_jornada_por_defecto_hub
 from ..text.minutes import calcular_minuto_sort, formatear_minuto_partido
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
+from .calendars import render_cal_subscribe_widget
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
@@ -688,7 +689,7 @@ def _construir_cuadro_copa_html(
         has_pen = has_score and pl is not None and pv is not None
         pid = row_m.get("id_partido")
         pid_s = str(pid) if pid is not None else ""
-        has_link = bool(pid_s) and not is_prog and (not is_canc or is_ofic) and pid_s in ctx.generated_match_ids
+        has_link = bool(pid_s) and (not is_canc or is_ofic) and pid_s in ctx.generated_match_ids
 
         winner_side: str | None = None
         if has_score:
@@ -1048,7 +1049,7 @@ def render_competition_pages(
             )
             time_block = f'<div class="comp-hub-match-time">{date_html}{stad_html}</div>' if (date_html or stad_html) else ""
 
-            is_clickable = not is_ph and not is_sched and not is_canc and pid_s in ctx.generated_match_ids
+            is_clickable = not is_ph and not is_canc and pid_s in ctx.generated_match_ids
             w_cls = "comp-hub-match-row clickable" if is_clickable else "comp-hub-match-row"
             inner = (
                 f"{time_block}"
@@ -1591,6 +1592,7 @@ def render_competition_pages(
                     "fecha": p.get("fecha"),
                     "hora": hora_limpia,
                     "es_programado": is_sched,
+                    "has_page": bool(pid) and str(pid) in ctx.generated_match_ids,
                     "es_cancelado": is_canc,
                     "es_resultado_oficial": is_off,
                     "goles_local": goles_local_list,
@@ -1733,12 +1735,18 @@ def render_competition_pages(
         has_standings=has_standings_sub, has_scorers=has_scorers_sub,
         has_cards=has_cards_sub, has_goalkeepers=has_goalkeepers_sub,
     )
+    cal_sub_hub = (
+        render_cal_subscribe_widget(f"assets/cal/{comp_id}.ics", path_to_root="..", compact=True)
+        if ctemp == ctx.temporada_actual
+        else ""
+    )
     left_col = (
         '<div class="comp-hub-left-col">'
         '<div class="comp-hub-section-header">'
         f'<a href="{escape_html_attr(nombre_archivo_partidos)}" class="comp-hub-title-link">'
         f'<h3 class="comp-hub-section-title">{t_html(ctx, "schedule_title")}</h3></a>'
         f'<a href="{escape_html_attr(nombre_archivo_partidos)}" class="comp-hub-see-all-link">{t_html(ctx, "all_results_link")} &gt;</a>'
+        f"{cal_sub_hub}"
         f'<button id="comp-hub-share-btn" class="comp-hub-share-btn">{_SHARE_SVG_HUB}{t_html(ctx, "share_round")}</button>'
         "</div>"
         '<div class="comp-hub-schedule-nav">'

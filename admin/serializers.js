@@ -641,6 +641,214 @@
     return renderPersonLinksExclude(doc);
   }
 
+  /* 12. gradovi.txt */
+  function parseGradovi(raw) {
+    const tnl = countTrailingNewlines(raw);
+    const lines = splitLinesPython(raw);
+    const entries = [];
+    for (let i = 1; i < lines.length; i += 1) {
+      const row = parseCsvRow(lines[i]);
+      if (!row.length || !row[0].trim()) continue;
+      const mk = row[0].trim();
+      entries.push({
+        mk,
+        sq: row.length > 1 && row[1].trim() ? row[1].trim() : mk,
+        es: row.length > 2 && row[2].trim() ? row[2].trim() : mk,
+        en: row.length > 3 && row[3].trim() ? row[3].trim() : mk,
+      });
+    }
+    return { entries, trailingNewlines: raw ? tnl : 0 };
+  }
+
+  function renderGradovi(doc) {
+    const lines = ["mk,sq,es,en"];
+    for (const e of doc.entries) {
+      lines.push(
+        `${csvQuoteMinimal(e.mk)},${csvQuoteMinimal(e.sq)},${csvQuoteMinimal(e.es)},${csvQuoteMinimal(e.en)}`
+      );
+    }
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function applyGradoviIntent(raw, intent) {
+    const doc = parseGradovi(raw || "mk,sq,es,en\n");
+    const mk = String(intent.mk || "").trim();
+    if (!mk) throw new Error("El campo 'mk' no puede estar vacío.");
+    const op = intent.op || "upsert";
+    const existed = doc.entries.some((e) => e.mk === mk);
+    if (op === "delete") {
+      if (!existed) throw new Error(`Conflicto: '${mk}' ya no existe en gradovi.txt.`);
+      doc.entries = doc.entries.filter((e) => e.mk !== mk);
+    } else if (op === "upsert") {
+      const sq = String(intent.sq || "").trim();
+      const es = String(intent.es || "").trim();
+      const en = String(intent.en || "").trim();
+      if (!sq || !es || !en) throw new Error("Debes rellenar sq, es y en.");
+      let updated = false;
+      const next = [];
+      for (const e of doc.entries) {
+        if (e.mk === mk) {
+          if (!updated) {
+            next.push({ mk, sq, es, en });
+            updated = true;
+          }
+        } else {
+          next.push(e);
+        }
+      }
+      if (!updated) next.push({ mk, sq, es, en });
+      doc.entries = next;
+    } else {
+      throw new Error(`Operación no soportada para gradovi.txt: ${op}`);
+    }
+    return renderGradovi(doc);
+  }
+
+  /* 13. club_continuity.txt */
+  function parseClubContinuity(raw) {
+    const tnl = countTrailingNewlines(raw);
+    const lines = splitLinesPython(raw);
+    const entries = [];
+    for (let i = 1; i < lines.length; i += 1) {
+      const trimmed = lines[i].trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const row = parseCsvRow(lines[i]);
+      if (row.length >= 3 && row[0].trim() && row[1].trim()) {
+        entries.push({
+          old_name: row[0].trim(),
+          new_name: row[1].trim(),
+          season_from: row[2].trim(),
+        });
+      }
+    }
+    return { entries, trailingNewlines: raw ? tnl : 0 };
+  }
+
+  function renderClubContinuity(doc) {
+    const lines = ["old_name,new_name,season_from"];
+    for (const e of doc.entries) {
+      lines.push(
+        `${csvQuoteAlways(e.old_name)},${csvQuoteAlways(e.new_name)},${csvQuoteAlways(e.season_from)}`
+      );
+    }
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function applyClubContinuityIntent(raw, intent) {
+    const doc = parseClubContinuity(raw || "old_name,new_name,season_from\n");
+    const oldNm = String(intent.old_name || "").trim();
+    if (!oldNm) throw new Error("El campo 'old_name' no puede estar vacío.");
+    const op = intent.op || "upsert";
+    const existed = doc.entries.some((e) => e.old_name === oldNm);
+    if (op === "delete") {
+      if (!existed) throw new Error(`Conflicto: '${oldNm}' ya no existe en club_continuity.txt.`);
+      doc.entries = doc.entries.filter((e) => e.old_name !== oldNm);
+    } else if (op === "upsert") {
+      const newNm = String(intent.new_name || "").trim();
+      const sFrom = String(intent.season_from || "").trim();
+      if (!newNm || !sFrom) throw new Error("Debes indicar club nuevo y temporada.");
+      let updated = false;
+      const next = [];
+      for (const e of doc.entries) {
+        if (e.old_name === oldNm) {
+          if (!updated) {
+            next.push({ old_name: oldNm, new_name: newNm, season_from: sFrom });
+            updated = true;
+          }
+        } else {
+          next.push(e);
+        }
+      }
+      if (!updated) next.push({ old_name: oldNm, new_name: newNm, season_from: sFrom });
+      doc.entries = next;
+    } else {
+      throw new Error(`Operación no soportada para club_continuity.txt: ${op}`);
+    }
+    return renderClubContinuity(doc);
+  }
+
+  /* 14. classification_styles.txt */
+  function parseClassificationStyles(raw) {
+    const tnl = countTrailingNewlines(raw);
+    const lines = splitLinesPython(raw);
+    const sections = [];
+    let cur = null;
+    for (const line of lines) {
+      const s = line.trim();
+      if (!s || s.startsWith("#")) continue;
+      if (s.startsWith("[COMPETICION:") && s.endsWith("]")) {
+        if (cur) sections.push(cur);
+        cur = { competicion: s.slice("[COMPETICION:".length, -1).trim(), rules: [] };
+      } else if (cur) {
+        const parts = s.split(",").map((p) => p.trim());
+        if (parts.length >= 3 && /^\d+$/.test(parts[0])) {
+          cur.rules.push({ puesto: parseInt(parts[0], 10), color: parts[1], texto_key: parts[2] });
+        }
+      }
+    }
+    if (cur) sections.push(cur);
+    return { sections, trailingNewlines: raw ? tnl : 0 };
+  }
+
+  function renderClassificationStyles(doc) {
+    const blocks = [];
+    for (const sec of doc.sections) {
+      if (!sec.rules || !sec.rules.length) continue;
+      const sorted = sec.rules.slice().sort((a, b) => a.puesto - b.puesto);
+      const lines = [`[COMPETICION: ${sec.competicion}]`];
+      for (const r of sorted) {
+        lines.push(`${r.puesto},${r.color},${r.texto_key}`);
+      }
+      blocks.push(lines.join("\n"));
+    }
+    const body = blocks.join("\n\n");
+    return doc.trailingNewlines > 0 ? body + "\n".repeat(doc.trailingNewlines) : body;
+  }
+
+  function applyClassificationStylesIntent(raw, intent) {
+    const doc = parseClassificationStyles(raw || "");
+    const comp = String(intent.competicion || "").trim();
+    const pos = parseInt(String(intent.puesto), 10);
+    if (!comp || !Number.isInteger(pos) || pos < 1) {
+      throw new Error("Competición y puesto (>= 1) son obligatorios.");
+    }
+    const op = intent.op || "upsert";
+    let found = false;
+    const nextSections = [];
+    for (const sec of doc.sections) {
+      if (sec.competicion === comp) {
+        found = true;
+        const existed = sec.rules.some((r) => r.puesto === pos);
+        if (op === "delete" && !existed) {
+          throw new Error(`Conflicto: el puesto ${pos} en '${comp}' ya no existe.`);
+        }
+        const filtered = sec.rules.filter((r) => r.puesto !== pos);
+        if (op === "upsert") {
+          const color = String(intent.color || "").trim();
+          const tkey = String(intent.texto_key || "").trim();
+          if (!color || !tkey) throw new Error("Color y clave de leyenda son obligatorios.");
+          filtered.push({ puesto: pos, color, texto_key: tkey });
+        }
+        if (filtered.length) {
+          nextSections.push({ competicion: comp, rules: filtered });
+        }
+      } else {
+        nextSections.push(sec);
+      }
+    }
+    if (!found) {
+      if (op === "delete") {
+        throw new Error(`Conflicto: la sección '${comp}' ya no existe.`);
+      }
+      const color = String(intent.color || "").trim();
+      const tkey = String(intent.texto_key || "").trim();
+      if (!color || !tkey) throw new Error("Color y clave de leyenda son obligatorios.");
+      nextSections.push({ competicion: comp, rules: [{ puesto: pos, color, texto_key: tkey }] });
+    }
+    doc.sections = nextSections;
+    return renderClassificationStyles(doc);
+  }
+
   function applyIntentToText(path, currentText, intent) {
     if (path === "official_results.txt") return applyOfficialResultIntent(currentText, intent);
     if (path === "penalty_results.txt") return applyPenaltyResultIntent(currentText, intent);
@@ -653,6 +861,9 @@
     if (path === "entity_corrections.txt") return applyEntityCorrectionIntent(currentText, intent);
     if (path === "rangos_ids.txt") return applyRangosIdsIntent(currentText, intent);
     if (path === "person_links_exclude.txt") return applyPersonLinksExcludeIntent(currentText, intent);
+    if (path === "gradovi.txt") return applyGradoviIntent(currentText, intent);
+    if (path === "club_continuity.txt") return applyClubContinuityIntent(currentText, intent);
+    if (path === "classification_styles.txt") return applyClassificationStylesIntent(currentText, intent);
     if (path.startsWith("overrides/matches/") || path.startsWith("overrides/manual_matches/")) {
       if (intent.op === "delete") {
         if (currentText === null) {
@@ -699,6 +910,15 @@
     parsePersonLinksExclude,
     renderPersonLinksExclude,
     applyPersonLinksExcludeIntent,
+    parseGradovi,
+    renderGradovi,
+    applyGradoviIntent,
+    parseClubContinuity,
+    renderClubContinuity,
+    applyClubContinuityIntent,
+    parseClassificationStyles,
+    renderClassificationStyles,
+    applyClassificationStylesIntent,
     applyIntentToText,
   };
 });

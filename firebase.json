@@ -60,6 +60,32 @@
     ],
     "headers": [
       {
+        "source": "**",
+        "headers": [
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "strict-origin-when-cross-origin"
+          },
+          {
+            "key": "Permissions-Policy",
+            "value": "camera=(), microphone=(), geolocation=()"
+          }
+        ]
+      },
+      {
+        "source": "**/*.html",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=300, stale-while-revalidate=3600"
+          }
+        ]
+      },
+      {
         "source": "/assets/style.css",
         "headers": [
           {
@@ -70,6 +96,15 @@
       },
       {
         "source": "/assets/script.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=14400, stale-while-revalidate=86400"
+          }
+        ]
+      },
+      {
+        "source": "/assets/snapshots.js",
         "headers": [
           {
             "key": "Cache-Control",
@@ -110,6 +145,19 @@
           {
             "key": "Cache-Control",
             "value": "public, max-age=300, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/assets/cal/**",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "text/calendar; charset=utf-8"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=1800, stale-while-revalidate=3600"
           }
         ]
       },
@@ -190,20 +238,11 @@
         ]
       },
       {
-        "source": "/assets/logos/**",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "public, max-age=2592000"
-          }
-        ]
-      },
-      {
         "source": "/admin/**",
         "headers": [
           {
             "key": "Content-Security-Policy",
-            "value": "default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: https://cdn.jsdelivr.net; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            "value": "default-src 'self'; connect-src 'self' https://api.github.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; img-src 'self' data: https://cdn.jsdelivr.net https://lh3.googleusercontent.com; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self'; frame-src https://zfudbalmk-mmm.firebaseapp.com https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
           },
           {
             "key": "X-Robots-Tag",

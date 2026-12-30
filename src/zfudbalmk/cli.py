@@ -24,7 +24,7 @@ from .overrides import export_json_schemas, validate_project
 from .pipeline import run_pipeline
 from .scraper.runner import ScrapeOptions, run_scrape
 from .scraper.state_machine import IdRange
-from .site import BuildOptions, build_site, inject_cdn_search_url
+from .site import BuildOptions, build_site, inject_cdn_cmp_base_url, inject_cdn_search_url
 from .stats import run_stats
 
 
@@ -280,8 +280,21 @@ def _cmd_build(args: argparse.Namespace) -> int:
 
 def _cmd_inject_cdn(args: argparse.Namespace) -> int:
     replaced = inject_cdn_search_url(Path(args.script), args.url)
-    print(json.dumps({"script": str(args.script), "url": args.url, "replaced": replaced}, indent=2))
-    return 0 if replaced else 1
+    cmp_replaced: bool | None = None
+    if args.cmp_script and args.cmp_url:
+        cmp_replaced = inject_cdn_cmp_base_url(Path(args.cmp_script), args.cmp_url)
+    payload: dict[str, object] = {
+        "script": str(args.script),
+        "url": args.url,
+        "replaced": replaced,
+    }
+    if cmp_replaced is not None:
+        payload["cmp_script"] = str(args.cmp_script)
+        payload["cmp_url"] = args.cmp_url
+        payload["cmp_replaced"] = cmp_replaced
+    print(json.dumps(payload, indent=2))
+    ok = replaced and (cmp_replaced is None or cmp_replaced)
+    return 0 if ok else 1
 
 
 def _cmd_build_admin(args: argparse.Namespace) -> int:
@@ -477,9 +490,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_fb.add_argument("--allow-missing", action="store_true", help="Exit 0 with empty data on missing/disabled Firestore")
     p_fb.set_defaults(func=_cmd_fetch_private_bio)
 
-    p_cdn = sub.add_parser("inject-cdn", help="Replace __CDN_SEARCH_DATA_URL__ in built script.js")
+    p_cdn = sub.add_parser("inject-cdn", help="Replace CDN URL placeholders in built JS assets")
     p_cdn.add_argument("--script", default="docs/assets/script.js")
     p_cdn.add_argument("--url", required=True)
+    p_cdn.add_argument("--cmp-script", default=None, help="Optional built player-compare.js path")
+    p_cdn.add_argument("--cmp-url", default=None, help="Optional jsDelivr base URL for comparator JSONs")
     p_cdn.set_defaults(func=_cmd_inject_cdn)
 
     p_ba = sub.add_parser(

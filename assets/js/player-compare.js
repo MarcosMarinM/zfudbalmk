@@ -48,6 +48,8 @@
       appsShort: "нат.",
       goalsShort: "гол.",
       historyTitle: "Историја на натпревари",
+      freqPeersHdr: "Најчести ривалки и соиграчки",
+      topPlayersHdr: "Најмногу настапи",
     },
     sq: {
       pickPlaceholder: "Zgjidh një lojtare për krahasim...",
@@ -90,6 +92,8 @@
       appsShort: "nd.",
       goalsShort: "g.",
       historyTitle: "Historiku i ndeshjeve",
+      freqPeersHdr: "Rivale dhe bashkëlojtare të shpeshta",
+      topPlayersHdr: "Më së shumti ndeshje",
     },
     es: {
       pickPlaceholder: "Buscar jugadora para comparar...",
@@ -132,6 +136,8 @@
       appsShort: "PJ",
       goalsShort: "G",
       historyTitle: "Historial de partidos",
+      freqPeersHdr: "Rivales y compañeras más frecuentes",
+      topPlayersHdr: "Más partidos",
     },
     en: {
       pickPlaceholder: "Search player to compare...",
@@ -174,6 +180,8 @@
       appsShort: "apps",
       goalsShort: "G",
       historyTitle: "Match history",
+      freqPeersHdr: "Most frequent opponents & teammates",
+      topPlayersHdr: "Most appearances",
     },
   };
 
@@ -183,6 +191,14 @@
   let matchesPromise = null;
   const bucketCache = new Map();
   const bucketPromises = new Map();
+  const CDN_CMP_BASE = "__CDN_CMP_BASE_URL__";
+
+  function resolveCmpBase(assetsBase) {
+    if (CDN_CMP_BASE.startsWith("http")) {
+      return { base: CDN_CMP_BASE.replace(/\/+$/, ""), isCdn: true };
+    }
+    return { base: `${assetsBase}/cmp`, isCdn: false };
+  }
 
   let activeCtx = null;
 
@@ -254,7 +270,8 @@
   async function loadIndex(assetsBase) {
     if (indexCache) return indexCache;
     if (!indexPromise) {
-      const url = `${assetsBase}/cmp/index.json${cacheVerQuery()}`;
+      const { base, isCdn } = resolveCmpBase(assetsBase);
+      const url = `${base}/index.json${isCdn ? "" : cacheVerQuery()}`;
       indexPromise = fetch(url)
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -284,7 +301,8 @@
   async function loadMatches(assetsBase) {
     if (matchesCache) return matchesCache;
     if (!matchesPromise) {
-      const url = `${assetsBase}/cmp/matches.json${cacheVerQuery()}`;
+      const { base, isCdn } = resolveCmpBase(assetsBase);
+      const url = `${base}/matches.json${isCdn ? "" : cacheVerQuery()}`;
       matchesPromise = fetch(url)
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -306,7 +324,8 @@
     if (bucketCache.has(bucketId)) return bucketCache.get(bucketId);
     if (!bucketPromises.has(bucketId)) {
       const pad = String(bucketId).padStart(2, "0");
-      const url = `${assetsBase}/cmp/b${pad}.json${cacheVerQuery()}`;
+      const { base, isCdn } = resolveCmpBase(assetsBase);
+      const url = `${base}/b${pad}.json${isCdn ? "" : cacheVerQuery()}`;
       const p = fetch(url)
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -811,13 +830,28 @@
       const tokens = normQ.split(/\s+/).filter(Boolean);
 
       let matchesList;
+      const peerMetaById = new Map();
+      let freqCount = 0;
       if (tokens.length === 0) {
-        // Default suggestions when focused empty: top players by apps (excluding self)
-        matchesList = idx.players
-          .filter((r) => r[0] !== playerAId)
+        // Prioritize frequent opponents & teammates of playerA, then fill with top-apps players
+        const picked = [];
+        const pickedIds = new Set([playerAId]);
+        const rawPeers = Array.isArray(playerA[9]) ? playerA[9] : [];
+        for (const pInfo of rawPeers) {
+          const otherRow = idx.byId.get(pInfo[0]);
+          if (otherRow && !pickedIds.has(otherRow[0])) {
+            picked.push(otherRow);
+            pickedIds.add(otherRow[0]);
+            peerMetaById.set(otherRow[0], { rivals: pInfo[1] || 0, team: pInfo[2] || 0 });
+          }
+        }
+        freqCount = picked.length;
+        const extras = idx.players
+          .filter((r) => !pickedIds.has(r[0]))
           .slice()
           .sort((a, b) => b[6] - a[6] || b[7] - a[7])
-          .slice(0, 14);
+          .slice(0, Math.max(4, 14 - freqCount));
+        matchesList = picked.concat(extras);
       } else {
         const scored = [];
         for (const r of idx.players) {
@@ -842,21 +876,34 @@
         return;
       }
 
-      state.dropdownEl.innerHTML = matchesList
-        .map((r, i) => {
-          const nm = playerLabel(r, lang);
-          const firstClub = r[8] && r[8].length ? idx.clubs[r[8][0]] : null;
-          const crest = firstClub
-            ? `<img class="mini-logo" src="${esc(firstClub[5])}" width="16" height="16" loading="lazy" alt="">`
-            : "";
-          const pos = r[5] ? `<span class="pcmp-opt-pos">${esc(r[5])}</span>` : "";
-          const meta = `${r[6]} ${t.appsShort} · ${r[7]} ${t.goalsShort}`;
-          return `<button type="button" class="pcmp-opt" role="option" aria-selected="false" data-pcmp-idx="${i}">
-            <span class="pcmp-opt-left">${crest}<span class="pcmp-opt-name">${esc(nm)}</span>${pos}</span>
-            <span class="pcmp-opt-meta">${esc(meta)}</span>
-          </button>`;
-        })
-        .join("");
+      const chunks = [];
+      matchesList.forEach((r, i) => {
+        if (tokens.length === 0 && freqCount > 0 && i === 0) {
+          chunks.push(`<div class="pcmp-opt-group-hdr">${esc(t.freqPeersHdr)}</div>`);
+        } else if (tokens.length === 0 && freqCount > 0 && i === freqCount) {
+          chunks.push(`<div class="pcmp-opt-group-hdr">${esc(t.topPlayersHdr)}</div>`);
+        }
+        const nm = playerLabel(r, lang);
+        const firstClub = r[8] && r[8].length ? idx.clubs[r[8][0]] : null;
+        const crest = firstClub
+          ? `<img class="mini-logo" src="${esc(firstClub[5])}" width="16" height="16" loading="lazy" alt="">`
+          : "";
+        const pos = r[5] ? `<span class="pcmp-opt-pos">${esc(r[5])}</span>` : "";
+        const pm = peerMetaById.get(r[0]);
+        let duelBadge = "";
+        if (pm) {
+          const dp = [];
+          if (pm.rivals > 0) dp.push(`${pm.rivals} vs`);
+          if (pm.team > 0) dp.push(`${pm.team} 🤝`);
+          if (dp.length) duelBadge = `<span class="pcmp-opt-duel">${esc(dp.join(" · "))}</span>`;
+        }
+        const meta = `${r[6]} ${t.appsShort} · ${r[7]} ${t.goalsShort}`;
+        chunks.push(`<button type="button" class="pcmp-opt" role="option" aria-selected="false" data-pcmp-idx="${i}">
+          <span class="pcmp-opt-left">${crest}<span class="pcmp-opt-name">${esc(nm)}</span>${pos}</span>
+          <span class="pcmp-opt-meta">${duelBadge}${esc(meta)}</span>
+        </button>`);
+      });
+      state.dropdownEl.innerHTML = chunks.join("");
 
       state.dropdownEl.querySelectorAll(".pcmp-opt").forEach((btn) => {
         btn.addEventListener("mousedown", (ev) => {

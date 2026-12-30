@@ -391,6 +391,41 @@
     return { ok: errors.length === 0, errors, warnings };
   }
 
+  function validateCity(data) {
+    const errors = [];
+    const warnings = [];
+    if (!String(data.mk || "").trim()) errors.push("Indica el nombre en macedonio (mk).");
+    if (!String(data.sq || "").trim()) errors.push("Indica el nombre en albanés (sq).");
+    if (!String(data.es || "").trim()) errors.push("Indica el nombre en español (es).");
+    if (!String(data.en || "").trim()) errors.push("Indica el nombre en inglés (en).");
+    return { ok: errors.length === 0, errors, warnings };
+  }
+
+  function validateClubContinuity(data) {
+    const errors = [];
+    const warnings = [];
+    const oldNm = String(data.old_name || "").trim();
+    const newNm = String(data.new_name || "").trim();
+    const sFrom = String(data.season_from || "").trim();
+    if (!oldNm) errors.push("Indica el nombre anterior del club.");
+    if (!newNm) errors.push("Indica el nombre nuevo del club.");
+    if (oldNm && newNm && oldNm === newNm) errors.push("El nombre anterior y el nuevo no pueden coincidir.");
+    if (!/^\d{2}\/\d{2}$/.test(sFrom)) errors.push("La temporada debe tener formato AA/AA (p. ej. 24/25).");
+    return { ok: errors.length === 0, errors, warnings };
+  }
+
+  function validateClassificationStyle(data) {
+    const errors = [];
+    const warnings = [];
+    if (!String(data.competicion || "").trim()) errors.push("Indica la competición y temporada (ej. Прва ЖФЛ 26/27).");
+    if (!isIntInRange(data.puesto, 1, 30)) errors.push("El puesto debe ser un entero entre 1 y 30.");
+    if (!/^#[0-9a-fA-F]{6}$/.test(String(data.color || "").trim())) {
+      errors.push("El color debe ser hexadecimal #RRGGBB (ej. #008000).");
+    }
+    if (!String(data.texto_key || "").trim()) errors.push("Indica la clave de leyenda (ej. legend_champions_league).");
+    return { ok: errors.length === 0, errors, warnings };
+  }
+
   return {
     RE_DATE,
     RE_TIME,
@@ -407,5 +442,8 @@
     validateEntityCorrection: validateQuadCorrection,
     validateIdRange,
     validatePersonLinkExclude,
+    validateCity,
+    validateClubContinuity,
+    validateClassificationStyle,
   };
 });

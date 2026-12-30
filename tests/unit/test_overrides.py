@@ -178,8 +178,13 @@ def test_exported_schemas_up_to_date(tmp_path: Path) -> None:
     assert json.loads(repo_s2.read_text(encoding="utf-8")) == json.loads(p2.read_text(encoding="utf-8"))
 
 
-def test_load_overrides_empty_repo() -> None:
+def test_load_overrides_repo() -> None:
     bundle = load_overrides(REPO_ROOT / "overrides")
     assert bundle.load_errors == []
-    assert bundle.match_overrides == {}
+    assert "4426319" in bundle.match_overrides
+    assert "12755" in bundle.match_overrides
+    assert bundle.match_overrides["4426319"].match is not None
+    assert bundle.match_overrides["4426319"].match.estadio == "Игралиште „Филип Лазаревски“ (Струмица)"
+    assert bundle.match_overrides["12755"].match is not None
+    assert bundle.match_overrides["12755"].match.estadio == "Стадион „АС Јунајтед“ (Струга)"
     assert bundle.manual_matches == {}

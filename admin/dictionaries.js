@@ -64,6 +64,9 @@
           entity_corrections: Array.isArray(data.entity_corrections) ? data.entity_corrections : [],
           rangos_ids: Array.isArray(data.rangos_ids) ? data.rangos_ids : [],
           person_links_exclude: Array.isArray(data.person_links_exclude) ? data.person_links_exclude : [],
+          gradovi: Array.isArray(data.gradovi) ? data.gradovi : [],
+          club_continuity: Array.isArray(data.club_continuity) ? data.club_continuity : [],
+          classification_styles: Array.isArray(data.classification_styles) ? data.classification_styles : [],
         };
         updateCounts();
         renderActiveSubtab();
@@ -87,6 +90,9 @@
       ["dict-cnt-entities", dictData.entity_corrections.length],
       ["dict-cnt-ranges", dictData.rangos_ids.length],
       ["dict-cnt-ple", dictData.person_links_exclude.length],
+      ["dict-cnt-cities", dictData.gradovi.length],
+      ["dict-cnt-cc", dictData.club_continuity.length],
+      ["dict-cnt-cs", dictData.classification_styles.length],
     ];
     for (const [id, cnt] of map) {
       const node = $(id);
@@ -102,7 +108,7 @@
         btn.classList.toggle("active", btn.getAttribute("data-dsub") === name);
       }
     }
-    for (const key of ["conversions", "names", "entities", "ranges", "ple"]) {
+    for (const key of ["conversions", "names", "entities", "ranges", "ple", "cities", "continuity", "styles"]) {
       const sec = $(`dsub-${key}`);
       if (sec) sec.classList.toggle("hidden", key !== name);
     }
@@ -116,6 +122,9 @@
     else if (activeSubtab === "entities") renderEntitiesTable();
     else if (activeSubtab === "ranges") renderRangesTable();
     else if (activeSubtab === "ple") renderPleTable();
+    else if (activeSubtab === "cities") renderCitiesTable();
+    else if (activeSubtab === "continuity") renderContinuityTable();
+    else if (activeSubtab === "styles") renderStylesTable();
   }
 
   function renderConversionsTable() {
@@ -306,6 +315,133 @@
     }
   }
 
+  function renderCitiesTable() {
+    const q = ($("dg-search").value || "").trim().toLowerCase();
+    const all = dictData.gradovi;
+    const filtered = q
+      ? all.filter((r) =>
+          [r.mk, r.sq, r.es, r.en].some((v) => String(v || "").toLowerCase().includes(q))
+        )
+      : all;
+    const slice = filtered.slice(0, MAX_VISIBLE_ROWS);
+    $("dg-count").textContent =
+      filtered.length > MAX_VISIBLE_ROWS
+        ? `Mostrando ${slice.length} de ${filtered.length} coincidencias (${all.length} totales).`
+        : `${filtered.length} de ${all.length} ciudades`;
+    const tbody = $("dg-tbody");
+    clearNode(tbody);
+    for (const row of slice) {
+      const btnEdit = el("button", { type: "button", class: "btn btn-sm", text: "Editar" });
+      btnEdit.addEventListener("click", () => {
+        $("dg-mk").value = row.mk;
+        $("dg-sq").value = row.sq;
+        $("dg-es").value = row.es;
+        $("dg-en").value = row.en;
+        $("dg-sq").focus();
+      });
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        deps.prepareCommit(
+          [{ path: "gradovi.txt", intent: { op: "delete", mk: row.mk } }],
+          `admin: remove city "${row.mk}"`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { text: row.mk }),
+          el("td", { text: row.sq }),
+          el("td", { text: row.es }),
+          el("td", { text: row.en }),
+          el("td", { class: "row-inline" }, [btnEdit, btnDel]),
+        ])
+      );
+    }
+  }
+
+  function renderContinuityTable() {
+    const all = dictData.club_continuity;
+    $("dcc-count").textContent = `${all.length} reglas de continuidad`;
+    const tbody = $("dcc-tbody");
+    clearNode(tbody);
+    for (const row of all) {
+      const btnEdit = el("button", { type: "button", class: "btn btn-sm", text: "Editar" });
+      btnEdit.addEventListener("click", () => {
+        $("dcc-old").value = row.old_name;
+        $("dcc-new").value = row.new_name;
+        $("dcc-season").value = row.season_from;
+        $("dcc-new").focus();
+      });
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        deps.prepareCommit(
+          [{ path: "club_continuity.txt", intent: { op: "delete", old_name: row.old_name } }],
+          `admin: remove club continuity "${row.old_name}"`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { text: row.old_name }),
+          el("td", { text: row.new_name }),
+          el("td", { text: row.season_from }),
+          el("td", { class: "row-inline" }, [btnEdit, btnDel]),
+        ])
+      );
+    }
+  }
+
+  function renderStylesTable() {
+    const q = ($("dcs-search").value || "").trim().toLowerCase();
+    const all = dictData.classification_styles.slice().reverse();
+    const filtered = q
+      ? all.filter(
+          (r) =>
+            String(r.competicion || "").toLowerCase().includes(q) ||
+            String(r.texto_key || "").toLowerCase().includes(q)
+        )
+      : all;
+    $("dcs-count").textContent = `${filtered.length} de ${all.length} franjas`;
+    const tbody = $("dcs-tbody");
+    clearNode(tbody);
+    for (const row of filtered) {
+      const btnEdit = el("button", { type: "button", class: "btn btn-sm", text: "Editar" });
+      btnEdit.addEventListener("click", () => {
+        $("dcs-comp").value = row.competicion;
+        $("dcs-pos").value = String(row.puesto);
+        $("dcs-color").value = row.color;
+        $("dcs-key").value = row.texto_key;
+        $("dcs-pos").focus();
+      });
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        deps.prepareCommit(
+          [
+            {
+              path: "classification_styles.txt",
+              intent: { op: "delete", competicion: row.competicion, puesto: row.puesto },
+            },
+          ],
+          `admin: remove table zone ${row.competicion} pos ${row.puesto}`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      const swatch = el("span", {
+        text: row.color,
+        style: `display:inline-block;padding:1px 7px;border-radius:4px;background:${row.color};color:#fff;font-size:0.78rem;`,
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { text: row.competicion }),
+          el("td", { class: "num", text: row.puesto }),
+          el("td", null, [swatch]),
+          el("td", { text: row.texto_key }),
+          el("td", { class: "row-inline" }, [btnEdit, btnDel]),
+        ])
+      );
+    }
+  }
+
   function bindEventsOnce() {
     if (bound) return;
     bound = true;
@@ -321,6 +457,8 @@
     $("dn-search").addEventListener("input", renderNamesTable);
     $("de-search").addEventListener("input", renderEntitiesTable);
     $("dr-search").addEventListener("input", renderRangesTable);
+    $("dg-search").addEventListener("input", renderCitiesTable);
+    $("dcs-search").addEventListener("input", renderStylesTable);
 
     $("btn-dn-copy-sq").addEventListener("click", () => {
       const sq = $("dn-sq").value.trim();
@@ -402,6 +540,53 @@
       deps.prepareCommit(
         [{ path: "person_links_exclude.txt", intent: { op: "upsert", ...data } }],
         `admin: exclude cross-role link "${data.nombre_mk}" (${data.pair_type})`,
+        val
+      );
+    });
+
+    $("form-dict-city").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const data = {
+        mk: $("dg-mk").value.trim(),
+        sq: $("dg-sq").value.trim(),
+        es: $("dg-es").value.trim(),
+        en: $("dg-en").value.trim(),
+      };
+      const val = Validators.validateCity(data);
+      deps.prepareCommit(
+        [{ path: "gradovi.txt", intent: { op: "upsert", ...data } }],
+        `admin: set city translation "${data.mk}"`,
+        val
+      );
+    });
+
+    $("form-dict-cc").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const data = {
+        old_name: $("dcc-old").value.trim(),
+        new_name: $("dcc-new").value.trim(),
+        season_from: $("dcc-season").value.trim(),
+      };
+      const val = Validators.validateClubContinuity(data);
+      deps.prepareCommit(
+        [{ path: "club_continuity.txt", intent: { op: "upsert", ...data } }],
+        `admin: set club continuity "${data.old_name}" -> "${data.new_name}" (${data.season_from})`,
+        val
+      );
+    });
+
+    $("form-dict-cs").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const data = {
+        competicion: $("dcs-comp").value.trim(),
+        puesto: Number($("dcs-pos").value),
+        color: $("dcs-color").value.trim(),
+        texto_key: $("dcs-key").value,
+      };
+      const val = Validators.validateClassificationStyle(data);
+      deps.prepareCommit(
+        [{ path: "classification_styles.txt", intent: { op: "upsert", ...data } }],
+        `admin: set table zone ${data.competicion} pos ${data.puesto}`,
         val
       );
     });

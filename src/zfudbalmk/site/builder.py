@@ -15,6 +15,7 @@ from ..clock import Clock
 from ..pipeline import run_pipeline
 from ..stats import run_stats
 from .assets import export_static_assets, write_player_compare_data, write_search_data
+from .calendars import write_ics_calendars
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import compact_html_whitespace
 from .fingerprint import compute_site_fingerprint
@@ -37,6 +38,7 @@ from .pages_root import (
     render_archive_page,
     render_index_page,
     render_players_page,
+    render_schedule_page,
     render_teams_page,
 )
 from .pages_teams import (
@@ -123,6 +125,7 @@ class BuildReport:
     total_html: int = 0
     site_fingerprint: str = ""
     search_data_sha256: str | None = None
+    cmp_data_sha256: str | None = None
     fingerprinted_files: int = 0
     linkcheck: LinkCheckReport | None = None
 
@@ -134,6 +137,7 @@ class BuildReport:
             "total_html": self.total_html,
             "site_fingerprint": self.site_fingerprint,
             "search_data_sha256": self.search_data_sha256,
+            "cmp_data_sha256": self.cmp_data_sha256,
             "fingerprinted_files": self.fingerprinted_files,
             "linkcheck": self.linkcheck.to_dict() if self.linkcheck is not None else None,
         }
@@ -200,12 +204,14 @@ def build_site(opts: BuildOptions) -> BuildReport:
     team_shared = build_team_shared_data(ctx)
     write_search_data(ctx, out_dir)
     write_player_compare_data(ctx, out_dir)
+    write_ics_calendars(ctx, out_dir)
     report.timings_s["context_and_search"] = time.perf_counter() - t0
 
     # 5. Render root pages, competition pages, and redirect stubs in main process (~2s)
     t0 = time.perf_counter()
     root_pages: list[tuple[str, str]] = [
         ("index.html", render_index_page(ctx)),
+        (f"{ARCHIVOS['partidos']}.html", render_schedule_page(ctx)),
         (f"{ARCHIVOS['archive']}.html", render_archive_page(ctx)),
         (f"{ARCHIVOS['teams']}.html", render_teams_page(ctx)),
         (f"{ARCHIVOS['players']}.html", render_players_page(ctx)),
@@ -309,6 +315,7 @@ def build_site(opts: BuildOptions) -> BuildReport:
     fp = compute_site_fingerprint(out_dir)
     report.site_fingerprint = fp.site_fingerprint
     report.search_data_sha256 = fp.search_data_sha256
+    report.cmp_data_sha256 = fp.cmp_data_sha256
     report.fingerprinted_files = fp.file_count
     report.timings_s["fingerprint"] = time.perf_counter() - t0
 

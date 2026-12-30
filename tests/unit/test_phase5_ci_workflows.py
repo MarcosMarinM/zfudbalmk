@@ -57,11 +57,18 @@ def test_firebase_json_headers_and_redirects() -> None:
     assert admin_redirects[0]["type"] == 302
 
     headers_by_src = {h["source"]: h["headers"] for h in hosting["headers"]}
+    assert "**" in headers_by_src
+    assert "**/*.html" in headers_by_src
     assert "/assets/style.css" in headers_by_src
     assert "/assets/script.js" in headers_by_src
+    assert "/assets/snapshots.js" in headers_by_src
     assert "/assets/build-meta.js" in headers_by_src
+    assert "/assets/cal/**" in headers_by_src
     assert "/favicon.png" in headers_by_src
-    assert "/assets/logos/**" in headers_by_src
+
+    sec_hdrs = {x["key"]: x["value"] for x in headers_by_src["**"]}
+    assert sec_hdrs["X-Content-Type-Options"] == "nosniff"
+    assert "Referrer-Policy" in sec_hdrs
 
     bm_cc = {x["key"]: x["value"] for x in headers_by_src["/assets/build-meta.js"]}["Cache-Control"]
     assert "max-age=300" in bm_cc

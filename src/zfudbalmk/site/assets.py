@@ -53,18 +53,17 @@ def copiar_logos_compartidos(
     out_dir: Path,
     mapa_nombres_latinos: Mapping[str, str] | None = None,
 ) -> tuple[set[str], set[str]]:
-    """Copy shared club logos into `out_dir/assets/logos/` and index 64px thumbnails."""
+    """Index available club logos in `Logos/` and `Logos/64/` without duplicating them into Firebase Hosting.
+
+    All club logos are served directly from jsDelivr CDN (with CORS `*` for Canvas PNG snapshots),
+    so we remove any stale `out_dir/assets/logos/` directory to save Spark storage and deploy bandwidth.
+    """
     logos_src = root_dir / "Logos"
     logos_dst = out_dir / "assets" / "logos"
-    logos_dst.mkdir(parents=True, exist_ok=True)
+    if logos_dst.is_dir():
+        shutil.rmtree(logos_dst)
 
-    for stale in logos_dst.glob("*.webp"):
-        stale.unlink()
-    stale_64 = logos_dst / "64"
-    if stale_64.is_dir():
-        shutil.rmtree(stale_64)
-
-    slugs_copied: set[str] = set()
+    slugs_indexed: set[str] = set()
     if logos_src.is_dir():
         for src_file in sorted(logos_src.glob("*.webp")):
             orig_name = src_file.name
@@ -73,14 +72,13 @@ def copiar_logos_compartidos(
             else:
                 slug = generar_id_seguro(src_file.stem, mapa_nombres_latinos) or src_file.stem
                 dst_name = f"{slug}.webp"
-            shutil.copy2(src_file, logos_dst / dst_name)
-            slugs_copied.add(dst_name)
+            slugs_indexed.add(dst_name)
 
     logos_64_dir = logos_src / "64"
     logos_64_existing: set[str] = (
         {p.name for p in logos_64_dir.glob("*.webp")} if logos_64_dir.is_dir() else set()
     )
-    return slugs_copied, logos_64_existing
+    return slugs_indexed, logos_64_existing
 
 
 def export_static_assets(
@@ -90,6 +88,7 @@ def export_static_assets(
     *,
     mapa_nombres_latinos: Mapping[str, str] | None = None,
     cdn_search_url: str | None = None,
+    cdn_cmp_base_url: str | None = None,
     minify: bool = True,
 ) -> tuple[set[str], set[str]]:
     """Write style.css, script.js, build-meta.js, favicon.png, and shared logos to out_dir."""
@@ -112,6 +111,13 @@ def export_static_assets(
     (assets_out / "script.js").write_bytes(js_out.encode("utf-8"))
     (assets_out / "build-meta.js").write_bytes(render_build_meta_js(clock).encode("utf-8"))
 
+    # Lazy-loaded Canvas PNG snapshot generator
+    snap_js_src = root_dir / "assets" / "js" / "snapshots.js"
+    if snap_js_src.is_file():
+        s_raw = snap_js_src.read_text(encoding="utf-8")
+        s_out = (str(rjsmin.jsmin(s_raw)) + "\n") if minify else (s_raw.rstrip("\n") + "\n")
+        (assets_out / "snapshots.js").write_bytes(s_out.encode("utf-8"))
+
     # Lazy-loaded player bio contribution widget + Macedonian cities catalog (from gradovi.txt)
     contrib_js_src = root_dir / "assets" / "js" / "player-contribute.js"
     if contrib_js_src.is_file():
@@ -123,6 +129,8 @@ def export_static_assets(
     compare_js_src = root_dir / "assets" / "js" / "player-compare.js"
     if compare_js_src.is_file():
         cmp_raw = compare_js_src.read_text(encoding="utf-8")
+        if cdn_cmp_base_url is not None:
+            cmp_raw = cmp_raw.replace("__CDN_CMP_BASE_URL__", cdn_cmp_base_url)
         cmp_out = (str(rjsmin.jsmin(cmp_raw)) + "\n") if minify else (cmp_raw.rstrip("\n") + "\n")
         (assets_out / "player-compare.js").write_bytes(cmp_out.encode("utf-8"))
 
@@ -563,6 +571,37 @@ def write_player_compare_data(ctx: SiteContext, out_dir: Path) -> dict[str, int]
         for pid_s in b_dict:
             b_dict[pid_s].sort(key=lambda r: r[0])
 
+    # 5b. Compute top frequent rivals & teammates per player (for smart comparator suggestions)
+    # Group appearances by match_idx -> list of (pid, side)
+    apps_by_midx: dict[int, list[tuple[str, int]]] = defaultdict(list)
+    for b_dict in buckets:
+        for pid_s, p_rows in b_dict.items():
+            for r in p_rows:
+                apps_by_midx[r[0]].append((pid_s, r[1]))
+
+    peer_counts: dict[str, dict[str, list[int]]] = defaultdict(dict)
+    for participants in apps_by_midx.values():
+        n_part = len(participants)
+        if n_part < 2:
+            continue
+        for i in range(n_part):
+            pi, si = participants[i]
+            pi_map = peer_counts[pi]
+            for j in range(i + 1, n_part):
+                pj, sj = participants[j]
+                idx_slot = 0 if si != sj else 1  # 0 = rivals, 1 = teammates
+                c_ij = pi_map.get(pj)
+                if c_ij is None:
+                    pi_map[pj] = [1, 0] if idx_slot == 0 else [0, 1]
+                else:
+                    c_ij[idx_slot] += 1
+                pj_map = peer_counts[pj]
+                c_ji = pj_map.get(pi)
+                if c_ji is None:
+                    pj_map[pi] = [1, 0] if idx_slot == 0 else [0, 1]
+                else:
+                    c_ji[idx_slot] += 1
+
     # 6. Build players index array
     players_index: list[list[Any]] = []
     for pl in sorted(ctx.stats.jugadoras_stats_df, key=lambda r: str(r["id"])):
@@ -592,8 +631,18 @@ def write_player_compare_data(ctx: SiteContext, out_dir: Path) -> dict[str, int]
             disp_nm = ordenar_nombres_club_cronologico(ctx, used_nms, canon_c)[-1] if used_nms else canon_c
             era_club_idxs.append(_get_club_idx(disp_nm))
 
+        # Top 8 frequent opponents/teammates: prioritize rivals first, then total shared matches
+        raw_peers = peer_counts.get(pid_s, {})
+        top_peers_list = [
+            [other_id, cnts[0], cnts[1]]
+            for other_id, cnts in sorted(
+                raw_peers.items(),
+                key=lambda kv: (-kv[1][0], -(kv[1][0] + kv[1][1]), kv[0]),
+            )[:8]
+        ]
+
         players_index.append(
-            [pid_s, b_id, mk, lat_val, norm, pos_code, apps_tot, goals_tot, era_club_idxs[:6]]
+            [pid_s, b_id, mk, lat_val, norm, pos_code, apps_tot, goals_tot, era_club_idxs[:6], top_peers_list]
         )
 
     # 7. Write index.json, matches.json, and b00..b31.json deterministically

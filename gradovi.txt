@@ -217,3 +217,41 @@ mk,sq,es,en
 Злести,Zlesti,Zlesti,Zlesti
 Злетово,Zletova,Zletovo,Zletovo
 Зрновци,Zërnoci,Zrnovci,Zrnovci
+Аваре,Avaré,Avaré,Avaré
+Аделаида,Adelaidë,Adelaida,Adelaide
+Апаресида де Гојанија,Aparecida de Goiânia,Aparecida de Goiânia,Aparecida de Goiânia
+Белград,Beograd,Belgrado,Belgrade
+Беране,Berane,Berane,Berane
+Благоевград,Bllagoevgrad,Blagoevgrad,Blagoevgrad
+Богота,Bogota,Bogotá,Bogotá
+Бусија,Busia,Busia,Busia
+Вирцбург,Vyrcburg,Wurzburgo,Würzburg
+Вршац,Vërshac,Vršac,Vršac
+Галија,Gália,Gália,Gália
+Давид,David,David,David
+Дајмонд Бар,Diamond Bar,Diamond Bar,Diamond Bar
+Забок,Zabok,Zabok,Zabok
+Зонгулдак,Zonguldak,Zonguldak,Zonguldak
+Ижевск,Izhevsk,Izhevsk,Izhevsk
+Измир,Izmir,Esmirna,İzmir
+Кали,Kali,Cali,Cali
+Лесковац,Leskoc,Leskovac,Leskovac
+Ловеч,Loveç,Lovech,Lovech
+Мајами,Majami,Miami,Miami
+Манхајм,Manheim,Manheim,Manheim
+Мелбурн,Melburn,Melbourne,Melbourne
+Мисисога,Mississauga,Mississauga,Mississauga
+Митровица,Mitrovicë,Mitrovica,Mitrovica
+Монтреал,Montreal,Montreal,Montréal
+Палмира,Palmira,Palmira,Palmira
+Перт,Perth,Perth,Perth
+Пирот,Pirot,Pirot,Pirot
+Подгорица,Podgoricë,Podgorica,Podgorica
+Рио де Жанеиро,Rio de Zhaneiro,Río de Janeiro,Rio de Janeiro
+Санта Лузија,Santa Luzia,Santa Luzia,Santa Luzia
+Сантос,Santos,Santos,Santos
+Сао Жозе до Рио Прето,São José do Rio Preto,São José do Rio Preto,São José do Rio Preto
+Сао Паоло,Sao Paulo,São Paulo,São Paulo
+Смедерево,Smederevë,Smederevo,Smederevo
+Тираспол,Tiraspol,Tiráspol,Tiraspol
+Торонто,Toronto,Toronto,Toronto

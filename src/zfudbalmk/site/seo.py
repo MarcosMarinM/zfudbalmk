@@ -206,6 +206,15 @@ def meta_archive(ctx: SiteContext) -> PageMeta:
     return PageMeta(canonical_path=f"{ARCHIVOS['archive']}.html", description=desc)
 
 
+def meta_schedule(ctx: SiteContext) -> PageMeta:
+    season = ctx.temporada_actual
+    desc = truncate_description(
+        f"Распоред и следни натпревари ({season}) · "
+        "Upcoming fixtures across Macedonian women's football: First League, Second League, Cup & youth leagues (@zfudbalmk)."
+    )
+    return PageMeta(canonical_path=f"{ARCHIVOS['partidos']}.html", description=desc)
+
+
 def meta_teams_directory(ctx: SiteContext, count: int) -> PageMeta:
     desc = truncate_description(
         f"{count} женски фудбалски клубови во Македонија · "
@@ -584,22 +593,54 @@ def render_manifest_webmanifest() -> str:
 
 
 def render_service_worker_js() -> str:
-    """Minimal, safe network-first service worker (never serves stale data when online)."""
+    """Smart Spark-friendly service worker:
+    - cache-first for static icons/favicon/manifest
+    - stale-while-revalidate for CSS/JS/cities.json (instant UI, background refresh)
+    - network-first with 80-entry FIFO cap + offline fallback for HTML pages
+    """
     return (
-        "const CACHE_NAME = 'zfudbalmk-v1';\n"
-        "const SKIP_PATHS = ['/admin/', '/assets/build-meta.js', '/sw.js'];\n"
+        "const STATIC_CACHE = 'zfudbalmk-static-v2';\n"
+        "const PAGES_CACHE = 'zfudbalmk-pages-v2';\n"
+        "const MAX_PAGE_ENTRIES = 80;\n"
+        "const SKIP_PATHS = ['/admin/', '/assets/build-meta.js', '/sw.js', '/assets/cal/'];\n"
+        "const CACHE_FIRST_PREFIXES = ['/favicon.png', '/assets/icons/', '/assets/og-default.png', '/manifest.webmanifest'];\n"
+        "const SWR_PATHS = [\n"
+        "  '/assets/style.css',\n"
+        "  '/assets/script.js',\n"
+        "  '/assets/snapshots.js',\n"
+        "  '/assets/player-compare.js',\n"
+        "  '/assets/player-contribute.js',\n"
+        "  '/assets/cities.json',\n"
+        "];\n"
         "\n"
         "self.addEventListener('install', () => {\n"
         "  self.skipWaiting();\n"
         "});\n"
         "\n"
         "self.addEventListener('activate', (event) => {\n"
+        "  const keep = new Set([STATIC_CACHE, PAGES_CACHE]);\n"
         "  event.waitUntil(\n"
-        "    caches.keys().then((keys) =>\n"
-        "      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))\n"
-        "    ).then(() => self.clients.claim())\n"
+        "    caches.keys()\n"
+        "      .then((keys) => Promise.all(keys.filter((k) => !keep.has(k)).map((k) => caches.delete(k))))\n"
+        "      .then(() => self.clients.claim())\n"
         "  );\n"
         "});\n"
+        "\n"
+        "async function trimCache(cacheName, maxEntries) {\n"
+        "  try {\n"
+        "    const cache = await caches.open(cacheName);\n"
+        "    const keys = await cache.keys();\n"
+        "    if (keys.length > maxEntries) {\n"
+        "      const excess = keys.slice(0, keys.length - maxEntries);\n"
+        "      await Promise.all(excess.map((k) => cache.delete(k)));\n"
+        "    }\n"
+        "  } catch (_e) {}\n"
+        "}\n"
+        "\n"
+        "function offlineFallbackResponse() {\n"
+        "  const html = '<!DOCTYPE html><html lang=\"mk\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>@zfudbalmk — Offline</title><style>body{font-family:system-ui,sans-serif;background:#0f1216;color:#f1f5f9;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:1.5rem;text-align:center}.box{max-width:420px;background:#181d24;border:1px solid #2b3240;border-radius:12px;padding:1.6rem}h1{margin:0 0 .6rem;font-size:1.3rem;color:#f87171}p{margin:.4rem 0;color:#cbd5e1;font-size:.95rem}a{display:inline-block;margin-top:1rem;padding:.5rem 1rem;background:#8b0000;color:#fff;text-decoration:none;border-radius:8px}</style></head><body><div class=\"box\"><h1>@zfudbalmk</h1><p>Нема интернет-врска. Обидете се повторно кога ќе бидете онлајн.</p><p>No internet connection. Please try again when online.</p><a href=\"/\">Почетна / Home</a></div></body></html>';\n"
+        "  return new Response(html, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });\n"
+        "}\n"
         "\n"
         "self.addEventListener('fetch', (event) => {\n"
         "  const req = event.request;\n"
@@ -608,16 +649,55 @@ def render_service_worker_js() -> str:
         "  if (url.origin !== self.location.origin) return;\n"
         "  if (SKIP_PATHS.some((p) => url.pathname.startsWith(p))) return;\n"
         "\n"
+        "  if (CACHE_FIRST_PREFIXES.some((p) => url.pathname === p || url.pathname.startsWith(p))) {\n"
+        "    event.respondWith(\n"
+        "      caches.open(STATIC_CACHE).then((cache) =>\n"
+        "        cache.match(req).then((hit) =>\n"
+        "          hit || fetch(req).then((res) => {\n"
+        "            if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});\n"
+        "            return res;\n"
+        "          })\n"
+        "        )\n"
+        "      )\n"
+        "    );\n"
+        "    return;\n"
+        "  }\n"
+        "\n"
+        "  if (SWR_PATHS.includes(url.pathname)) {\n"
+        "    event.respondWith(\n"
+        "      caches.open(STATIC_CACHE).then((cache) =>\n"
+        "        cache.match(req).then((hit) => {\n"
+        "          const net = fetch(req).then((res) => {\n"
+        "            if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});\n"
+        "            return res;\n"
+        "          }).catch(() => hit);\n"
+        "          return hit || net;\n"
+        "        })\n"
+        "      )\n"
+        "    );\n"
+        "    return;\n"
+        "  }\n"
+        "\n"
         "  event.respondWith(\n"
         "    fetch(req)\n"
         "      .then((res) => {\n"
         "        if (res && res.ok && res.type === 'basic') {\n"
         "          const copy = res.clone();\n"
-        "          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});\n"
+        "          caches.open(PAGES_CACHE)\n"
+        "            .then((cache) => cache.put(req, copy).then(() => trimCache(PAGES_CACHE, MAX_PAGE_ENTRIES)))\n"
+        "            .catch(() => {});\n"
         "        }\n"
         "        return res;\n"
         "      })\n"
-        "      .catch(() => caches.match(req))\n"
+        "      .catch(async () => {\n"
+        "        const cached = await caches.match(req);\n"
+        "        if (cached) return cached;\n"
+        "        if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {\n"
+        "          const home = await caches.match('/');\n"
+        "          return home || offlineFallbackResponse();\n"
+        "        }\n"
+        "        return new Response('', { status: 504 });\n"
+        "      })\n"
         "  );\n"
         "});\n"
     )
@@ -729,6 +809,7 @@ def compute_sitemap_lastmod(ctx: SiteContext) -> dict[str, str]:
     if global_latest:
         for root_rel in (
             "index.html",
+            f"{ARCHIVOS['partidos']}.html",
             f"{ARCHIVOS['archive']}.html",
             f"{ARCHIVOS['teams']}.html",
             f"{ARCHIVOS['players']}.html",

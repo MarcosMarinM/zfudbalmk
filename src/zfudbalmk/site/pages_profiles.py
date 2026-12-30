@@ -7,11 +7,11 @@ import re
 from collections import Counter, defaultdict
 from typing import Any
 
-from ..dictionaries import resolver_club_canonico
+from ..dictionaries import obtener_clave_categoria_partido, resolver_club_canonico
 from ..text.collation import uca_root_sort_key
 from ..text.slug import generar_id_seguro
 from .context import CARPETAS, SiteContext
-from .escape import escape_html_attr, escape_html_text
+from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
     comp_name_spans,
     crear_migas_pan,
@@ -108,6 +108,66 @@ def _render_sp_match_cell(
 # ---------------------------------------------------------------------------
 # 1. Referee profiles (sudii/<id>.html)
 # ---------------------------------------------------------------------------
+def _render_profile_history_filters(
+    ctx: SiteContext,
+    seasons: list[str],
+    cat_keys: list[str],
+) -> str:
+    """Render compact season + category filter bar when a referee/staff profile spans multiple entries."""
+    if len(seasons) <= 1 and len(cat_keys) <= 1:
+        return ""
+    all_lbl = (
+        f'{t_text(ctx, "filter_all", "mk")}'
+        if "filter_all" in ctx.pipe.dictionaries.textos.get("mk", {})
+        else "Сите"
+    )
+    all_map = {
+        "mk": ctx.pipe.dictionaries.textos.get("mk", {}).get("filter_all") or "Сите",
+        "sq": ctx.pipe.dictionaries.textos.get("sq", {}).get("filter_all") or "Të gjitha",
+        "es": ctx.pipe.dictionaries.textos.get("es", {}).get("filter_all") or "Todas",
+        "en": ctx.pipe.dictionaries.textos.get("en", {}).get("filter_all") or "All",
+    }
+    cat_order = ("category_senior", "category_youth", "category_cadet", "category_other")
+    ordered_cats = [c for c in cat_order if c in cat_keys] + [c for c in cat_keys if c not in cat_order]
+
+    controls: list[str] = []
+    if len(seasons) > 1:
+        s_opts = [
+            f'<option value="all" data-i18n-labels="{escape_html_attr(json_dumps_safe(all_map))}">{escape_html_text(all_lbl)}</option>'
+        ]
+        for s in seasons:
+            s_opts.append(f'<option value="{escape_html_attr(s)}">{escape_html_text(s)}</option>')
+        controls.append(
+            '<div class="filter-group">'
+            f'<label>{t_html(ctx, "player_season")}</label>'
+            f'<select class="sp-hist-season-filter">{"".join(s_opts)}</select>'
+            "</div>"
+        )
+    if len(ordered_cats) > 1:
+        c_opts = [
+            f'<option value="all" data-i18n-labels="{escape_html_attr(json_dumps_safe(all_map))}">{escape_html_text(all_lbl)}</option>'
+        ]
+        textos = ctx.pipe.dictionaries.textos
+        for ck in ordered_cats:
+            lbls = {lg: textos.get(lg, {}).get(ck) or ck for lg in ("mk", "sq", "es", "en")}
+            c_opts.append(
+                f'<option value="{escape_html_attr(ck)}" data-i18n-labels="{escape_html_attr(json_dumps_safe(lbls))}">'
+                f'{escape_html_text(lbls["mk"])}</option>'
+            )
+        controls.append(
+            '<div class="filter-group">'
+            f'<label>{t_html(ctx, "category_header")}</label>'
+            f'<select class="sp-hist-cat-filter">{"".join(c_opts)}</select>'
+            "</div>"
+        )
+    return (
+        '<div class="sp-history-filters">'
+        f'{"".join(controls)}'
+        '<span class="sp-hist-count-badge" aria-live="polite"></span>'
+        "</div>"
+    )
+
+
 def list_referees_to_generate(ctx: SiteContext) -> list[tuple[str, str]]:
     """Return list of (arb_mk, slug) for all referee profiles (deterministic: most matches wins slug collision)."""
     mapa_lat = ctx.pipe.dictionaries.mapa_nombres_latinos
@@ -147,6 +207,8 @@ def render_referee_page(ctx: SiteContext, arb_mk: str, id_a: str) -> str:
         by_comp[(str(p.get("competicion_temporada") or ""), str(p.get("competicion_nombre") or ""))].append((ar, p))
 
     tbody_parts: list[str] = []
+    seen_seasons: list[str] = []
+    seen_cats: list[str] = []
     if temporadas_summary:
         for j, stage in enumerate(temporadas_summary, start=1):
             st_temp = str(stage.get("competicion_temporada") or "")
@@ -154,6 +216,13 @@ def render_referee_page(ctx: SiteContext, arb_mk: str, id_a: str) -> str:
             details_id = f"details-arbitro-{id_a}-{j}"
             comp_ref = ctx.comp_by_name_season.get((st_comp, st_temp))
             nombre_comp_html = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(st_comp)
+            cat_key = obtener_clave_categoria_partido(
+                comp_ref.get("categoria") if comp_ref else None, st_comp
+            )
+            if st_temp and st_temp not in seen_seasons:
+                seen_seasons.append(st_temp)
+            if cat_key and cat_key not in seen_cats:
+                seen_cats.append(cat_key)
 
             stage_rows = list(by_comp.get((st_temp, st_comp), []))
             stage_rows.sort(key=lambda pair: _date_desc_key(_parse_dmy(pair[1].get("fecha"))))
@@ -185,18 +254,24 @@ def render_referee_page(ctx: SiteContext, arb_mk: str, id_a: str) -> str:
                 f'<tbody>{"".join(det_rows_html)}</tbody></table></div>'
             )
 
+            n_m_stage = fmt_int(stage.get("num_matches"))
             tbody_parts.append(
-                f'<tr class="summary-row" onclick="toggleDetails(\'{escape_html_attr(details_id)}\')">'
+                f'<tr class="summary-row" data-season="{escape_html_attr(st_temp)}" '
+                f'data-cat="{escape_html_attr(cat_key)}" data-matches="{escape_html_attr(n_m_stage)}" '
+                f'data-details-id="{escape_html_attr(details_id)}" '
+                f'onclick="toggleDetails(\'{escape_html_attr(details_id)}\')">'
                 f"<td>{escape_html_text(st_temp)}</td>"
                 f"<td>{nombre_comp_html}</td>"
-                f"<td>{fmt_int(stage.get('num_matches'))}</td>"
+                f"<td>{n_m_stage}</td>"
                 "</tr>"
-                f'<tr id="{escape_html_attr(details_id)}" class="details-row">'
+                f'<tr id="{escape_html_attr(details_id)}" class="details-row" '
+                f'data-season="{escape_html_attr(st_temp)}" data-cat="{escape_html_attr(cat_key)}">'
                 f'<td colspan="3"><div class="details-content">{tabla_detalles}</div></td>'
                 "</tr>"
             )
     else:
         tbody_parts.append(f'<tr><td colspan="3">{t_html(ctx, "player_no_matches")}</td></tr>')
+    ref_filters_html = _render_profile_history_filters(ctx, seen_seasons, seen_cats)
 
     ciudad = arb_rows[0].get("ciudad") if arb_rows else None
     ciudad_sub_html = ""
@@ -307,6 +382,7 @@ def render_referee_page(ctx: SiteContext, arb_mk: str, id_a: str) -> str:
         f"{summary_strip}"
         '<section class="sp-history-section">'
         f'<h3 class="sp-section-title">{t_html(ctx, "referee_history_by_competition")}</h3>'
+        f"{ref_filters_html}"
         '<div class="table-scroll-wrapper"><table class="sp-table">'
         "<thead><tr>"
         f'<th>{t_html(ctx, "player_season")}</th>'
@@ -588,6 +664,8 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
         by_comp[(str(p.get("competicion_temporada") or ""), str(p.get("competicion_nombre") or ""))].append((sr, p))
 
     tbody_parts: list[str] = []
+    seen_seasons_s: list[str] = []
+    seen_cats_s: list[str] = []
     if temporadas_summary:
         for j, stage in enumerate(temporadas_summary, start=1):
             st_temp = str(stage.get("competicion_temporada") or "")
@@ -595,6 +673,13 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
             details_id = f"details-staff-{id_s}-{j}"
             comp_ref = ctx.comp_by_name_season.get((st_comp, st_temp))
             nombre_comp_html = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(st_comp)
+            cat_key = obtener_clave_categoria_partido(
+                comp_ref.get("categoria") if comp_ref else None, st_comp
+            )
+            if st_temp and st_temp not in seen_seasons_s:
+                seen_seasons_s.append(st_temp)
+            if cat_key and cat_key not in seen_cats_s:
+                seen_cats_s.append(cat_key)
 
             stage_rows = list(by_comp.get((st_temp, st_comp), []))
             stage_rows.sort(key=lambda pair: _date_desc_key(_parse_dmy(pair[1].get("fecha"))))
@@ -628,18 +713,24 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
                 f'<tbody>{"".join(det_rows_html)}</tbody></table></div>'
             )
 
+            n_m_st = fmt_int(stage.get("num_matches"))
             tbody_parts.append(
-                f'<tr class="summary-row" onclick="toggleDetails(\'{escape_html_attr(details_id)}\')">'
+                f'<tr class="summary-row" data-season="{escape_html_attr(st_temp)}" '
+                f'data-cat="{escape_html_attr(cat_key)}" data-matches="{escape_html_attr(n_m_st)}" '
+                f'data-details-id="{escape_html_attr(details_id)}" '
+                f'onclick="toggleDetails(\'{escape_html_attr(details_id)}\')">'
                 f"<td>{escape_html_text(st_temp)}</td>"
                 f"<td>{nombre_comp_html}</td>"
-                f"<td>{fmt_int(stage.get('num_matches'))}</td>"
+                f"<td>{n_m_st}</td>"
                 "</tr>"
-                f'<tr id="{escape_html_attr(details_id)}" class="details-row">'
+                f'<tr id="{escape_html_attr(details_id)}" class="details-row" '
+                f'data-season="{escape_html_attr(st_temp)}" data-cat="{escape_html_attr(cat_key)}">'
                 f'<td colspan="3"><div class="details-content">{tabla_det}</div></td>'
                 "</tr>"
             )
     else:
         tbody_parts.append(f'<tr><td colspan="3">{t_html(ctx, "player_no_matches")}</td></tr>')
+    staff_filters_html = _render_profile_history_filters(ctx, seen_seasons_s, seen_cats_s)
 
     # Summary strip
     hist_valid = [(sr, p) for sr, p in joined_all if not bool(p.get("es_programado"))]
@@ -807,6 +898,7 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
         f"{summary_strip}"
         '<section class="sp-history-section">'
         f'<h3 class="sp-section-title">{t_html(ctx, "staff_history_by_competition")}</h3>'
+        f"{staff_filters_html}"
         '<div class="table-scroll-wrapper"><table class="sp-table">'
         "<thead><tr>"
         f'<th>{t_html(ctx, "player_season")}</th>'

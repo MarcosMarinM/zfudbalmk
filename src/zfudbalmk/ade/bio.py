@@ -199,6 +199,61 @@ def _match_bio_to_homonyms(
     return []
 
 
+_RE_STATE_SUFFIX = re.compile(r"\s*\([A-Z]{2}\)\s*$")
+
+
+def _city_lookup_key(s: str) -> str:
+    # Handle Turkish dotted capital İ ("İzmir".lower() -> "i\u0307zmir") cleanly
+    return s.strip().lower().replace("\u0307", "")
+
+
+def _build_city_lookups(dicts: Dictionaries) -> tuple[set[str], dict[str, str]]:
+    known_mk: set[str] = set()
+    any_to_mk: dict[str, str] = {}
+    for r in dicts.mapa_ciudades_long:
+        mk = r.get("mk")
+        if mk is None:
+            continue
+        mk_s = str(mk).strip()
+        if not mk_s:
+            continue
+        known_mk.add(mk_s)
+        any_to_mk.setdefault(_city_lookup_key(mk_s), mk_s)
+        tr_val = r.get("translated_city")
+        if tr_val is not None:
+            tr_s = str(tr_val).strip()
+            if tr_s:
+                any_to_mk.setdefault(_city_lookup_key(tr_s), mk_s)
+    return known_mk, any_to_mk
+
+
+def _resolve_city_mk(
+    raw_city: str | None,
+    known_cities_mk: set[str],
+    city_any_to_mk: dict[str, str],
+) -> str | None:
+    if raw_city is None:
+        return None
+    c = raw_city.strip()
+    if not c:
+        return None
+    if c in known_cities_mk:
+        return c
+    k_exact = _city_lookup_key(c)
+    if k_exact in city_any_to_mk:
+        return city_any_to_mk[k_exact]
+    c_no_state = _RE_STATE_SUFFIX.sub("", c).strip()
+    if c_no_state and c_no_state != c:
+        k_ns = _city_lookup_key(c_no_state)
+        if k_ns in city_any_to_mk:
+            return city_any_to_mk[k_ns]
+    if is_latin(c):
+        cc = latin_to_cyrillic_pipeline(c)
+        if cc and cc in known_cities_mk:
+            return cc
+    return c
+
+
 def process_player_bio(
     dicts: Dictionaries,
     id_mapping_heuristic: list[dict[str, Any]],
@@ -211,9 +266,7 @@ def process_player_bio(
         return []
 
     mapa_lat = dicts.mapa_nombres_latinos
-    known_cities_mk: set[str] = {
-        str(r["mk"]) for r in dicts.mapa_ciudades_long if r.get("mk") is not None
-    }
+    known_cities_mk, city_any_to_mk = _build_city_lookups(dicts)
 
     raw_processed: list[dict[str, Any]] = []
     for row in dicts.jugadoras_bio_raw:
@@ -227,11 +280,7 @@ def process_player_bio(
 
         rc_raw = row.get("City Of Birth Name")
         rc = str(rc_raw) if rc_raw is not None else None
-        city_final = rc
-        if rc is not None and rc.strip() != "" and is_latin(rc):
-            cc = latin_to_cyrillic_pipeline(rc)
-            if known_cities_mk and cc in known_cities_mk:
-                city_final = cc
+        city_final = _resolve_city_mk(rc, known_cities_mk, city_any_to_mk)
 
         raw_processed.append(
             {
@@ -341,23 +390,10 @@ def merge_private_player_bios(
     if not private_bios:
         return posiciones_procesadas_df
 
-    known_cities_mk: set[str] = {
-        str(r["mk"]) for r in dicts.mapa_ciudades_long if r.get("mk") is not None
-    }
+    known_cities_mk, city_any_to_mk = _build_city_lookups(dicts)
 
     def _normalize_approved_city(raw_city: str | None) -> str | None:
-        if raw_city is None:
-            return None
-        c = raw_city.strip()
-        if not c:
-            return None
-        if c in known_cities_mk:
-            return c
-        if is_latin(c):
-            cc = latin_to_cyrillic_pipeline(c)
-            if cc and cc in known_cities_mk:
-                return cc
-        return c
+        return _resolve_city_mk(raw_city, known_cities_mk, city_any_to_mk)
 
     merged: list[dict[str, Any]] = []
     seen_ids: set[str] = set()

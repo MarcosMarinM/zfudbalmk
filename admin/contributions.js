@@ -57,7 +57,8 @@
     stagedRejectSingle: new Set(), // individual submissionIds staged for reject
     expandedStagedIds: new Set(), // staged player cards manually expanded for re-editing
     stagingExpanded: false,
-    subtab: "pending", // 'pending' | 'approved'
+    subtab: "pending", // 'pending' | 'approved' | 'missing'
+    missingFilter: "any_missing",
     onlyDuplicates: false,
     hideStaged: false,
     searchQuery: "",
@@ -648,10 +649,21 @@
     renderStagingBar();
     const pendingBox = $("contrib-pending-view");
     const approvedBox = $("contrib-approved-view");
+    const missingBox = $("contrib-missing-view");
     if (!pendingBox || !approvedBox) return;
+
+    const activeList = (cState.meta && cState.meta.active_players_bio) || [];
+    const missingCnt = activeList.filter((p) => {
+      const app = cState.approvedById.get(p.id);
+      const hasDob = p.has_dob || Boolean(app && app.birth_date);
+      const hasPlace = p.has_place || Boolean(app && app.birth_place);
+      const hasPos = p.has_pos || Boolean(app && app.primary_position);
+      return !(hasDob && hasPlace && hasPos);
+    }).length;
 
     const btnTabP = $("btn-csub-pending");
     const btnTabA = $("btn-csub-approved");
+    const btnTabM = $("btn-csub-missing");
     if (btnTabP) {
       btnTabP.classList.toggle("active", cState.subtab === "pending");
       btnTabP.textContent = `Pendientes (${cState.pendingSubs.length})`;
@@ -660,12 +672,18 @@
       btnTabA.classList.toggle("active", cState.subtab === "approved");
       btnTabA.textContent = `Almacén privado aprobado (${cState.approvedById.size})`;
     }
+    if (btnTabM) {
+      btnTabM.classList.toggle("active", cState.subtab === "missing");
+      btnTabM.textContent = `Activas sin bio (${missingCnt})`;
+    }
 
     pendingBox.classList.toggle("hidden", cState.subtab !== "pending");
     approvedBox.classList.toggle("hidden", cState.subtab !== "approved");
+    if (missingBox) missingBox.classList.toggle("hidden", cState.subtab !== "missing");
 
     if (cState.subtab === "pending") renderPendingGroups();
-    else renderApprovedTable();
+    else if (cState.subtab === "approved") renderApprovedTable();
+    else if (cState.subtab === "missing") renderMissingActiveTable();
   }
 
   function renderPendingGroups() {
@@ -751,8 +769,13 @@
   function refreshSingleCardOrView(playerId) {
     const prevScroll = window.scrollY;
     renderStagingBar();
-    if (cState.subtab !== "pending") {
+    if (cState.subtab === "approved") {
       renderApprovedTable();
+      window.scrollTo({ top: prevScroll, behavior: "instant" });
+      return;
+    }
+    if (cState.subtab === "missing") {
+      renderMissingActiveTable();
       window.scrollTo({ top: prevScroll, behavior: "instant" });
       return;
     }
@@ -1381,6 +1404,173 @@
     }
   }
 
+  function renderMissingActiveTable() {
+    const tbody = $("contrib-missing-tbody");
+    const summaryEl = $("contrib-missing-summary");
+    if (!tbody) return;
+    clearNode(tbody);
+
+    const activeList = (cState.meta && cState.meta.active_players_bio) || [];
+    const q = cState.searchQuery.trim().toLowerCase();
+    const flt = cState.missingFilter || "any_missing";
+
+    const enriched = activeList.map((p) => {
+      const app = cState.approvedById.get(p.id);
+      const staged = cState.stagedByPlayer.get(p.id);
+      const effBio = staged && staged.kind === "approve" ? staged.bio : app;
+      const hasDob = p.has_dob || Boolean(effBio && effBio.birth_date);
+      const hasPlace = p.has_place || Boolean(effBio && effBio.birth_place);
+      const hasPos = p.has_pos || Boolean(effBio && effBio.primary_position);
+      const missing = [];
+      if (!hasPos) missing.push("Posición");
+      if (!hasDob) missing.push("Fecha nac.");
+      if (!hasPlace) missing.push("Lugar");
+      return { ...p, app, staged, hasDob, hasPlace, hasPos, missing };
+    });
+
+    const filtered = enriched.filter((p) => {
+      if (flt === "any_missing" && p.missing.length === 0) return false;
+      if (flt === "no_pos" && p.hasPos) return false;
+      if (flt === "no_dob" && p.hasDob) return false;
+      if (flt === "no_place" && p.hasPlace) return false;
+      if (cState.hideStaged && p.staged) return false;
+      if (q) {
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.id.toLowerCase().includes(q) ||
+          String(p.club || "").toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+    const slice = filtered.slice(0, 150);
+    if (summaryEl) {
+      summaryEl.textContent =
+        filtered.length > 150
+          ? `Mostrando top ${slice.length} de ${filtered.length} jugadoras activas (ordenadas por partidos).`
+          : `${filtered.length} jugadora(s) activa(s)`;
+    }
+
+    for (const p of slice) {
+      const btnEdit = el("button", {
+        type: "button",
+        class: p.staged ? "btn btn-sm" : "btn btn-primary btn-sm",
+        text: p.staged ? "En lote (editar)" : "Añadir / editar bio",
+      });
+      btnEdit.addEventListener("click", () => openDirectBioEditor(p));
+
+      const missingCell = p.missing.length
+        ? el("span", { class: "muted", text: p.missing.join(", ") })
+        : el("span", { class: "tag", text: "Completa" });
+
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { text: p.name }),
+          el("td", { text: p.club || "—" }),
+          el("td", { class: "num", text: String(p.apps) }),
+          el("td", null, [missingCell]),
+          el("td", null, [btnEdit]),
+        ])
+      );
+    }
+
+    if (slice.length === 0) {
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { colspan: "5", class: "muted", text: "No hay jugadoras que coincidan con el filtro." }),
+        ])
+      );
+    }
+  }
+
+  function openDirectBioEditor(p) {
+    const box = $("contrib-missing-editor");
+    if (!box) return;
+    clearNode(box);
+    box.classList.remove("hidden");
+
+    const existing = cState.approvedById.get(p.id) || {};
+    const staged = cState.stagedByPlayer.get(p.id);
+    const seed = staged && staged.kind === "approve" && staged.bio ? staged.bio : existing;
+
+    const datePicker = createDatePicker(seed.birth_date || "");
+    const placeInput = el("input", {
+      type: "text",
+      list: "dl-cities",
+      value: seed.birth_place || "",
+      maxlength: "120",
+      placeholder: "Ciudad (MK de gradovi.txt o texto libre)...",
+    });
+    const pitchWidget = createAdminPitch(seed.primary_position || "", seed.secondary_positions || []);
+
+    const btnSave = el("button", { type: "button", class: "btn btn-primary", text: "Añadir al lote" });
+    const btnClose = el("button", { type: "button", class: "btn", text: "Cerrar" });
+
+    btnSave.addEventListener("click", () => {
+      if (datePicker.hasPartial()) {
+        notify("La fecha de nacimiento está incompleta (elige día, mes y año o déjala vacía).", "err");
+        return;
+      }
+      const birthDate = datePicker.getValue();
+      const birthPlace = placeInput.value.trim().slice(0, 120);
+      const { primary, secondary } = pitchWidget.getValue();
+      if (!birthDate && !birthPlace && !primary && secondary.length === 0) {
+        notify("Rellena al menos un campo (fecha, lugar o posición).", "err");
+        return;
+      }
+      cState.stagedByPlayer.set(p.id, {
+        kind: "approve",
+        playerId: p.id,
+        playerName: p.name,
+        bio: {
+          birth_date: birthDate,
+          birth_place: birthPlace,
+          primary_position: primary,
+          secondary_positions: secondary,
+        },
+        approvedSubmissionIds: [],
+        rejectedSubmissionIds: [],
+        submissionIds: [],
+      });
+      box.classList.add("hidden");
+      clearNode(box);
+      notify(`Bio directa de ${p.name} añadida al lote.`, "ok");
+      renderView();
+    });
+
+    btnClose.addEventListener("click", () => {
+      box.classList.add("hidden");
+      clearNode(box);
+    });
+
+    box.appendChild(
+      el("div", { class: "section-card" }, [
+        el("h3", { text: `Editar bio directa: ${p.name} (${p.club || "—"})` }),
+        el("div", { class: "contrib-edit-grid" }, [
+          el("div", { class: "contrib-edit-col" }, [
+            el("div", { class: "field" }, [
+              el("label", { text: "Fecha de nacimiento (DD/MM/AAAA)" }),
+              datePicker.el,
+            ]),
+            el("div", { class: "field" }, [
+              el("label", { text: "Lugar de nacimiento" }),
+              placeInput,
+            ]),
+            el("div", { class: "row-inline contrib-card-actions" }, [btnSave, btnClose]),
+          ]),
+          el("div", { class: "contrib-edit-col" }, [
+            el("div", { class: "field" }, [
+              el("label", { text: "Posición principal y secundarias" }),
+              pitchWidget.el,
+            ]),
+          ]),
+        ]),
+      ])
+    );
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
   function openApprovedEditor(rec) {
     const box = $("contrib-approved-editor");
     if (!box) return;
@@ -1661,6 +1851,8 @@
     const btnRebuild = $("btn-fb-rebuild");
     const btnSubP = $("btn-csub-pending");
     const btnSubA = $("btn-csub-approved");
+    const btnSubM = $("btn-csub-missing");
+    const selMissFlt = $("contrib-missing-filter");
     const chkDup = $("chk-contrib-dups");
     const chkHideStaged = $("chk-contrib-hide-staged");
     const inpSearch = $("contrib-search");
@@ -1678,6 +1870,18 @@
       btnSubA.addEventListener("click", () => {
         cState.subtab = "approved";
         renderView();
+      });
+    }
+    if (btnSubM) {
+      btnSubM.addEventListener("click", () => {
+        cState.subtab = "missing";
+        renderView();
+      });
+    }
+    if (selMissFlt) {
+      selMissFlt.addEventListener("change", () => {
+        cState.missingFilter = selMissFlt.value || "any_missing";
+        renderMissingActiveTable();
       });
     }
     if (chkDup) {

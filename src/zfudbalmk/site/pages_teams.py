@@ -18,6 +18,7 @@ from ..stats.cup_bracket import crear_mapa_claves_ronda_copa
 from ..text.collation import uca_root_sort_key
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
+from .calendars import render_cal_subscribe_widget
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
@@ -1122,12 +1123,22 @@ def render_team_page(
         "</div>"
         '<div id="roster-table-container"></div></div>'
     )
+    club_cal_btn = (
+        render_cal_subscribe_widget(
+            f"assets/cal/timovi/{ctx.club_slug(team_mk)}.ics",
+            path_to_root="..",
+            compact=True,
+        )
+        if ctx.temporada_actual in schedule_seasons
+        else ""
+    )
     schedule_panel_html = (
         '<div id="schedule-panel" class="tab-panel">'
         '<div class="filters-and-pills-container">'
         '<div class="filter-bar-v2">'
         f'<div class="filter-group"><label for="schedule-season-filter">{t_html(ctx, "player_season")}</label><select id="schedule-season-filter">{sched_opts}</select></div>'
         f'<div class="filter-group"><label for="schedule-category-filter">{t_html(ctx, "category_header")}</label><select id="schedule-category-filter"></select></div>'
+        f'{f"<div class=\"filter-group filter-group--cal\">{club_cal_btn}</div>" if club_cal_btn else ""}'
         "</div>"
         '<div id="schedule-competition-pills" class="competition-pills-container"></div>'
         "</div>"

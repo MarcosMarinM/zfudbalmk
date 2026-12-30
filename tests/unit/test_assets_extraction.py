@@ -17,10 +17,10 @@ from zfudbalmk.stats import run_stats
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_snapshot_markers_present_in_script_js() -> None:
-    js_src = (REPO_ROOT / "assets" / "js" / "script.js").read_text(encoding="utf-8")
+def test_snapshot_markers_present_in_snapshots_js() -> None:
+    js_src = (REPO_ROOT / "assets" / "js" / "snapshots.js").read_text(encoding="utf-8")
     for marker in SNAPSHOT_MARKERS:
-        assert marker in js_src, f"Missing snapshot marker in assets/js/script.js: {marker!r}"
+        assert marker in js_src, f"Missing snapshot marker in assets/js/snapshots.js: {marker!r}"
 
 
 def test_export_static_assets_minifies_css_and_js_and_builds_search_data(tmp_path: Path) -> None:
@@ -43,6 +43,12 @@ def test_export_static_assets_minifies_css_and_js_and_builds_search_data(tmp_pat
     assert css_out.stat().st_size < css_src_len
     assert js_out.stat().st_size < js_src_len
     assert "__CDN_SEARCH_DATA_URL__" in js_out.read_text(encoding="utf-8")
+    snap_out = tmp_path / "assets" / "snapshots.js"
+    assert snap_out.is_file()
+    assert snap_out.stat().st_size < (REPO_ROOT / "assets" / "js" / "snapshots.js").stat().st_size
+    cmp_out = tmp_path / "assets" / "player-compare.js"
+    assert cmp_out.is_file()
+    assert "__CDN_CMP_BASE_URL__" in cmp_out.read_text(encoding="utf-8")
     assert (tmp_path / "assets" / "build-meta.js").is_file()
     assert (tmp_path / "assets" / "cities.json").is_file()
     assert len(slugs) > 0
@@ -72,7 +78,7 @@ def test_render_snapshot_mjs_loads_from_assets_js() -> None:
             "-e",
             (
                 "import fs from 'node:fs';"
-                "const s = fs.readFileSync('assets/js/script.js', 'utf8');"
+                "const s = fs.readFileSync('assets/js/snapshots.js', 'utf8');"
                 "const a = s.indexOf('function roundRect(ctx, x, y, w, h, r) {');"
                 "const b = s.indexOf('// >>> MATCH_SNAPSHOT_RENDER_END');"
                 "const c = s.indexOf('// >>> SCORERS_SNAPSHOT_RENDER_START');"

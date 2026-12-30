@@ -9,6 +9,7 @@ import csv
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from .models import CancelledMatchRule, OfficialResultEntry, PenaltyResultEntry, SanctionEntry
 
@@ -493,6 +494,143 @@ class PersonLinksExcludeFile:
             else:
                 lines.append(item)
         return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 12. gradovi.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class GradoviFile:
+    """Format-preserving reader/writer for gradovi.txt (mk,sq,es,en)."""
+
+    entries: list[tuple[str, str, str, str]] = field(default_factory=list)
+    trailing_newlines: int = 0
+
+    @classmethod
+    def read(cls, path: Path) -> GradoviFile:
+        raw = path.read_text(encoding="utf-8-sig")
+        tnl = _count_trailing_newlines(raw)
+        lines = raw.splitlines()
+        entries: list[tuple[str, str, str, str]] = []
+        for line in lines[1:]:
+            if not line.strip():
+                continue
+            row = next(csv.reader([line]), [])
+            if not row or not row[0].strip():
+                continue
+            mk = row[0].strip()
+            sq = row[1].strip() if len(row) > 1 and row[1].strip() else mk
+            es = row[2].strip() if len(row) > 2 and row[2].strip() else mk
+            en = row[3].strip() if len(row) > 3 and row[3].strip() else mk
+            entries.append((mk, sq, es, en))
+        return cls(entries=entries, trailing_newlines=tnl)
+
+    def render(self) -> str:
+        lines = ["mk,sq,es,en"]
+        for mk, sq, es, en in self.entries:
+            lines.append(
+                f"{_csv_quote_minimal(mk)},{_csv_quote_minimal(sq)},"
+                f"{_csv_quote_minimal(es)},{_csv_quote_minimal(en)}"
+            )
+        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 13. club_continuity.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class ClubContinuityFile:
+    """Format-preserving reader/writer for club_continuity.txt (old_name,new_name,season_from)."""
+
+    entries: list[tuple[str, str, str]] = field(default_factory=list)
+    trailing_newlines: int = 0
+
+    @classmethod
+    def read(cls, path: Path) -> ClubContinuityFile:
+        raw = path.read_text(encoding="utf-8-sig")
+        tnl = _count_trailing_newlines(raw)
+        lines = raw.splitlines()
+        entries: list[tuple[str, str, str]] = []
+        for line in lines[1:]:
+            if not line.strip() or line.strip().startswith("#"):
+                continue
+            row = next(csv.reader([line]), [])
+            if len(row) >= 3 and row[0].strip() and row[1].strip():
+                entries.append((row[0].strip(), row[1].strip(), row[2].strip()))
+        return cls(entries=entries, trailing_newlines=tnl)
+
+    def render(self) -> str:
+        lines = ["old_name,new_name,season_from"]
+        for old_nm, new_nm, s_from in self.entries:
+            lines.append(
+                f"{_csv_quote_always(old_nm)},{_csv_quote_always(new_nm)},{_csv_quote_always(s_from)}"
+            )
+        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 14. classification_styles.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class ClassificationStylesFile:
+    """Format-preserving reader/writer for classification_styles.txt INI-like blocks."""
+
+    sections: list[tuple[str, list[tuple[int, str, str]]]] = field(default_factory=list)
+    trailing_newlines: int = 0
+
+    @classmethod
+    def read(cls, path: Path) -> ClassificationStylesFile:
+        raw = path.read_text(encoding="utf-8-sig")
+        tnl = _count_trailing_newlines(raw)
+        sections: list[tuple[str, list[tuple[int, str, str]]]] = []
+        cur_key: str | None = None
+        cur_rules: list[tuple[int, str, str]] = []
+        for line in raw.splitlines():
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            if s.startswith("[COMPETICION:") and s.endswith("]"):
+                if cur_key is not None:
+                    sections.append((cur_key, cur_rules))
+                cur_key = s[len("[COMPETICION:") : -1].strip()
+                cur_rules = []
+            elif cur_key is not None:
+                parts = [p.strip() for p in s.split(",")]
+                if len(parts) >= 3 and parts[0].isdigit():
+                    cur_rules.append((int(parts[0]), parts[1], parts[2]))
+        if cur_key is not None:
+            sections.append((cur_key, cur_rules))
+        return cls(sections=sections, trailing_newlines=tnl)
+
+    def flat_entries(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for comp_key, rules in self.sections:
+            for pos, color, key in rules:
+                out.append(
+                    {"competicion": comp_key, "puesto": pos, "color": color, "texto_key": key}
+                )
+        return out
+
+    def render(self) -> str:
+        blocks: list[str] = []
+        for comp_key, rules in self.sections:
+            if not rules:
+                continue
+            blk = [f"[COMPETICION: {comp_key}]"]
+            for pos, color, key in sorted(rules, key=lambda r: r[0]):
+                blk.append(f"{pos},{color},{key}")
+            blocks.append("\n".join(blk))
+        body = "\n\n".join(blocks)
+        return body + ("\n" * self.trailing_newlines if self.trailing_newlines > 0 else "")
 
     def write(self, path: Path) -> None:
         path.write_text(self.render(), encoding="utf-8", newline="")

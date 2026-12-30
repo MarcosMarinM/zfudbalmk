@@ -776,6 +776,7 @@ def crear_barra_navegacion(ctx: SiteContext, path_to_root: str = ".", current_pa
         '<ul class="nav-links">'
         '<li class="close-btn-li"><a href="javascript:void(0);" id="close-nav-btn">\u00d7</a></li>'
         f'{_menu_li("home", t_html(ctx, "menu_home"), pjoin(path_to_root, "index.html"))}'
+        f'{_menu_li("schedule", t_html(ctx, "schedule_title"), pjoin(path_to_root, f"{ARCHIVOS["partidos"]}.html"))}'
         '<li class="dropdown">'
         f'<a href="javascript:void(0)" class="{comp_cls}">{t_html(ctx, "menu_competitions")} &#9662;</a>'
         f'<div class="dropdown-content">{"".join(dropdown_items)}</div></li>'

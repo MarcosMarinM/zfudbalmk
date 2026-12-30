@@ -14,6 +14,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <meta name="apple-mobile-web-app-title" content="@zfudbalmk"/>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin/>
+<link rel="dns-prefetch" href="https://cdn.jsdelivr.net"/>
 <link rel="icon" type="image/png" href="{{ favicon_href }}"/>
 <link rel="apple-touch-icon" sizes="180x180" href="{{ apple_touch_icon_href }}"/>
 <link rel="manifest" href="{{ manifest_href }}"/>
@@ -40,6 +42,7 @@
 <link rel="stylesheet" href="{{ style_href }}"/>
 </head>
 <body{% if is_root_relative %} data-root-relative="1"{% endif %}{% if page_title_attr is not none %} data-page-title="{{ page_title_attr }}"{% endif %} data-search-results-title="{{ search_results_attr }}" data-no-search-results-msg="{{ no_search_results_attr }}" data-search-prompt-msg="{{ search_prompt_attr }}" data-search-close-label="{{ search_close_attr }}">
+<a class="skip-to-content" href="#main-content"><span class="lang-mk">Прескокни до содржината</span><span class="lang-sq">Kalo te përmbajtja</span><span class="lang-es">Saltar al contenido</span><span class="lang-en">Skip to content</span></a>
 <div class="container">
 {{ utility_bar_html }}
 <div class="header-main">

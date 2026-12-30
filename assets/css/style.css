@@ -3613,4 +3613,489 @@ a.sp-entity-chip:hover { border-color: var(--accent-strong); color: var(--accent
   .pcmp-m-contribs { flex-wrap: wrap; }
 }
 
+/* ==========================================================================
+ * Accessibility: Skip-to-content + crisp focus-visible ring
+ * ========================================================================== */
+.skip-to-content {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 9999;
+  background: var(--accent-strong, #8b0000);
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.28);
+  transition: top 0.15s ease;
+}
+.skip-to-content:focus {
+  top: 10px;
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent-strong, #b91c1c);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+ * Player comparator frequent peers dropdown header & duel badge
+ * ========================================================================== */
+.pcmp-opt-group-hdr {
+  padding: 6px 10px 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background-color: var(--bg-surface-muted);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.pcmp-opt-duel {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background-color: var(--bg-surface-muted);
+  color: var(--accent-strong);
+}
+
+/* ==========================================================================
+ * Calendar (.ics) subscribe dropdown widget
+ * ========================================================================== */
+.cal-sub-menu {
+  position: relative;
+  display: inline-block;
+}
+.cal-sub-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.cal-sub-btn::-webkit-details-marker { display: none; }
+.cal-sub-btn:hover {
+  background-color: var(--bg-surface-muted);
+  border-color: var(--accent-strong);
+}
+.cal-sub-menu--compact .cal-sub-btn {
+  padding: 4px 10px;
+  font-size: 0.78rem;
+}
+.cal-sub-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 90;
+  min-width: 248px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cal-sub-opt {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+.cal-sub-opt:hover {
+  background-color: var(--bg-surface-muted);
+  color: var(--accent-strong);
+}
+.cal-sub-opt--muted {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+.cal-sub-opt.is-copied {
+  color: #16a34a;
+  font-weight: 700;
+}
+.cal-sub-hint {
+  margin: 4px 6px 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.73rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.filter-group--cal {
+  margin-left: auto;
+  align-self: flex-end;
+}
+
+/* ==========================================================================
+ * Unified Agenda strip (home) & Fixtures page (raspored.html)
+ * ========================================================================== */
+.home-agenda-strip {
+  margin: 0 0 22px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+.home-agenda-strip--compact {
+  padding: 10px 14px;
+}
+.home-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.home-agenda-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.home-agenda-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.home-agenda-list {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px;
+}
+.agenda-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.agenda-page-head .main-content-title {
+  margin: 0;
+}
+.agenda-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.agenda-comp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.agenda-comp-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.agenda-comp-btn.active {
+  background-color: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #fff;
+}
+.agenda-day-group {
+  margin-bottom: 18px;
+}
+.agenda-day-heading {
+  margin: 0 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.agenda-section-sub {
+  margin: 24px 0 12px;
+  font-size: 1rem;
+  color: var(--text-secondary);
+}
+.agenda-tbc-comp {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.agenda-day-matches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 8px;
+}
+.agenda-match-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-muted);
+  color: var(--text-primary);
+  text-decoration: none;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+.agenda-match-row.is-link:hover {
+  border-color: var(--accent-strong);
+  transform: translateY(-1px);
+}
+.agenda-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.agenda-time {
+  font-weight: 700;
+  color: var(--accent-strong);
+  font-variant-numeric: tabular-nums;
+}
+.agenda-comp-pill {
+  padding: 1px 7px;
+  border-radius: 4px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.agenda-stadium {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 210px;
+}
+.agenda-row-teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.agenda-team {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.agenda-team--home {
+  justify-content: flex-end;
+  text-align: right;
+}
+.agenda-team-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agenda-vs {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+/* ==========================================================================
+ * Scheduled Match Preview (natprevari/<id>.html)
+ * ========================================================================== */
+.mp-score--vs {
+  font-size: 1.7rem;
+  letter-spacing: 0.04em;
+}
+.mp-preview-kickoff {
+  margin-top: 4px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.mp-prev-meta-strip {
+  display: flex;
+  justify-content: center;
+  margin: -6px 0 12px;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+.mp-prev-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin-top: 14px;
+}
+.mp-prev-box-title {
+  margin: 0 0 12px;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.mp-prev-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.mp-prev-team-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: var(--bg-surface-muted);
+  border: 1px solid var(--border-subtle);
+}
+.mp-prev-team-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 0.92rem;
+}
+.mp-prev-rank {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+.mp-prev-form-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.mp-prev-h2h-trio {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  text-align: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.mp-prev-h2h-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.mp-prev-h2h-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background-color: var(--bg-surface-muted);
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: 0.84rem;
+}
+a.mp-prev-h2h-row:hover {
+  background-color: var(--bg-hover, var(--bg-surface-muted));
+  color: var(--accent-strong);
+}
+.mp-prev-h2h-date {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+}
+.mp-prev-subhead {
+  margin: 0 0 8px;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+.mp-prev-scorers-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mp-prev-scorer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.86rem;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background-color: var(--bg-surface-muted);
+}
+.mp-prev-scorer-goals {
+  font-weight: 700;
+  color: var(--accent-strong);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .mp-prev-two-col { grid-template-columns: 1fr; }
+  .cal-sub-pop { right: auto; left: 0; }
+}
+
+/* ==========================================================================
+ * Referee & Staff profile history filters
+ * ========================================================================== */
+.sp-history-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-muted);
+}
+.sp-history-filters .filter-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+}
+.sp-history-filters select {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+.sp-hist-count-badge {
+  margin-left: auto;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+
 

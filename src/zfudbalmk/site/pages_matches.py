@@ -8,11 +8,16 @@ from collections import defaultdict
 from typing import Any
 from urllib.parse import quote
 
-from ..dictionaries import es_competicion_copa, obtener_clave_categoria_partido
+from ..dictionaries import (
+    es_competicion_copa,
+    obtener_clave_categoria_partido,
+    resolver_club_canonico,
+)
 from ..stats.cup_bracket import crear_mapa_claves_ronda_copa
 from ..text.minutes import calcular_minuto_sort, formatear_minuto_partido
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
+from .calendars import render_cal_subscribe_widget
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
@@ -319,21 +324,345 @@ def _generar_cronologia(
 
 
 def list_matches_to_generate(ctx: SiteContext) -> list[dict[str, Any]]:
-    """Return list of match rows eligible for individual detail pages."""
-    out: list[dict[str, Any]] = []
+    """Return list of match rows eligible for individual detail or preview pages."""
+    played: list[dict[str, Any]] = []
+    scheduled_current: list[dict[str, Any]] = []
     for p in ctx.pipe.partidos_df:
         if p.get("id_partido") is None:
             continue
         if bool(p.get("es_programado")):
+            if (
+                str(p.get("competicion_temporada") or "") == ctx.temporada_actual
+                and not bool(p.get("es_cancelado"))
+                and not bool(p.get("es_partido_seleccion"))
+            ):
+                scheduled_current.append(p)
             continue
         if bool(p.get("es_cancelado")) and not bool(p.get("es_resultado_oficial")):
             continue
-        out.append(p)
-    return out
+        played.append(p)
+    return played + scheduled_current
+
+
+def _parse_dmy_ord(val: Any) -> int:
+    s = str(val or "").strip()
+    if len(s) == 10 and s[2] == "." and s[5] == ".":
+        try:
+            return int(s[6:10]) * 10000 + int(s[3:5]) * 100 + int(s[0:2])
+        except ValueError:
+            return 0
+    return 0
+
+
+def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
+    """Render a lightweight pre-match preview page for a scheduled current-season fixture."""
+    id_p = str(partido_info["id_partido"])
+    dicts = ctx.pipe.dictionaries
+    continuity = dicts.club_continuity
+
+    local_mk = str(partido_info.get("local") or "")
+    visit_mk = str(partido_info.get("visitante") or "")
+    local_canon = resolver_club_canonico(local_mk, continuity) or local_mk
+    visit_canon = resolver_club_canonico(visit_mk, continuity) or visit_mk
+    cname = str(partido_info.get("competicion_nombre") or "")
+    ctemp = str(partido_info.get("competicion_temporada") or "")
+
+    comp_info = ctx.comp_by_name_season.get((cname, ctemp))
+    comp_id = str(comp_info["competicion_id"]) if comp_info is not None else ""
+    comp_name_spans_val = comp_name_spans(ctx, comp_info) if comp_info is not None else escape_html_text(cname)
+    comp_href = pjoin("..", CARPETAS["competiciones"], f"{comp_id}.html")
+
+    is_cup_match = es_competicion_copa(cname)
+    mapa_copa = crear_mapa_claves_ronda_copa(ctx.matches_by_comp_key.get((cname, ctemp), [])) if is_cup_match else {}
+    jornada_val = partido_info.get("jornada")
+    if is_cup_match:
+        clave_jc = mapa_copa.get(str_squish(str(jornada_val or "")))
+        jornada_texto = etiqueta_jornada_por_clave(ctx, clave_jc, jornada_val)
+    else:
+        jornada_texto = f'{t_html(ctx, "round_prefix")} {escape_html_text(str(jornada_val or ""))}'
+
+    fecha_raw = str(partido_info.get("fecha") or "").strip()
+    if fecha_raw.upper() == "NA":
+        fecha_raw = ""
+    hora_raw = str(partido_info.get("hora") or "").strip()
+    if not hora_raw or hora_raw == "00:00" or hora_raw.upper() == "NA":
+        hora_raw = ""
+
+    est_mk = ctx.estadio_by_match_id.get(id_p)
+    if est_mk is not None:
+        est_slug = generar_id_seguro(est_mk, dicts.mapa_nombres_latinos) or ""
+        if est_slug and est_slug in ctx.generated_stadium_slugs:
+            est_el = f'<a href="{escape_html_attr(pjoin("..", CARPETAS["estadios"], f"{est_slug}.html"))}">{entity_name_spans(ctx, est_mk)}</a>'
+        else:
+            est_el = entity_name_spans(ctx, est_mk)
+    else:
+        est_el = ""
+
+    def _sb_team(team_mk: str, base_cls: str, inner_html: str) -> str:
+        href = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(team_mk)}.html")
+        return f'<a href="{escape_html_attr(href)}" class="{base_cls} mp-team-link">{inner_html}</a>'
+
+    tbc_html = (
+        '<span class="lang-mk">Терминот дополнително</span>'
+        '<span class="lang-sq">Orari do të konfirmohet</span>'
+        '<span class="lang-es">Fecha/hora por confirmar</span>'
+        '<span class="lang-en">Date/time TBC</span>'
+    )
+    kickoff_line = (
+        f"{escape_html_text(fecha_raw)}{(' · ' + escape_html_text(hora_raw)) if hora_raw else ''}"
+        if fecha_raw
+        else tbc_html
+    )
+    scoreboard_html = (
+        '<header class="mp-scoreboard mp-scoreboard--preview">'
+        + _sb_team(
+            local_mk,
+            "mp-team mp-team-home",
+            f'<div class="mp-team-name">{entity_name_spans(ctx, local_mk)}</div>'
+            f'<div class="mp-team-logo">{get_logo_tag(ctx, local_mk, css_class="")}</div>',
+        )
+        + '<div class="mp-score-container">'
+        f'<div class="mp-score mp-score--vs">{escape_html_text(hora_raw) if hora_raw else "vs"}</div>'
+        '<div class="mp-status">'
+        '<span class="lang-mk">Најава</span>'
+        '<span class="lang-sq">Parashikim</span>'
+        '<span class="lang-es">Previa</span>'
+        '<span class="lang-en">Preview</span>'
+        "</div>"
+        f'<div class="mp-preview-kickoff">{kickoff_line}</div>'
+        "</div>"
+        + _sb_team(
+            visit_mk,
+            "mp-team mp-team-away",
+            f'<div class="mp-team-logo">{get_logo_tag(ctx, visit_mk, css_class="")}</div>'
+            f'<div class="mp-team-name">{entity_name_spans(ctx, visit_mk)}</div>',
+        )
+        + "</header>"
+    )
+
+    # Action bar: H2H link + competition .ics subscribe button
+    mp_cat_key = obtener_clave_categoria_partido(partido_info.get("categoria"), cname)
+    h2h_href = (
+        f"{pjoin('..', CARPETAS['timovi'], f'{ctx.club_slug(local_mk)}.html')}"
+        f"?tab=h2h&cat={quote(mp_cat_key, safe='')}&rival={quote(ctx.club_slug(visit_mk), safe='')}"
+    )
+    h2h_btn = f'<a href="{escape_html_attr(h2h_href)}" class="mp-h2h-btn">{_H2H_SVG}<span>{t_html(ctx, "h2h_match_button")}</span></a>'
+    cal_btn = (
+        render_cal_subscribe_widget(f"assets/cal/{comp_id}.ics", path_to_root="..", compact=True)
+        if comp_id
+        else ""
+    )
+
+    # 1. Standings & Last-5 Form in this competition
+    standings_rows = ctx.standings_by_comp_id.get(comp_id, [])
+    st_by_team = {str(r.get("team") or ""): r for r in standings_rows}
+    forma_rows = ctx.forma_by_comp_id.get(comp_id, [])
+    forma_by_team: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for fr in forma_rows:
+        forma_by_team[str(fr.get("team") or "")].append(fr)
+
+    def _render_team_form_card(team_mk: str) -> str:
+        st = st_by_team.get(team_mk)
+        rank_html = ""
+        if st:
+            gd_val = int(float(st.get("GD") or 0))
+            gd_s = f"+{gd_val}" if gd_val > 0 else str(gd_val)
+            rank_html = (
+                f'<div class="mp-prev-rank">#{fmt_int(st.get("Pos"))} · '
+                f'<strong>{fmt_int(st.get("Pts"))}</strong> {t_html(ctx, "mini_standings_pts")} · '
+                f'{fmt_int(st.get("P"))} {t_html(ctx, "mini_standings_p")} ({gd_s})</div>'
+            )
+        f_list = sorted(forma_by_team.get(team_mk, []), key=lambda r: int(r.get("pos_in_form") or 0))[:5]
+        if f_list:
+            dots: list[str] = []
+            for fr in f_list:
+                res_code = str(fr.get("result") or "").upper()
+                cls = "form-w" if res_code == "W" else ("form-d" if res_code == "D" else "form-l")
+                lbl_key = "form_win" if res_code == "W" else ("form_draw" if res_code == "D" else "form_loss")
+                f_mid = str(fr.get("id_partido") or "")
+                badge = f'<span class="form-badge {cls}">{t_html(ctx, lbl_key)}</span>'
+                if f_mid and f_mid in ctx.generated_match_ids:
+                    dots.append(f'<a href="{escape_html_attr(f_mid + ".html")}" class="form-badge-link">{badge}</a>')
+                else:
+                    dots.append(badge)
+            form_html = f'<div class="mp-prev-form-dots">{"".join(dots)}</div>'
+        else:
+            form_html = '<div class="mp-prev-form-dots muted">—</div>'
+
+        return (
+            '<div class="mp-prev-team-card">'
+            f'<div class="mp-prev-team-head">{get_logo_tag(ctx, team_mk, css_class="mini-logo", size="sm", width=20, height=20)}'
+            f'<strong>{entity_name_spans(ctx, team_mk)}</strong></div>'
+            f"{rank_html}{form_html}</div>"
+        )
+
+    # 2. H2H in same category (canonical continuity aware)
+    h2h_matches: list[dict[str, Any]] = []
+    for m in ctx.pipe.partidos_df:
+        if bool(m.get("es_programado")):
+            continue
+        if bool(m.get("es_cancelado")) and not bool(m.get("es_resultado_oficial")):
+            continue
+        if m.get("goles_local") is None or m.get("goles_visitante") is None:
+            continue
+        m_cat = obtener_clave_categoria_partido(m.get("categoria"), m.get("competicion_nombre"))
+        if m_cat != mp_cat_key:
+            continue
+        ml = resolver_club_canonico(str(m.get("local") or ""), continuity) or str(m.get("local") or "")
+        mv = resolver_club_canonico(str(m.get("visitante") or ""), continuity) or str(m.get("visitante") or "")
+        if {ml, mv} == {local_canon, visit_canon} and ml != mv:
+            h2h_matches.append(m)
+
+    h2h_matches.sort(key=lambda m: (_parse_dmy_ord(m.get("fecha")), str(m.get("id_partido") or "")), reverse=True)
+    w_loc = d_h2h = w_vis = 0
+    for m in h2h_matches:
+        ml = resolver_club_canonico(str(m.get("local") or ""), continuity) or str(m.get("local") or "")
+        gl_f = float(m["goles_local"])
+        gv_f = float(m["goles_visitante"])
+        if gl_f == gv_f:
+            d_h2h += 1
+        elif (gl_f > gv_f and ml == local_canon) or (gv_f > gl_f and ml != local_canon):
+            w_loc += 1
+        else:
+            w_vis += 1
+
+    if h2h_matches:
+        tot_h2h = len(h2h_matches)
+        p_w = 100.0 * w_loc / tot_h2h
+        p_d = 100.0 * d_h2h / tot_h2h
+        p_l = 100.0 * w_vis / tot_h2h
+        recent_rows: list[str] = []
+        for m in h2h_matches[:5]:
+            mid_h = str(m.get("id_partido") or "")
+            sc_h = f"{fmt_int(m.get('goles_local'))}-{fmt_int(m.get('goles_visitante'))}"
+            if m.get("penales_local") is not None:
+                sc_h += f" ({fmt_int(m.get('penales_local'))}-{fmt_int(m.get('penales_visitante'))})"
+            if bool(m.get("es_resultado_oficial")):
+                sc_h += "*"
+            row_inner = (
+                f'<span class="mp-prev-h2h-date">{escape_html_text(str(m.get("fecha") or "-"))}</span>'
+                f'<span class="mp-prev-h2h-teams">{entity_name_spans(ctx, m.get("local"))} <strong>{escape_html_text(sc_h)}</strong> {entity_name_spans(ctx, m.get("visitante"))}</span>'
+            )
+            if mid_h and mid_h in ctx.generated_match_ids:
+                recent_rows.append(f'<a class="mp-prev-h2h-row" href="{escape_html_attr(mid_h + ".html")}">{row_inner}</a>')
+            else:
+                recent_rows.append(f'<div class="mp-prev-h2h-row">{row_inner}</div>')
+        h2h_block_html = (
+            '<div class="mp-info-box mp-prev-box">'
+            f'<h3 class="mp-prev-box-title">{t_html(ctx, "team_tab_h2h")} ({tot_h2h})</h3>'
+            '<div class="mp-prev-h2h-trio">'
+            f'<div><span class="pcmp-trio-num pcmp-trio-num--w">{w_loc}</span><span class="pcmp-trio-lbl">{entity_name_spans(ctx, local_mk)}</span></div>'
+            f'<div><span class="pcmp-trio-num pcmp-trio-num--d">{d_h2h}</span><span class="pcmp-trio-lbl">{t_html(ctx, "form_draw")}</span></div>'
+            f'<div><span class="pcmp-trio-num pcmp-trio-num--l">{w_vis}</span><span class="pcmp-trio-lbl">{entity_name_spans(ctx, visit_mk)}</span></div>'
+            "</div>"
+            '<div class="h2h-tug-bar">'
+            + (f'<div class="h2h-tug-seg--w" style="width:{p_w:.1f}%"></div>' if p_w > 0 else "")
+            + (f'<div class="h2h-tug-seg--d" style="width:{p_d:.1f}%"></div>' if p_d > 0 else "")
+            + (f'<div class="h2h-tug-seg--l" style="width:{p_l:.1f}%"></div>' if p_l > 0 else "")
+            + "</div>"
+            f'<div class="mp-prev-h2h-list">{"".join(recent_rows)}</div>'
+            "</div>"
+        )
+    else:
+        h2h_block_html = (
+            '<div class="mp-info-box mp-prev-box">'
+            f'<h3 class="mp-prev-box-title">{t_html(ctx, "team_tab_h2h")}</h3>'
+            '<p class="muted">'
+            '<span class="lang-mk">Прв меѓусебен натпревар во оваа категорија.</span>'
+            '<span class="lang-sq">Përballja e parë direkte në këtë kategori.</span>'
+            '<span class="lang-es">Primer enfrentamiento registrado en esta categoría.</span>'
+            '<span class="lang-en">First recorded meeting in this category.</span>'
+            "</p></div>"
+        )
+
+    # 3. Top 3 scorers per side in current competition
+    scorers_comp = ctx.scorers_by_comp_id.get(comp_id, [])
+
+    def _top_scorers_for(team_mk: str) -> str:
+        cands = [
+            s
+            for s in scorers_comp
+            if str(s.get("LastTeam") or "") == team_mk or team_mk in str(s.get("TeamNames") or "").split("/")
+        ]
+        cands.sort(key=lambda s: (-float(s.get("Goals") or 0), float(s.get("Mins") or 999999)))
+        top3 = cands[:3]
+        if not top3:
+            return '<p class="muted">—</p>'
+        lis: list[str] = []
+        for s in top3:
+            spid = str(s.get("id") or "")
+            pl_row = ctx.player_by_id.get(spid) or {"id": spid, "PlayerName_mk": s.get("PlayerName_mk") or spid}
+            p_href = pjoin("..", CARPETAS["jugadoras"], f"{spid}.html")
+            lis.append(
+                f'<li class="mp-prev-scorer-row">'
+                f'<a href="{escape_html_attr(p_href)}">{player_name_spans_from_row(ctx, pl_row)}</a>'
+                f'<span class="mp-prev-scorer-goals">⚽ {fmt_int(s.get("Goals"))}</span></li>'
+            )
+        return f'<ul class="mp-prev-scorers-list">{"".join(lis)}</ul>'
+
+    scorers_box_html = (
+        '<div class="mp-info-box mp-prev-box">'
+        f'<h3 class="mp-prev-box-title">{t_html(ctx, "scorers_title")} ({escape_html_text(ctemp)})</h3>'
+        '<div class="mp-prev-two-col">'
+        f'<div><h4 class="mp-prev-subhead">{entity_name_spans(ctx, local_mk)}</h4>{_top_scorers_for(local_mk)}</div>'
+        f'<div><h4 class="mp-prev-subhead">{entity_name_spans(ctx, visit_mk)}</h4>{_top_scorers_for(visit_mk)}</div>'
+        "</div></div>"
+    )
+
+    stad_row_html = (
+        f'<div class="mp-prev-meta-strip"><span class="mp-detail-with-icon">{_PIN_SVG}{est_el}</span></div>'
+        if est_el
+        else ""
+    )
+
+    migas = crear_migas_pan(
+        [
+            (t_html(ctx, "menu_competitions"), f"../{ARCHIVOS['archive']}.html"),
+            (comp_name_spans_val, comp_href),
+            (f"{entity_name_spans(ctx, local_mk)} - {entity_name_spans(ctx, visit_mk)}", None),
+        ]
+    )
+    contenido = (
+        f"{migas}"
+        '<div class="mp-container">'
+        '<section class="mp-competition-header">'
+        f'<h2><a href="{escape_html_attr(comp_href)}">{comp_name_spans_val}</a></h2>'
+        f"<p>{jornada_texto}</p>"
+        "</section>"
+        f"{scoreboard_html}"
+        f"{stad_row_html}"
+        f'<section class="mp-share-section">{h2h_btn}{cal_btn}</section>'
+        '<section class="mp-prev-grid">'
+        '<div class="mp-info-box mp-prev-box">'
+        f'<h3 class="mp-prev-box-title">{t_html(ctx, "standings_title")} &amp; {t_html(ctx, "team_form_title")}</h3>'
+        f'<div class="mp-prev-two-col">{_render_team_form_card(local_mk)}{_render_team_form_card(visit_mk)}</div>'
+        "</div>"
+        f"{h2h_block_html}"
+        f"{scorers_box_html}"
+        "</section></div>"
+    )
+
+    title_map = build_page_titles_map(
+        ctx,
+        f"{get_entity_name(ctx, local_mk, 'mk')} vs {get_entity_name(ctx, visit_mk, 'mk')}",
+        f"{get_entity_name(ctx, local_mk, 'sq')} vs {get_entity_name(ctx, visit_mk, 'sq')}",
+        f"{get_entity_name(ctx, local_mk, 'es')} vs {get_entity_name(ctx, visit_mk, 'es')}",
+        f"{get_entity_name(ctx, local_mk, 'en')} vs {get_entity_name(ctx, visit_mk, 'en')}",
+    )
+    return crear_pagina_html(
+        ctx,
+        contenido,
+        t_text(ctx, "site_title", "mk"),
+        path_to_assets="..",
+        title_by_lang=title_map,
+        page_meta=meta_match(ctx, partido_info, estadio_mk=est_mk),
+    )
 
 
 def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
     """Render docs/natprevari/<id_partido>.html."""
+    if bool(partido_info.get("es_programado")):
+        return _render_scheduled_match_preview(ctx, partido_info)
     id_p = str(partido_info["id_partido"])
     resumen_partido = ctx.raw_match_by_id.get(id_p)
     dicts = ctx.pipe.dictionaries

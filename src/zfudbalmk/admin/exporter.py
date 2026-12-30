@@ -25,8 +25,11 @@ from ..db import Database
 from ..dictionaries import (
     CancelledCompetitionsFile,
     CancelledMatchesFile,
+    ClassificationStylesFile,
+    ClubContinuityFile,
     ConversionsFile,
     EntityCorrectionsFile,
+    GradoviFile,
     NameCorrectionsFile,
     OfficialResultsFile,
     PenaltyResultsFile,
@@ -589,12 +592,34 @@ def _read_dictionaries_state(root_dir: Path) -> dict[str, Any]:
         if ple_p.exists()
         else []
     )
+    gradovi_p = root_dir / "gradovi.txt"
+    gradovi = (
+        [{"mk": mk, "sq": sq, "es": es, "en": en} for mk, sq, es, en in GradoviFile.read(gradovi_p).entries]
+        if gradovi_p.exists()
+        else []
+    )
+    cc_p = root_dir / "club_continuity.txt"
+    club_continuity = (
+        [
+            {"old_name": o, "new_name": n, "season_from": sf}
+            for o, n, sf in ClubContinuityFile.read(cc_p).entries
+        ]
+        if cc_p.exists()
+        else []
+    )
+    cs_p = root_dir / "classification_styles.txt"
+    classification_styles = (
+        ClassificationStylesFile.read(cs_p).flat_entries() if cs_p.exists() else []
+    )
     return {
         "conversions": conversions,
         "name_corrections": name_corrections,
         "entity_corrections": entity_corrections,
         "rangos_ids": rangos_ids,
         "person_links_exclude": person_links_exclude,
+        "gradovi": gradovi,
+        "club_continuity": club_continuity,
+        "classification_styles": classification_styles,
     }
 
 
@@ -957,6 +982,56 @@ def export_admin_data(
         }
     )
 
+    # Active players (current & previous season) bio coverage queue — strictly boolean flags, NEVER under-16 DOBs!
+    recent_seasons: set[str] = {current_season}
+    if len(seasons_sorted) >= 2:
+        recent_seasons.add(seasons_sorted[1])
+    elif "/" in current_season:
+        try:
+            yy = int(current_season.split("/")[0]) - 1
+            recent_seasons.add(f"{yy:02d}/{(yy + 1):02d}")
+        except ValueError:
+            pass
+
+    active_apps: dict[str, int] = defaultdict(int)
+    active_last_club: dict[str, tuple[str, str]] = {}
+    for ap in pipe.apariciones_df:
+        pid_a = str(ap.get("id") or "")
+        if not pid_a:
+            continue
+        seas_a = str(ap.get("competicion_temporada") or "")
+        if seas_a not in recent_seasons:
+            continue
+        if (ap.get("minutos_jugados") or 0) <= 0:
+            continue
+        active_apps[pid_a] += 1
+        eq_a = str(ap.get("equipo") or "").strip()
+        if eq_a and eq_a != "Македонија":
+            prev_pair = active_last_club.get(pid_a)
+            if prev_pair is None or seas_a >= prev_pair[0]:
+                active_last_club[pid_a] = (seas_a, eq_a)
+
+    pl_by_id = {str(pl.get("id") or ""): pl for pl in stats.jugadoras_stats_df if pl.get("id")}
+    active_players_bio: list[dict[str, Any]] = []
+    for pid_a, n_apps in sorted(active_apps.items(), key=lambda kv: (-kv[1], kv[0])):
+        pl = pl_by_id.get(pid_a)
+        if pl is None:
+            continue
+        pnm = str(pl.get("PlayerName_mk") or "").strip()
+        if not pnm:
+            continue
+        active_players_bio.append(
+            {
+                "id": pid_a,
+                "name": pnm,
+                "apps": n_apps,
+                "club": active_last_club.get(pid_a, ("", ""))[1],
+                "has_dob": pl.get("fecha_nacimiento") is not None,
+                "has_place": bool(str(pl.get("ciudad_nacimiento") or "").strip()),
+                "has_pos": bool(str(pl.get("primary_position") or pl.get("posicion_final_unificada") or "").strip()),
+            }
+        )
+
     # Suggested next synthetic ID for manual matches (>= 900000000)
     existing_manual_ids = [int(k) for k in ov_manual_dict if k.isdigit()]
     next_manual_id = max(existing_manual_ids, default=899_999_999) + 1
@@ -973,6 +1048,7 @@ def export_admin_data(
         "competitions": competitions_meta,
         "clubs": clubs_meta,
         "players": players_meta,
+        "active_players_bio": active_players_bio,
         "referees": referees_catalog,
         "staff": staff_catalog,
         "stadiums": stadiums_catalog,

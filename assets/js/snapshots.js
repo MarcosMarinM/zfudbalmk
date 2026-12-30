@@ -1,0 +1,1930 @@
+/* Lazy-loaded Canvas PNG snapshot generator for @zfudbalmk.
+ * Loaded on demand when the user clicks any 'Share PNG' button.
+ */
+function _snapLang() {
+  return (typeof currentLang !== 'undefined' && currentLang) || document.documentElement.lang || 'mk';
+}
+
+// ========================================================================
+// GLOBAL SNAPSHOT HELPERS (used by both hub and match profiles)
+// ========================================================================
+
+
+// ========================================================================
+// SOCIAL MEDIA SNAPSHOT (9:16 canvas render)
+// ========================================================================
+// --- Helpers for snapshot ---
+function extractCurrentLangText(htmlString, lang) {
+    if (!htmlString) return '';
+    const div = document.createElement('div');
+    div.innerHTML = htmlString;
+    const span = div.querySelector(`.lang-${lang}`) || (lang !== 'mk' ? div.querySelector('.lang-lat') : null);
+    return span ? span.textContent : (div.textContent || div.innerText || '').trim();
+}
+
+function formatMatchDate(fechaStr) {
+    if (!fechaStr) return '';
+    const parts = fechaStr.split('.');
+    if (parts.length !== 3) return fechaStr;
+    const d = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
+    const dayNames = {
+      mk: ['\u041d\u0435\u0434', '\u041f\u043e\u043d', '\u0412\u0442\u043e', '\u0421\u0440\u0435', '\u0427\u0435\u0442', '\u041f\u0435\u0442', '\u0421\u0430\u0431'],
+      sq: ['Die', 'H\u00ebn', 'Mar', 'M\u00ebr', 'Enj', 'Pre', 'Sht'],
+      es: ['Dom', 'Lun', 'Mar', 'Mi\u00e9', 'Jue', 'Vie', 'S\u00e1b'],
+      en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    };
+    const names = dayNames[currentLang] || dayNames.en;
+    return `${names[d.getDay()]}, ${fechaStr}`;
+}
+
+// ========================================================================
+// MATCH PROFILE SNAPSHOT (9:16 canvas render)
+// ========================================================================
+
+function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+    const words = text.split(' ');
+    let line = '';
+    let currentY = y;
+    for (let i = 0; i < words.length; i++) {
+      const testLine = line + words[i] + ' ';
+      const metrics = ctx.measureText(testLine);
+      if (metrics.width > maxWidth && i > 0) {
+        ctx.fillText(line.trim(), x, currentY);
+        line = words[i] + ' ';
+        currentY += lineHeight;
+      } else {
+        line = testLine;
+      }
+    }
+    ctx.fillText(line.trim(), x, currentY);
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+}
+
+// >>> MATCH_SNAPSHOT_RENDER_START
+var MATCH_SNAPSHOT_FALLBACK_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+var MATCH_SNAPSHOT_FONT = 'Rubik, ' + MATCH_SNAPSHOT_FALLBACK_FONT;
+
+function ensureRubikFont() {
+    if (window.__rubikReady && window.__rubikCyrillicLoaded) return window.__rubikReady;
+    window.__rubikReady = new Promise(function (resolve) {
+      var settled = false;
+      var noop = function () {};
+      var checkLoaded = function () {
+        var cyr600 = false;
+        var cyr400 = false;
+        if (document.fonts && typeof document.fonts.forEach === 'function') {
+          document.fonts.forEach(function (face) {
+            var fam = String(face.family || '').replace(/["']/g, '').trim();
+            var ur = String(face.unicodeRange || 'U+0-10FFFF');
+            var hasCyr = /U\+0*400|U\+0-10FFFF/i.test(ur);
+            if (fam === 'Rubik' && hasCyr && face.status === 'loaded') {
+              var w = String(face.weight || '').trim();
+              if (w === '600') cyr600 = true;
+              if (w === '400' || w === 'normal') cyr400 = true;
+            }
+          });
+        }
+        window.__rubikCyrillicLoaded = cyr600 && cyr400;
+        if (!window.__rubikCyrillicLoaded) {
+          window.__rubikReady = null;
+        }
+      };
+      var done = function () {
+        if (!settled) {
+          settled = true;
+          checkLoaded();
+          resolve();
+        }
+      };
+      var loadFaces = function () {
+        if (!document.fonts) { done(); return; }
+        var promises = [];
+        if (typeof document.fonts.forEach === 'function') {
+          document.fonts.forEach(function (face) {
+            var fam = String(face.family || '').replace(/["']/g, '').trim();
+            var ur = String(face.unicodeRange || 'U+0-10FFFF');
+            var needed = /U\+0*(?:0000|0-10FFFF|100|301|400|460)\b|U\+0-/i.test(ur);
+            if (fam === 'Rubik' && needed && typeof face.load === 'function') {
+              promises.push(face.load().then(noop, noop));
+            }
+          });
+        }
+        if (document.fonts.load) {
+          var samples = ['R', '\u010c\u0161\u017e', '\u0420\u0403\u0409\u045c', '\u0462'];
+          var specs = ['400 40px Rubik', '600 99px Rubik'];
+          specs.forEach(function (spec) {
+            samples.forEach(function (s) {
+              promises.push(document.fonts.load(spec, s).then(noop, noop));
+            });
+          });
+        }
+        Promise.all(promises).then(function () {
+          if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(done, done);
+          } else {
+            done();
+          }
+        }, done);
+      };
+      var scheduleLoadFaces = function () {
+        setTimeout(loadFaces, 0);
+      };
+      try {
+        var existing = document.getElementById('rubik-font-link');
+        if (existing) {
+          if (existing.sheet) {
+            scheduleLoadFaces();
+          } else {
+            existing.addEventListener('load', scheduleLoadFaces, { once: true });
+            existing.addEventListener('error', done, { once: true });
+          }
+        } else {
+          var link = document.createElement('link');
+          link.id = 'rubik-font-link';
+          link.rel = 'stylesheet';
+          link.href = 'https://fonts.googleapis.com/css2?family=Rubik:wght@400;600&display=swap';
+          link.onload = scheduleLoadFaces;
+          link.onerror = done;
+          document.head.appendChild(link);
+        }
+        setTimeout(done, 5000);
+      } catch (e) {
+        done();
+      }
+    });
+    return window.__rubikReady;
+}
+
+function buildScorerGroups(goals, extractName, ogLabel) {
+    var order = [];
+    var byKey = {};
+    (goals || []).forEach(function (g) {
+      var rawName = extractName(g.player || '') || '';
+      var ownGoalText = String(ogLabel || '(OG)').replace(/[()]/g, '').trim();
+      var isOg = !!g.is_autogol;
+      var name = isOg ? ownGoalText : rawName;
+      var key = (isOg ? 'og:' : 'p:') + name;
+      var minute = String(g.minute || '').replace(/'/g, '').trim();
+      if (!byKey[key]) { byKey[key] = { name: name, minutes: [], isOwnGoal: isOg }; order.push(key); }
+      if (minute) byKey[key].minutes.push(minute);
+    });
+    return order.map(function (k) { return byKey[k]; });
+}
+
+function snapshotFont(ctx, weight, size) {
+    var useRubik = (typeof document === 'undefined') || (typeof window !== 'undefined' && !!window.__rubikCyrillicLoaded);
+    var family = useRubik ? MATCH_SNAPSHOT_FONT : MATCH_SNAPSHOT_FALLBACK_FONT;
+    var effWeight = (!useRubik && String(weight) === '600') ? '700' : weight;
+    ctx.font = effWeight + ' ' + size + 'px ' + family;
+}
+
+function snapshotText(ctx, text, x, y, maxWidth, size, weight, color, align, baseline, trackingEm) {
+    var supportsTracking = typeof ctx.letterSpacing === 'string';
+    var fontSize = size;
+    var applyFont = function (fs) {
+      snapshotFont(ctx, weight, fs);
+      if (supportsTracking) ctx.letterSpacing = ((trackingEm || 0) * fs).toFixed(2) + 'px';
+    };
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = baseline;
+    applyFont(fontSize);
+    while (fontSize > 12 && ctx.measureText(text).width > maxWidth) {
+      fontSize -= 2;
+      applyFont(fontSize);
+    }
+    ctx.fillText(text, x, y);
+    if (supportsTracking) ctx.letterSpacing = '0px';
+}
+
+function snapshotFits(ctx, text, maxWidth, size, weight, trackingEm) {
+    var supportsTracking = typeof ctx.letterSpacing === 'string';
+    snapshotFont(ctx, weight, size);
+    if (supportsTracking) ctx.letterSpacing = ((trackingEm || 0) * size).toFixed(2) + 'px';
+    var fits = ctx.measureText(text).width <= maxWidth;
+    if (supportsTracking) ctx.letterSpacing = '0px';
+    return fits;
+}
+
+function withAlpha(hex, alpha) {
+    var h = String(hex || '#ffffff').replace('#', '');
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    var n = parseInt(h, 16);
+    if (isNaN(n)) return hex;
+    return 'rgba(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + alpha + ')';
+}
+
+function cleanSnapshotStadium(text) {
+    var s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s || s.toUpperCase() === 'NA') return '';
+    return s;
+}
+
+function wrapSnapshotLines(ctx, text, maxWidth, size, weight) {
+    var clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    var supportsTracking = typeof ctx.letterSpacing === 'string';
+    snapshotFont(ctx, weight, size);
+    if (supportsTracking) ctx.letterSpacing = '0px';
+    var words = clean.split(' ');
+    var lines = [];
+    var current = '';
+    var pushBrokenWord = function (word) {
+      var chars = Array.from(word);
+      var piece = '';
+      for (var ci = 0; ci < chars.length; ci++) {
+        var next = piece + chars[ci];
+        if (piece && ctx.measureText(next).width > maxWidth) {
+          lines.push(piece);
+          piece = chars[ci];
+        } else {
+          piece = next;
+        }
+      }
+      return piece;
+    };
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      var candidate = current ? current + ' ' + w : w;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        if (ctx.measureText(w).width <= maxWidth) {
+          current = w;
+        } else {
+          current = pushBrokenWord(w);
+        }
+      }
+    }
+    if (current) lines.push(current);
+    return lines;
+}
+
+function drawMatchSnapshot(ctx, W, H, data, logos) {
+    var theme = data.theme || {};
+    var OUTER = theme.outer || '#c2281b';
+    var INNER = theme.inner || '#be372c';
+    var ACCENT = theme.accent || '#fbe84d';
+    var TEXT = theme.text || '#ffffff';
+
+    ctx.fillStyle = OUTER;
+    ctx.fillRect(0, 0, W, H);
+
+    var card = { x: 42, y: 129, w: 996, h: 1663, r: 42 };
+    ctx.fillStyle = INNER;
+    roundRect(ctx, card.x, card.y, card.w, card.h, card.r);
+    ctx.fill();
+
+    snapshotText(ctx, data.title || '', W / 2, 212, card.w - 120, 102, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var subtitle = [data.comp, data.round].filter(Boolean).join(' | ');
+    snapshotText(ctx, subtitle, W / 2, 295, card.w - 140, 38, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var scoreY = 916;
+    var tileCy = 916;
+    var tile = 198;
+    var tileR = 34;
+    var pad = 2;
+    var homeCx = 286;
+    var awayCx = 798;
+
+    var drawTile = function (img, cx) {
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, cx - tile / 2, tileCy - tile / 2, tile, tile, tileR);
+      ctx.fill();
+      if (img) {
+        var box = tile - pad * 2;
+        var ratio = Math.min(box / img.width, box / img.height);
+        var dw = img.width * ratio;
+        var dh = img.height * ratio;
+        ctx.drawImage(img, cx - dw / 2, tileCy - dh / 2, dw, dh);
+      }
+    };
+    drawTile(logos && logos.home, homeCx);
+    drawTile(logos && logos.away, awayCx);
+
+    var scoreText = (data.homeScore || '0') + ':' + (data.awayScore || '0');
+    snapshotText(ctx, scoreText, W / 2, scoreY, 520, 81, '600', TEXT, 'center', 'middle', -0.02);
+
+    var drawCenteredTight = function (text, cx, y, maxW, baseSize, minTrack) {
+      var str = String(text || '');
+      var supportsTrack = typeof ctx.letterSpacing === 'string';
+      var fs = baseSize;
+      var tr = -0.02;
+      var measure = function (sPx, tEm) {
+        snapshotFont(ctx, '600', sPx);
+        if (supportsTrack) ctx.letterSpacing = (tEm * sPx).toFixed(2) + 'px';
+        return ctx.measureText(str).width;
+      };
+      if (measure(fs, tr) > maxW && supportsTrack) {
+        while (tr > minTrack && measure(fs, tr) > maxW) {
+          tr = Math.max(minTrack, +(tr - 0.005).toFixed(4));
+        }
+      }
+      if (measure(fs, tr) > maxW) {
+        tr = Math.max(minTrack, -0.055);
+        while (fs > 14 && measure(fs, tr) > maxW) {
+          fs -= 1;
+        }
+      }
+      ctx.fillStyle = TEXT;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      snapshotFont(ctx, '600', fs);
+      if (supportsTrack) ctx.letterSpacing = (tr * fs).toFixed(2) + 'px';
+      ctx.fillText(str, cx, y);
+      if (supportsTrack) ctx.letterSpacing = '0px';
+    };
+    drawCenteredTight(data.homeName, homeCx, 1040, 420, 44, -0.065);
+    drawCenteredTight(data.awayName, awayCx, 1040, 420, 44, -0.065);
+
+    var scorersTop = 1098;
+    var scorerLead = 41;
+    var scorerBarrier = W / 2;
+    var scorerGap = 24;
+    var homeColW = 2 * Math.max(140, scorerBarrier - scorerGap - homeCx);
+    var awayColW = 2 * Math.max(140, awayCx - scorerBarrier - scorerGap);
+    var drawScorers = function (groups, x, colW) {
+      var y = scorersTop;
+      (groups || []).forEach(function (g) {
+        var minutes = g.minutes && g.minutes.length ? '(' + g.minutes.join(', ') + ')' : '';
+        var oneLine = minutes ? g.name + ' ' + minutes : g.name;
+        if (!minutes || snapshotFits(ctx, oneLine, colW, 36, '400', -0.04)) {
+          snapshotText(ctx, oneLine, x, y, colW, 36, '400', TEXT, 'center', 'middle', -0.04);
+          y += scorerLead;
+        } else {
+          snapshotText(ctx, g.name, x, y, colW, 36, '400', TEXT, 'center', 'middle', -0.04);
+          y += scorerLead;
+          snapshotText(ctx, minutes, x, y, colW, 36, '400', TEXT, 'center', 'middle', -0.04);
+          y += scorerLead;
+        }
+      });
+      return y;
+    };
+    var homeEndY = drawScorers(data.homeScorers, homeCx, homeColW);
+    var awayEndY = drawScorers(data.awayScorers, awayCx, awayColW);
+    var hasScorers = (data.homeScorers && data.homeScorers.length > 0) || (data.awayScorers && data.awayScorers.length > 0);
+    var scorersBottom = hasScorers ? Math.max(homeEndY, awayEndY) - Math.round(scorerLead * 0.25) : 1082;
+
+    var stadiumText = cleanSnapshotStadium(data.stadium);
+    var noteText = String(data.refereeNote || '').replace(/\s+/g, ' ').trim();
+    var noteTitle = String(data.refereeNoteTitle || '').trim();
+
+    if (noteText) {
+      var footerSafeY = 1712;
+      var infoBlockH = (data.dateLine && stadiumText) ? 88 : ((data.dateLine || stadiumText) ? 38 : 0);
+      var boxX = card.x + 68;
+      var boxW = card.w - 136;
+      var boxPadX = 32;
+      var boxPadY = 22;
+      var textMaxW = boxW - boxPadX * 2;
+      var bandTop = scorersBottom + 28;
+      var bandBottom = footerSafeY - (infoBlockH > 0 ? infoBlockH + 34 : 0);
+      var availH = Math.max(96, bandBottom - bandTop);
+
+      var sizes = [28, 26, 24, 22, 20, 18];
+      var chosen = null;
+      for (var si = 0; si < sizes.length; si++) {
+        var fs = sizes[si];
+        var ls = noteTitle ? Math.max(18, Math.min(23, fs - 3)) : 0;
+        var lg = noteTitle ? 14 : 0;
+        var lead = Math.round(fs * 1.34);
+        var wrapped = wrapSnapshotLines(ctx, noteText, textMaxW, fs, '400');
+        var bh = boxPadY * 2 + ls + lg + wrapped.length * lead;
+        chosen = { fs: fs, ls: ls, lg: lg, lead: lead, lines: wrapped, bh: bh };
+        if (bh <= availH) break;
+      }
+      if (chosen.bh > availH) {
+        var maxLines = Math.max(1, Math.floor((availH - boxPadY * 2 - chosen.ls - chosen.lg) / chosen.lead));
+        if (chosen.lines.length > maxLines) {
+          var trimmed = chosen.lines.slice(0, maxLines);
+          var lastLine = trimmed[maxLines - 1];
+          snapshotFont(ctx, '400', chosen.fs);
+          if (typeof ctx.letterSpacing === 'string') ctx.letterSpacing = '0px';
+          var lastChars = Array.from(lastLine);
+          while (lastChars.length > 1 && ctx.measureText(lastChars.join('') + '\u2026').width > textMaxW) {
+            lastChars.pop();
+          }
+          trimmed[maxLines - 1] = lastChars.join('').replace(/[\s,.;:]+$/, '') + '\u2026';
+          chosen.lines = trimmed;
+          chosen.bh = boxPadY * 2 + chosen.ls + chosen.lg + chosen.lines.length * chosen.lead;
+        }
+      }
+
+      var boxY = Math.round(bandTop + Math.max(0, (bandBottom - bandTop - chosen.bh) * 0.42));
+      ctx.fillStyle = withAlpha(TEXT, 0.09);
+      roundRect(ctx, boxX, boxY, boxW, chosen.bh, 22);
+      ctx.fill();
+      ctx.strokeStyle = withAlpha(TEXT, 0.20);
+      ctx.lineWidth = 2;
+      roundRect(ctx, boxX, boxY, boxW, chosen.bh, 22);
+      ctx.stroke();
+
+      var curY = boxY + boxPadY;
+      if (noteTitle) {
+        snapshotText(ctx, noteTitle.toUpperCase(), W / 2, curY + chosen.ls / 2, textMaxW, chosen.ls, '600', ACCENT, 'center', 'middle', 0.02);
+        curY += chosen.ls + chosen.lg;
+      }
+      for (var li = 0; li < chosen.lines.length; li++) {
+        snapshotText(ctx, chosen.lines[li], W / 2, curY + chosen.lead / 2, textMaxW, chosen.fs, '400', withAlpha(TEXT, 0.94), 'center', 'middle', 0);
+        curY += chosen.lead;
+      }
+
+      var maxInfoStartY = footerSafeY - (data.dateLine && stadiumText ? 72 : 20);
+      var infoYNote = Math.min(maxInfoStartY, Math.max(1480, boxY + chosen.bh + 44));
+      if (data.dateLine) {
+        snapshotText(ctx, data.dateLine, W / 2, infoYNote, card.w - 200, 34, '400', withAlpha(TEXT, 0.85), 'center', 'middle', 0);
+        infoYNote += 54;
+      }
+      if (stadiumText) {
+        snapshotText(ctx, stadiumText, W / 2, infoYNote, card.w - 200, 30, '400', withAlpha(TEXT, 0.62), 'center', 'middle', 0);
+      }
+    } else {
+      var infoY = 1480;
+      if (data.dateLine) {
+        snapshotText(ctx, data.dateLine, W / 2, infoY, card.w - 200, 34, '400', withAlpha(TEXT, 0.85), 'center', 'middle', 0);
+        infoY += 54;
+      }
+      if (stadiumText) {
+        snapshotText(ctx, stadiumText, W / 2, infoY, card.w - 200, 30, '400', withAlpha(TEXT, 0.62), 'center', 'middle', 0);
+      }
+    }
+
+    snapshotText(ctx, '@zfudbalmk', W / 2, 1757, card.w - 200, 28, '600', ACCENT, 'center', 'middle', -0.02);
+}
+
+function snapshotClamp(value, lo, hi) {
+    return Math.max(lo, Math.min(hi, value));
+}
+
+function normalizeScorerToken(word) {
+    return String(word || '').split('-').map(function (seg) {
+      var chars = Array.from(seg);
+      if (!chars.length) return '';
+      var first = chars[0].toUpperCase();
+      var rest = chars.slice(1).join('');
+      var isAllUpper = seg.length > 1 && seg === seg.toUpperCase() && seg !== seg.toLowerCase();
+      return first + (isAllUpper ? rest.toLowerCase() : rest);
+    }).join('-');
+}
+
+function roundScorerNameGroups(groups) {
+    var list = groups || [];
+    var entries = list.map(function (g) {
+      var raw = String(g.name || '').replace(/\s+/g, ' ').trim();
+      if (g.isOwnGoal) return { parts: [raw], label: raw, isOwnGoal: true };
+      var parts = raw ? raw.split(' ').filter(Boolean) : [];
+      if (parts.length === 0) return { parts: [], label: '', isOwnGoal: false };
+      var surname = normalizeScorerToken(parts[parts.length - 1]);
+      if (parts.length === 1) return { parts: [surname], surname: surname, label: surname, isOwnGoal: false };
+      var firstChars = Array.from(parts[0]);
+      var initial = firstChars.length ? firstChars[0].toUpperCase() : '';
+      var label = initial ? initial + '. ' + surname : surname;
+      return { parts: parts, surname: surname, label: label, isOwnGoal: false };
+    });
+    var labelCount = {};
+    entries.forEach(function (e) {
+      if (!e.isOwnGoal && e.label) labelCount[e.label] = (labelCount[e.label] || 0) + 1;
+    });
+    return list.map(function (g, i) {
+      var e = entries[i];
+      var outName = e.label;
+      if (!e.isOwnGoal && e.parts.length > 1 && labelCount[e.label] > 1) {
+        outName = normalizeScorerToken(e.parts[0]) + ' ' + e.surname;
+      }
+      return { name: outName, minutes: g.minutes };
+    });
+}
+
+function roundScorerLines(ctx, groups, colW, size) {
+    var lines = [];
+    (groups || []).forEach(function (g) {
+      var minutes = g.minutes && g.minutes.length ? '(' + g.minutes.join(', ') + ')' : '';
+      var oneLine = minutes ? g.name + ' ' + minutes : g.name;
+      if (!minutes || snapshotFits(ctx, oneLine, colW, size, '400', -0.02)) {
+        lines.push(oneLine);
+      } else {
+        lines.push(g.name);
+        lines.push(minutes);
+      }
+    });
+    return lines;
+}
+
+function snapshotChunkMatches(matches, maxPer) {
+    var list = matches || [];
+    var limit = maxPer || 6;
+    if (list.length <= limit) return [list];
+    var parts = Math.ceil(list.length / limit);
+    var per = Math.ceil(list.length / parts);
+    var chunks = [];
+    for (var i = 0; i < list.length; i += per) chunks.push(list.slice(i, i + per));
+    return chunks;
+}
+
+function drawRoundSnapshot(ctx, W, H, data) {
+    var theme = data.theme || {};
+    var OUTER = theme.outer || '#c2281b';
+    var INNER = theme.inner || '#be372c';
+    var ACCENT = theme.accent || '#fbe84d';
+    var TEXT = theme.text || '#ffffff';
+
+    ctx.fillStyle = OUTER;
+    ctx.fillRect(0, 0, W, H);
+
+    var card = { x: 72, y: 72, w: W - 144, h: H - 144, r: 40 };
+    ctx.fillStyle = INNER;
+    roundRect(ctx, card.x, card.y, card.w, card.h, card.r);
+    ctx.fill();
+
+    snapshotText(ctx, data.title || '', W / 2, 145, card.w - 80, 99, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var subtitle = [data.comp, data.round, data.season].filter(Boolean).join(' | ');
+    snapshotText(ctx, subtitle, W / 2, 220, card.w - 60, 31, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var matches = data.matches || [];
+    var n = Math.max(matches.length, 1);
+    var rowsTop = 250;
+    var rowsBottom = 1167;
+    var rowH = (rowsBottom - rowsTop) / n;
+
+    var nameGap = 6;
+    var tile = snapshotClamp(rowH * 0.77, 66, 126);
+    var nameSize = Math.round(snapshotClamp(tile * 0.285, 20, 36));
+    var nameBox = nameSize * 1.15;
+    if (tile + nameBox + nameGap > rowH) {
+      tile = snapshotClamp(rowH - nameBox - nameGap, 66, 126);
+      nameSize = Math.round(snapshotClamp(tile * 0.285, 20, 36));
+      nameBox = nameSize * 1.15;
+    }
+    var blockH = tile + nameGap + nameBox;
+    var tileR = Math.round(tile * 0.17);
+    var scoreSize = Math.round(snapshotClamp(tile * 0.45, 34, 57));
+    var scorerSize = Math.round(snapshotClamp(tile * 0.17, 16, 22));
+    var scorerLead = Math.round(scorerSize * 1.11);
+    var homeCx = W / 2 - 128;
+    var awayCx = W / 2 + 128;
+    var sideGap = 12;
+    var sidePad = 16;
+    var nameW = Math.min(tile + 120, 246);
+    var scoreW = Math.max(120, awayCx - homeCx - tile - 12);
+
+    matches.forEach(function (m, i) {
+      var centerY = rowsTop + (i + 0.5) * rowH;
+      var blockTop = centerY - blockH / 2;
+      var tileCy = blockTop + tile / 2;
+      var nameY = blockTop + tile + nameGap + nameBox / 2;
+
+      var drawTile = function (img, cx) {
+        ctx.fillStyle = '#ffffff';
+        roundRect(ctx, cx - tile / 2, tileCy - tile / 2, tile, tile, tileR);
+        ctx.fill();
+        if (img) {
+          var box = tile - 4;
+          var ratio = Math.min(box / img.width, box / img.height);
+          var dw = img.width * ratio;
+          var dh = img.height * ratio;
+          ctx.drawImage(img, cx - dw / 2, tileCy - dh / 2, dw, dh);
+        }
+      };
+      drawTile(m.homeImg, homeCx);
+      drawTile(m.awayImg, awayCx);
+
+      snapshotText(ctx, m.scoreText || '', W / 2, tileCy, scoreW, scoreSize, '600', TEXT, 'center', 'middle', -0.02);
+
+      var measureRoundName = function (str, sPx, tEm) {
+        var supportsTrack = typeof ctx.letterSpacing === 'string';
+        snapshotFont(ctx, '600', sPx);
+        if (supportsTrack) ctx.letterSpacing = (tEm * sPx).toFixed(2) + 'px';
+        var w = ctx.measureText(str).width;
+        if (supportsTrack) ctx.letterSpacing = '0px';
+        return w;
+      };
+      var drawRoundCenteredTight = function (str, cx, maxW) {
+        var supportsTrack = typeof ctx.letterSpacing === 'string';
+        var fs = nameSize;
+        var tr = -0.02;
+        var minTr = -0.07;
+        if (measureRoundName(str, fs, tr) > maxW && supportsTrack) {
+          while (tr > minTr && measureRoundName(str, fs, tr) > maxW) {
+            tr = Math.max(minTr, +(tr - 0.005).toFixed(4));
+          }
+        }
+        if (measureRoundName(str, fs, tr) > maxW) {
+          tr = -0.06;
+          while (fs > 14 && measureRoundName(str, fs, tr) > maxW) {
+            fs -= 1;
+          }
+        }
+        ctx.fillStyle = TEXT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        snapshotFont(ctx, '600', fs);
+        if (supportsTrack) ctx.letterSpacing = (tr * fs).toFixed(2) + 'px';
+        ctx.fillText(str, cx, nameY);
+        if (supportsTrack) ctx.letterSpacing = '0px';
+      };
+
+      var homeStr = String(m.homeName || '');
+      var awayStr = String(m.awayName || '');
+      var distCenters = awayCx - homeCx;
+      var pairGutter = 18;
+      var homeEdgeMaxW = 2 * (homeCx - (card.x + sidePad));
+      var awayEdgeMaxW = 2 * ((card.x + card.w - sidePad) - awayCx);
+      var baseSymmetricW = distCenters - pairGutter;
+      var homeBaseHalf = Math.min(homeEdgeMaxW / 2, measureRoundName(homeStr, nameSize, -0.02) / 2);
+      var awayBaseHalf = Math.min(awayEdgeMaxW / 2, measureRoundName(awayStr, nameSize, -0.02) / 2);
+      var homeMaxW = Math.min(homeEdgeMaxW, Math.max(baseSymmetricW, 2 * (distCenters - pairGutter - Math.min(awayBaseHalf, baseSymmetricW / 2))));
+      var awayMaxW = Math.min(awayEdgeMaxW, Math.max(baseSymmetricW, 2 * (distCenters - pairGutter - Math.min(homeBaseHalf, baseSymmetricW / 2))));
+      drawRoundCenteredTight(homeStr, homeCx, homeMaxW);
+      drawRoundCenteredTight(awayStr, awayCx, awayMaxW);
+
+      var homeAnchor = homeCx - tile / 2 - sideGap;
+      var homeColW = homeAnchor - (card.x + sidePad);
+      var awayAnchor = awayCx + tile / 2 + sideGap;
+      var awayColW = (card.x + card.w - sidePad) - awayAnchor;
+
+      var drawLines = function (lines, x, colW, align) {
+        var startY = tileCy - (lines.length - 1) * scorerLead / 2;
+        lines.forEach(function (t, li) {
+          snapshotText(ctx, t, x, startY + li * scorerLead, colW, scorerSize, '400', TEXT, align, 'middle', -0.02);
+        });
+      };
+      drawLines(roundScorerLines(ctx, roundScorerNameGroups(m.homeScorers), homeColW, scorerSize), homeAnchor, homeColW, 'right');
+      drawLines(roundScorerLines(ctx, roundScorerNameGroups(m.awayScorers), awayColW, scorerSize), awayAnchor, awayColW, 'left');
+    });
+
+    snapshotText(ctx, data.footer || '@zfudbalmk', W / 2, 1235, card.w - 80, 23, '600', ACCENT, 'center', 'middle', -0.02);
+
+    if (data.part) {
+      snapshotText(ctx, data.part, card.x + card.w - sidePad, 1235, 120, 23, '600', withAlpha(TEXT, 0.7), 'right', 'middle', -0.02);
+    }
+}
+// >>> MATCH_SNAPSHOT_RENDER_END
+
+// >>> SCORERS_SNAPSHOT_RENDER_START
+function drawScorersSnapshot(ctx, W, H, data) {
+    var s = W / 4000;
+    var theme = data.theme || {};
+    var OUTER = theme.outer || '#791bc2';
+    var INNER = theme.inner || '#852cbe';
+    var TILE = theme.tile || '#b14af3';
+    var ACCENT = theme.accent || '#fbe84d';
+    var TEXT = theme.text || '#ffffff';
+
+    ctx.fillStyle = OUTER;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = INNER;
+    roundRect(ctx, 254 * s, 319 * s, 3492 * s, 4362 * s, 100 * s);
+    ctx.fill();
+
+    snapshotText(ctx, data.title || '', 2000 * s, 560 * s, 3260 * s, 367 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var subtitle = [data.comp, data.round, data.season].filter(Boolean).join(' | ');
+    snapshotText(ctx, subtitle, 2000 * s, 815 * s, 3360 * s, 113.5 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var items = (data.scorers || []).slice(0, 10);
+    var goalSingular = data.goalSingular || 'goal';
+    var goalPlural = data.goalPlural || 'goals';
+    var rowY0 = 937 * s;
+    var rowStride = 356.7 * s;
+    var rowH = 339.5 * s;
+    var tileR = 35 * s;
+
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var rowY = rowY0 + i * rowStride;
+      var prev = i > 0 ? items[i - 1] : null;
+      var isTied = !!prev && (item.pos === prev.pos || item.goals === prev.goals);
+
+      if (!isTied) {
+        ctx.fillStyle = TILE;
+        roundRect(ctx, 518 * s, rowY, 354 * s, rowH, tileR);
+        ctx.fill();
+        snapshotText(ctx, String(item.pos), 695 * s, rowY + 176.5 * s, 310 * s, 166.7 * s, '600', TEXT, 'center', 'middle', -0.02);
+      }
+
+      ctx.fillStyle = TILE;
+      roundRect(ctx, 889 * s, rowY, 2211 * s, rowH, tileR);
+      ctx.fill();
+
+      snapshotText(ctx, item.name || '', 1827.5 * s, rowY + 176.5 * s, 1780 * s, 133.3 * s, '600', TEXT, 'center', 'middle', -0.02);
+
+      var crestX = 2766 * s;
+      var crestY = rowY + 1.5 * s;
+      var crestSize = 336 * s;
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, crestX, crestY, crestSize, crestSize, tileR);
+      ctx.fill();
+      if (item.logoImg) {
+        var box = 326 * s;
+        var ratio = Math.min(box / item.logoImg.width, box / item.logoImg.height);
+        var dw = item.logoImg.width * ratio;
+        var dh = item.logoImg.height * ratio;
+        ctx.drawImage(item.logoImg, crestX + (crestSize - dw) / 2, crestY + (crestSize - dh) / 2, dw, dh);
+      }
+
+      ctx.fillStyle = TILE;
+      roundRect(ctx, 3122 * s, rowY, 356 * s, rowH, tileR);
+      ctx.fill();
+      snapshotText(ctx, String(item.goals), 3300 * s, rowY + 120 * s, 320 * s, 166.7 * s, '600', TEXT, 'center', 'middle', -0.02);
+      var lbl = Number(item.goals) === 1 ? goalSingular : goalPlural;
+      snapshotText(ctx, lbl, 3300 * s, rowY + 246 * s, 326 * s, 91.7 * s, '600', TEXT, 'center', 'middle', -0.02);
+    }
+
+    snapshotText(ctx, data.footer || '@zfudbalmk', 2000 * s, 4574.5 * s, 3000 * s, 84.4 * s, '600', ACCENT, 'center', 'middle', -0.02);
+}
+
+function drawGoalkeepersSnapshot(ctx, W, H, data) {
+    var s = W / 4000;
+    var theme = data.theme || {};
+    var OUTER = theme.outer || '#d95700';
+    var INNER = theme.inner || '#e06c2d';
+    var TILE = theme.tile || '#e17d47';
+    var ACCENT = theme.accent || '#fbe84d';
+    var TEXT = theme.text || '#ffffff';
+
+    ctx.fillStyle = OUTER;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = INNER;
+    roundRect(ctx, 254 * s, 319 * s, 3492 * s, 4362 * s, 100 * s);
+    ctx.fill();
+
+    snapshotText(ctx, data.title || '', 2000 * s, 550 * s, 3260 * s, 367 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var subtitle = [data.comp, data.round, data.season].filter(Boolean).join(' | ');
+    snapshotText(ctx, subtitle, 2000 * s, 813 * s, 3360 * s, 113.5 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var drawTwoLineHdr = function (raw, cx, maxW) {
+      var parts = String(raw || '').split('|').map(function (p) { return p.trim(); }).filter(Boolean);
+      if (parts.length >= 2) {
+        snapshotText(ctx, parts[0], cx, 1132 * s, maxW, 74 * s, '600', TEXT, 'center', 'middle', -0.02);
+        snapshotText(ctx, parts[1], cx, 1208 * s, maxW, 74 * s, '600', TEXT, 'center', 'middle', -0.02);
+      } else if (parts.length === 1) {
+        snapshotText(ctx, parts[0], cx, 1170 * s, maxW, 74 * s, '600', TEXT, 'center', 'middle', -0.02);
+      }
+    };
+    drawTwoLineHdr(data.colCs || 'clean|sheets', 2823 * s, 330 * s);
+    drawTwoLineHdr(data.colGa || 'goals /|90 min', 3181.5 * s, 330 * s);
+    drawTwoLineHdr(data.colMins || 'minutes|played', 3540.5 * s, 340 * s);
+
+    var items = (data.goalkeepers || []).slice(0, 5);
+    var rowY0 = 1278 * s;
+    var rowStride = 600 * s;
+    var rowH = 340 * s;
+    var tileR = 34 * s;
+
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var rowY = rowY0 + i * rowStride;
+      var prev = i > 0 ? items[i - 1] : null;
+      var isExactTie = !!prev && item.pos === prev.pos;
+
+      if (!isExactTie) {
+        ctx.fillStyle = TILE;
+        roundRect(ctx, 310 * s, rowY, 354 * s, rowH, tileR);
+        ctx.fill();
+        snapshotText(ctx, String(item.pos), 487 * s, rowY + 176.5 * s, 310 * s, 166.9 * s, '600', TEXT, 'center', 'middle', -0.02);
+      }
+
+      ctx.fillStyle = TILE;
+      roundRect(ctx, 704 * s, rowY, 1918 * s, rowH, tileR);
+      ctx.fill();
+
+      snapshotText(ctx, item.name || '', 1494.5 * s, rowY + 176.5 * s, 1490 * s, 133.3 * s, '600', TEXT, 'center', 'middle', -0.02);
+
+      var crestX = 2285 * s;
+      var crestY = rowY + 2 * s;
+      var crestSize = 336 * s;
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, crestX, crestY, crestSize, crestSize, 35 * s);
+      ctx.fill();
+      if (item.logoImg) {
+        var box = 326 * s;
+        var ratio = Math.min(box / item.logoImg.width, box / item.logoImg.height);
+        var dw = item.logoImg.width * ratio;
+        var dh = item.logoImg.height * ratio;
+        ctx.drawImage(item.logoImg, crestX + (crestSize - dw) / 2, crestY + (crestSize - dh) / 2, dw, dh);
+      }
+
+      ctx.fillStyle = TILE;
+      roundRect(ctx, 2663 * s, rowY, 320 * s, rowH, tileR);
+      ctx.fill();
+      snapshotText(ctx, String(item.cs), 2823 * s, rowY + 174 * s, 290 * s, 130 * s, '600', TEXT, 'center', 'middle', -0.02);
+
+      ctx.fillStyle = TILE;
+      roundRect(ctx, 3022 * s, rowY, 319 * s, rowH, tileR);
+      ctx.fill();
+      snapshotText(ctx, String(item.ga90), 3181.5 * s, rowY + 174 * s, 290 * s, 130 * s, '600', TEXT, 'center', 'middle', -0.02);
+
+      ctx.fillStyle = TILE;
+      roundRect(ctx, 3381 * s, rowY, 319 * s, rowH, tileR);
+      ctx.fill();
+      snapshotText(ctx, String(item.mins), 3540.5 * s, rowY + 174 * s, 295 * s, 130 * s, '600', TEXT, 'center', 'middle', -0.02);
+    }
+
+    if (data.footnote) {
+      snapshotText(ctx, data.footnote, 2000 * s, 4287 * s, 3360 * s, 91.8 * s, '400', TEXT, 'center', 'middle', -0.02);
+    }
+
+    snapshotText(ctx, data.footer || '@zfudbalmk', 2000 * s, 4574.5 * s, 3000 * s, 84.4 * s, '600', ACCENT, 'center', 'middle', -0.02);
+}
+
+function drawStandingsSnapshot(ctx, W, H, data) {
+    var s = W / 4000;
+    var theme = data.theme || {};
+    var OUTER = theme.outer || '#1b23c2';
+    var INNER = theme.inner || '#2c33be';
+    var ROW = theme.row || '#646bfe';
+    var GREEN = theme.green || '#58b742';
+    var YELLOW = theme.yellow || '#ffcb10';
+    var RED = theme.red || '#fe647e';
+    var ACCENT = theme.accent || '#fbe84d';
+    var TEXT = theme.text || '#ffffff';
+
+    ctx.fillStyle = OUTER;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = INNER;
+    roundRect(ctx, 254 * s, 319 * s, 3492 * s, 4362 * s, 100 * s);
+    ctx.fill();
+
+    snapshotText(ctx, data.title || '', 2000 * s, 545 * s, 3260 * s, 367 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var subtitle = [data.comp, data.round, data.season].filter(Boolean).join(' | ');
+    snapshotText(ctx, subtitle, 2000 * s, 813 * s, 3360 * s, 113.5 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var rows = data.rows || [];
+    var n = rows.length;
+    var rowH = 274;
+    var gap = 56.5;
+    var y0 = 1126;
+    var headerY = 1035;
+
+    if (n === 8) {
+      rowH = 274; gap = 109; y0 = 1256; headerY = 1165;
+    } else if (n < 10) {
+      rowH = 274;
+      gap = n === 9 ? 80 : 118;
+      var headerGap = 91;
+      var totalBlockH = headerGap + n * rowH + Math.max(0, n - 1) * gap;
+      headerY = Math.max(1020, Math.round(2690 - totalBlockH / 2 + 28));
+      y0 = headerY + headerGap;
+    } else if (n > 10) {
+      y0 = 1090;
+      headerY = 1012;
+      var availH = 3330;
+      gap = Math.max(20, Math.round(availH * 0.14 / (n - 1)));
+      rowH = (availH - (n - 1) * gap) / n;
+    }
+
+    var rf = rowH / 274;
+    var colCxs = [2247.5, 2520, 2792.5, 3065, 3337.5, 3610];
+    var divXs = [2111, 2384, 2656, 2929, 3201, 3474];
+    var cols = data.cols || ['PTS', 'P', 'W', 'D', 'L', 'GD'];
+
+    for (var ci = 0; ci < 6; ci++) {
+      var hdrWeight = ci === 0 ? '600' : '400';
+      snapshotText(ctx, cols[ci] || '', colCxs[ci] * s, headerY * s, 240 * s, 78.9 * s, hdrWeight, TEXT, 'center', 'middle', -0.02);
+    }
+
+    var crestX = 602 * s;
+    var crestSize = rowH * s;
+    var nameX = (602 + rowH + 65) * s;
+    var maxTeamW = (2085 - (602 + rowH + 65)) * s;
+    var rowR = Math.max(18, 35 * rf) * s;
+    var crestR = Math.max(14, 24 * rf) * s;
+    var supportsTracking = typeof ctx.letterSpacing === 'string';
+
+    for (var i = 0; i < n; i++) {
+      var r = rows[i];
+      var ry = (y0 + i * (rowH + gap)) * s;
+      var rh = rowH * s;
+      var fillCol = ROW;
+      if (r.zone === 'green') fillCol = GREEN;
+      else if (r.zone === 'yellow') fillCol = YELLOW;
+      else if (r.zone === 'red') fillCol = RED;
+
+      ctx.fillStyle = fillCol;
+      roundRect(ctx, 255 * s, ry, 3489 * s, rh, rowR);
+      ctx.fill();
+
+      // Rank number
+      snapshotText(ctx, String(r.pos), 428 * s, ry + rh * 0.525, 315 * s, 268 * rf * s, '600', TEXT, 'center', 'middle', -0.03);
+
+      // White crest square
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, crestX, ry, crestSize, crestSize, crestR);
+      ctx.fill();
+      if (r.logoImg) {
+        var cbox = crestSize * 0.94;
+        var cratio = Math.min(cbox / r.logoImg.width, cbox / r.logoImg.height);
+        var dw = r.logoImg.width * cratio;
+        var dh = r.logoImg.height * cratio;
+        ctx.drawImage(r.logoImg, crestX + (crestSize - dw) / 2, ry + (crestSize - dh) / 2, dw, dh);
+      }
+
+      // Team name + optional smaller italic lighter-weight point deduction suffix e.g. (-12)
+      var teamStr = r.team || '';
+      var ded = Number(r.deduction || 0);
+      var dedStr = ded > 0 ? (' (\u2013' + ded + ')') : '';
+      var fs = 127 * rf * s;
+      var measureTeam = function (sizePx) {
+        snapshotFont(ctx, '600', sizePx);
+        if (supportsTracking) ctx.letterSpacing = (-0.02 * sizePx).toFixed(2) + 'px';
+        var w1 = ctx.measureText(teamStr).width;
+        var w2 = 0;
+        if (dedStr) {
+          var dedFsM = Math.max(10, sizePx * 0.78);
+          snapshotFont(ctx, '400', dedFsM);
+          if (supportsTracking) ctx.letterSpacing = (-0.01 * dedFsM).toFixed(2) + 'px';
+          w2 = ctx.measureText(dedStr).width + sizePx * 0.08;
+        }
+        return { w1: w1, total: w1 + w2 };
+      };
+      var mTeam = measureTeam(fs);
+      while (fs > 12 && mTeam.total > maxTeamW) {
+        fs -= 1.5;
+        mTeam = measureTeam(fs);
+      }
+      ctx.fillStyle = TEXT;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      snapshotFont(ctx, '600', fs);
+      if (supportsTracking) ctx.letterSpacing = (-0.02 * fs).toFixed(2) + 'px';
+      ctx.fillText(teamStr, nameX, ry + rh * 0.515);
+      if (dedStr) {
+        var dedFs = Math.max(10, fs * 0.78);
+        ctx.save();
+        ctx.translate(nameX + mTeam.w1 + fs * 0.06, ry + rh * 0.525);
+        ctx.transform(1, 0, -0.18, 1, 0, 0);
+        ctx.fillStyle = withAlpha(TEXT, 0.88);
+        snapshotFont(ctx, '400', dedFs);
+        if (supportsTracking) ctx.letterSpacing = (-0.01 * dedFs).toFixed(2) + 'px';
+        ctx.fillText(dedStr, 0, 0);
+        ctx.restore();
+      }
+      if (supportsTracking) ctx.letterSpacing = '0px';
+
+      // 6 vertical column dividers across the row bar
+      ctx.fillStyle = INNER;
+      for (var di = 0; di < 6; di++) {
+        ctx.fillRect(divXs[di] * s, ry, 5 * s, rh);
+      }
+
+      // 6 stat columns
+      var gdNum = Number(r.gd || 0);
+      var gdStr = gdNum > 0 ? ('+' + gdNum) : (gdNum < 0 ? ('\u2013' + Math.abs(gdNum)) : '0');
+      var vals = [String(r.pts), String(r.p), String(r.w), String(r.d), String(r.l), gdStr];
+      for (var vi = 0; vi < 6; vi++) {
+        var vw = vi === 0 ? '600' : '400';
+        var vmaxW = vi === 5 ? 250 * s : 240 * s;
+        snapshotText(ctx, vals[vi], colCxs[vi] * s, ry + rh * 0.515, vmaxW, 125 * rf * s, vw, TEXT, 'center', 'middle', -0.02);
+      }
+    }
+
+    snapshotText(ctx, data.footer || '@zfudbalmk', 2000 * s, 4574.5 * s, 3000 * s, 84.4 * s, '600', ACCENT, 'center', 'middle', -0.02);
+}
+
+function formatNextRoundDate(dateStr, lang) {
+    var raw = String(dateStr || '').trim();
+    if (!raw || raw.toUpperCase() === 'NA') return '';
+    var day, month, year;
+    var mDmy = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(raw);
+    var mYmd = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+    if (mDmy) {
+      day = parseInt(mDmy[1], 10);
+      month = parseInt(mDmy[2], 10);
+      year = parseInt(mDmy[3], 10);
+    } else if (mYmd) {
+      year = parseInt(mYmd[1], 10);
+      month = parseInt(mYmd[2], 10);
+      day = parseInt(mYmd[3], 10);
+    } else {
+      return raw;
+    }
+    var dt = new Date(Date.UTC(year, month - 1, day));
+    if (isNaN(dt.getTime())) return raw;
+    var wd = dt.getUTCDay();
+    var weekdays = {
+      mk: ['\u041d\u0435\u0434\u0435\u043b\u0430', '\u041f\u043e\u043d\u0435\u0434\u0435\u043b\u043d\u0438\u043a', '\u0412\u0442\u043e\u0440\u043d\u0438\u043a', '\u0421\u0440\u0435\u0434\u0430', '\u0427\u0435\u0442\u0432\u0440\u0442\u043e\u043a', '\u041f\u0435\u0442\u043e\u043a', '\u0421\u0430\u0431\u043e\u0442\u0430'],
+      sq: ['E diel', 'E h\u00ebn\u00eb', 'E mart\u00eb', 'E m\u00ebrkur\u00eb', 'E enjte', 'E premte', 'E shtun\u00eb'],
+      es: ['Domingo', 'Lunes', 'Martes', 'Mi\u00e9rcoles', 'Jueves', 'Viernes', 'S\u00e1bado'],
+      en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+    };
+    var months = {
+      mk: ['\u0458\u0430\u043d\u0443\u0430\u0440\u0438', '\u0444\u0435\u0432\u0440\u0443\u0430\u0440\u0438', '\u043c\u0430\u0440\u0442', '\u0430\u043f\u0440\u0438\u043b', '\u043c\u0430\u0458', '\u0458\u0443\u043d\u0438', '\u0458\u0443\u043b\u0438', '\u0430\u0432\u0433\u0443\u0441\u0442', '\u0441\u0435\u043f\u0442\u0435\u043c\u0432\u0440\u0438', '\u043e\u043a\u0442\u043e\u043c\u0432\u0440\u0438', '\u043d\u043e\u0435\u043c\u0432\u0440\u0438', '\u0434\u0435\u043a\u0435\u043c\u0432\u0440\u0438'],
+      sq: ['janar', 'shkurt', 'mars', 'prill', 'maj', 'qershor', 'korrik', 'gusht', 'shtator', 'tetor', 'n\u00ebntor', 'dhjetor'],
+      es: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'],
+      en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+    };
+    var l = weekdays[lang] ? lang : 'mk';
+    var wdName = weekdays[l][wd];
+    var mName = months[l][month - 1] || '';
+    if (l === 'es') return wdName + ', ' + day + ' de ' + mName;
+    return wdName + ', ' + day + ' ' + mName;
+}
+
+function formatNextRoundTime(timeStr, lang) {
+    var raw = String(timeStr || '').trim();
+    if (!raw || raw.toUpperCase() === 'NA') return '';
+    var m = /^(\d{1,2}):(\d{2})(?::\d{2})?/.exec(raw);
+    if (!m) return '';
+    var hh = m[1].length === 1 ? '0' + m[1] : m[1];
+    var mm = m[2];
+    if (hh === '00' && mm === '00') return '';
+    var hm = hh + ':' + mm;
+    if (lang === 'mk') return hm + ' \u0447';
+    if (lang === 'es') return hm + ' h';
+    return hm;
+}
+
+function formatNextRoundStadium(rawStadium, lang) {
+    var raw = String(rawStadium || '').replace(/\s+/g, ' ').trim();
+    if (!raw || raw.toUpperCase() === 'NA' || raw.replace(/[\s,.\-–—]/g, '').length < 2) {
+      return { line1: '', line2: '' };
+    }
+    var l = (lang === 'mk' || lang === 'sq' || lang === 'es' || lang === 'en') ? lang : 'mk';
+
+    // Split trailing parenthetical location
+    var main = raw;
+    var paren = '';
+    var pm = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(raw);
+    if (pm) {
+      main = pm[1].trim();
+      paren = pm[2].trim();
+    }
+
+    // Extract last city from comma-separated parenthetical location
+    var parenParts = paren ? paren.split(',').map(function (p) { return p.trim(); }).filter(Boolean) : [];
+    var city = parenParts.length > 0 ? parenParts[parenParts.length - 1] : '';
+
+    var prepSpecs = {
+      mk: { re: /^(.*?)\s+\u0432\u043e\s+(.+)$/i, prep: '\u0432\u043e', generic: /^(\u0438\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435|\u0441\u0442\u0430\u0434\u0438\u043e\u043d|\u0442\u0435\u0440\u0435\u043d|\u0444\u0443\u0434\u0431\u0430\u043b\u0441\u043a\u0438 \u0442\u0435\u0440\u0435\u043d|\u0433\u0440\u0430\u0434\u0441\u043a\u0438 \u0441\u0442\u0430\u0434\u0438\u043e\u043d|\u0433\u0440\u0430\u0434\u0441\u043a\u043e \u0438\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435)$/i },
+      es: { re: /^(.*?)\s+en\s+(.+)$/i, prep: 'en', generic: /^(campo de f\u00fatbol|campo|estadio|estadio municipal|campo de f\u00fatbol municipal)$/i },
+      sq: { re: /^(.*?)\s+n\u00eb\s+(.+)$/i, prep: 'n\u00eb', generic: /^(fusha e futbollit|fusha|stadiumi|stadiumi i qytetit|fusha e futbollit e qytetit)$/i },
+      en: { re: /^(.*?)\s+in\s+(.+)$/i, prep: 'in', generic: /^(football pitch|pitch|stadium|city stadium|city football pitch)$/i }
+    };
+    var spec = prepSpecs[l];
+    var venueRaw = main;
+    var locationRaw = paren;
+    var prepMatch = spec.re.exec(main);
+
+    if (prepMatch) {
+      var beforePrep = prepMatch[1].trim();
+      var subPlace = prepMatch[2].trim();
+      var isGeneric = spec.generic.test(beforePrep);
+      if (isGeneric) {
+        venueRaw = beforePrep + ' ' + spec.prep + ' ' + subPlace;
+      } else {
+        venueRaw = beforePrep;
+      }
+      if (city) {
+        var subLow = subPlace.toLowerCase();
+        var cityLow = city.toLowerCase();
+        if (subLow === cityLow || subLow.indexOf(cityLow) !== -1) {
+          locationRaw = subPlace;
+        } else {
+          locationRaw = subPlace + ', ' + city;
+        }
+      } else {
+        locationRaw = subPlace;
+      }
+    } else if (parenParts.length >= 2) {
+      // Avoid repeating district when it is already part of the stadium name
+      var firstPart = parenParts[0];
+      if (venueRaw.toLowerCase().indexOf(firstPart.toLowerCase()) !== -1) {
+        locationRaw = parenParts.slice(1).join(', ');
+      }
+    }
+
+    // Abbreviate standard venue prefixes when followed by a specific name
+    var v = venueRaw;
+    if (l === 'mk') {
+      if (/^\u0413\u0440\u0430\u0434\u0441\u043a\u0438 \u0441\u0442\u0430\u0434\u0438\u043e\u043d\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0413\u0440\u0430\u0434\u0441\u043a\u0438 \u0441\u0442\u0430\u0434\u0438\u043e\u043d\s+/i, '\u0413.\u0421. ');
+      } else if (/^\u0413\u0440\u0430\u0434\u0441\u043a\u043e \u0438\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0413\u0440\u0430\u0434\u0441\u043a\u043e \u0438\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435\s+/i, '\u0413.\u0418. ');
+      } else if (/^\u0422\u0440\u0435\u043d\u0438\u043d\u0433 \u0446\u0435\u043d\u0442\u0430\u0440\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0422\u0440\u0435\u043d\u0438\u043d\u0433 \u0446\u0435\u043d\u0442\u0430\u0440\s+/i, '\u0422.\u0426. ');
+      } else if (/^\u0422\u0435\u0440\u0435\u043d \u0441\u043e \u0432\u0435\u0448\u0442\u0430\u0447\u043a\u0430 \u0442\u0440\u0435\u0432\u0430\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0422\u0435\u0440\u0435\u043d \u0441\u043e \u0432\u0435\u0448\u0442\u0430\u0447\u043a\u0430 \u0442\u0440\u0435\u0432\u0430\s+/i, '\u0422. ');
+      } else if (/^\u0421\u0442\u0430\u0434\u0438\u043e\u043d\s+(?!\u0432\u043e\s)(?:\u043d\u0430\s+)?(.+)$/i.test(v)) {
+        v = v.replace(/^\u0421\u0442\u0430\u0434\u0438\u043e\u043d\s+(?:\u043d\u0430\s+)?/i, '\u0421. ');
+      } else if (/^\u0418\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435\s+(?!\u0432\u043e\s|\u043d\u0430\s+\u0410\u041c\u0421(?:\s|$)|\u0441\u043e\s+\u0432\u0435\u0448\u0442\u0430\u0447\u043a\u0430)(.+)$/i.test(v)) {
+        v = v.replace(/^\u0418\u0433\u0440\u0430\u043b\u0438\u0448\u0442\u0435\s+/i, '\u0418. ');
+      } else if (/^\u0422\u0435\u0440\u0435\u043d\s+(?!\u0432\u043e\s)(.+)$/i.test(v)) {
+        v = v.replace(/^\u0422\u0435\u0440\u0435\u043d\s+/i, '\u0422. ');
+      } else if (/^\u0424\u0443\u0434\u0431\u0430\u043b\u0441\u043a\u0438 \u0442\u0435\u0440\u0435\u043d\s+\u0432\u043e\s+(.+)$/i.test(v)) {
+        v = v.replace(/^\u0424\u0443\u0434\u0431\u0430\u043b\u0441\u043a\u0438 \u0442\u0435\u0440\u0435\u043d\s+/i, '\u0422\u0435\u0440\u0435\u043d ');
+      }
+    } else if (l === 'es') {
+      if (/^Estadio Municipal\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Estadio Municipal\s+/i, 'E.M. ');
+      } else if (/^Centro de entrenamiento\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Centro de entrenamiento\s+/i, 'C.E. ');
+      } else if (/^Campo de f\u00fatbol de c\u00e9sped artificial\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Campo de f\u00fatbol de c\u00e9sped artificial\s+/i, 'C. ');
+      } else if (/^Campo de f\u00fatbol de c\u00e9sped artificial$/i.test(v)) {
+        v = 'Campo de c\u00e9sped artificial';
+      } else if (/^Campo de f\u00fatbol municipal$/i.test(v)) {
+        v = 'Campo municipal';
+      } else if (/^Campo de f\u00fatbol\s+AMS$/i.test(v)) {
+        v = 'Campo AMS';
+      } else if (/^Campo de f\u00fatbol\s+en\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Campo de f\u00fatbol\s+/i, 'Campo ');
+      } else if (/^Campo de f\u00fatbol\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Campo de f\u00fatbol\s+/i, 'C. ');
+      } else if (/^Estadio\s+(?!Municipal\b|en\s)(.+)$/i.test(v)) {
+        v = v.replace(/^Estadio\s+/i, 'E. ');
+      }
+    } else if (l === 'sq') {
+      if (/^Stadiumi i qytetit\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Stadiumi i qytetit\s+/i, 'S.Q. ');
+      } else if (/^Qendra st\u00ebrvitore\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Qendra st\u00ebrvitore\s+/i, 'Q.S. ');
+      } else if (/^Fusha e futbollit me bar artificial\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Fusha e futbollit me bar artificial\s+/i, 'F. ');
+      } else if (/^Fusha e futbollit me bar artificial$/i.test(v)) {
+        v = 'Fusha me bar artificial';
+      } else if (/^Fusha e futbollit e qytetit$/i.test(v)) {
+        v = 'Fusha e qytetit';
+      } else if (/^Fusha e futbollit e AMS-s\u00eb$/i.test(v)) {
+        v = 'Fusha e AMS-s\u00eb';
+      } else if (/^Fusha e futbollit\s+n\u00eb\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Fusha e futbollit\s+/i, 'Fusha ');
+      } else if (/^Fusha e futbollit\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Fusha e futbollit\s+/i, 'F. ');
+      } else if (/^Stadiumi\s+(?!i qytetit\b|n\u00eb\s)(?:i\s+)?(.+)$/i.test(v)) {
+        v = v.replace(/^Stadiumi\s+(?:i\s+)?/i, 'S. ');
+      }
+    } else if (l === 'en') {
+      if (/^(.+?)\s+City Stadium$/i.test(v)) {
+        v = v.replace(/\s+City Stadium$/i, ' City St.');
+      } else if (/^(.+?)\s+Training Centre$/i.test(v)) {
+        v = v.replace(/\s+Training Centre$/i, ' T.C.');
+      } else if (/^Artificial Turf Football Pitch\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Artificial Turf Football Pitch\s+/i, '') + ' Pitch';
+      } else if (/^Artificial Turf Football Pitch$/i.test(v)) {
+        v = 'Artificial Turf Pitch';
+      } else if (/^Football Pitch\s+in\s+(.+)$/i.test(v)) {
+        v = v.replace(/^Football Pitch\s+/i, 'Pitch ');
+      } else if (/^(.+?)\s+Football Pitch$/i.test(v)) {
+        v = v.replace(/\s+Football Pitch$/i, ' Pitch');
+      } else if (/^(.+?)\s+Stadium$/i.test(v) && v.length > 22) {
+        v = v.replace(/\s+Stadium$/i, ' St.');
+      }
+    }
+
+    return { line1: v.trim(), line2: locationRaw.trim() };
+}
+
+function drawNextRoundSnapshot(ctx, W, H, data) {
+    var s = W / 4000;
+    var theme = data.theme || {};
+    var OUTER = theme.outer || '#1bc242';
+    var INNER = theme.inner || '#339a25';
+    var CARD = theme.card || '#c2ff9d';
+    var ACCENT = theme.accent || '#fbe84d';
+    var TEXT = theme.text || '#000000';
+    var lang = data.lang || 'mk';
+
+    ctx.fillStyle = OUTER;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = INNER;
+    roundRect(ctx, 254 * s, 319 * s, 3492 * s, 4362 * s, 100 * s);
+    ctx.fill();
+
+    snapshotText(ctx, data.title || '', 2000 * s, 560 * s, 3260 * s, 367 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var subtitle = [data.comp, data.round, data.season, data.part].filter(Boolean).join(' | ');
+    snapshotText(ctx, subtitle, 2000 * s, 813 * s, 3360 * s, 113.5 * s, '600', ACCENT, 'center', 'middle', -0.02);
+
+    var matches = data.matches || [];
+    var n = matches.length;
+    var cardH = 543;
+    var gap = 145.5;
+    var y0 = 1059;
+
+    if (n === 5) {
+      cardH = 543; gap = 145.5; y0 = 1059;
+    } else if (n === 4) {
+      cardH = 543; gap = 212.5; y0 = 1283;
+    } else if (n >= 1 && n <= 3) {
+      cardH = 543; gap = 215;
+      var blockH = n * cardH + (n - 1) * gap;
+      y0 = Math.round(2700 - blockH / 2);
+    } else if (n === 6) {
+      cardH = 490; gap = 102; y0 = 980;
+    } else if (n > 6) {
+      var availH = 3470;
+      gap = 72;
+      cardH = (availH - (n - 1) * gap) / n;
+      y0 = 975;
+    }
+
+    var cf = cardH / 543;
+    var cardX = 487 * s;
+    var cardW = 3026 * s;
+    var cardR = 75 * cf * s;
+    var crestSize = 424 * cf * s;
+    var crestR = 46 * cf * s;
+    var padX = 121 * cf * s;
+    var homeCrestX = cardX + padX;
+    var awayCrestX = cardX + cardW - padX - crestSize;
+    var nameGap = 36 * cf * s;
+    var homeNameX = homeCrestX + crestSize + nameGap;
+    var awayNameX = awayCrestX - nameGap;
+    var supportsTracking = typeof ctx.letterSpacing === 'string';
+
+    var measureTrack = function (str, weight, sizePx, trackEm) {
+      snapshotFont(ctx, weight, sizePx);
+      if (supportsTracking) ctx.letterSpacing = (trackEm * sizePx).toFixed(2) + 'px';
+      var w = ctx.measureText(str).width;
+      if (supportsTracking) ctx.letterSpacing = '0px';
+      return w;
+    };
+
+    var drawClubSide = function (name, xAnchor, cy, maxW, align) {
+      var text = String(name || '').trim();
+      if (!text) return;
+      var baseFs = 108 * cf * s;
+      var tokens = text.split(/\s+/);
+      var singleW = measureTrack(text, '600', baseFs, -0.02);
+
+      // Prefer 1 line when it fits naturally, or when tightening letter-spacing fits at full baseFs
+      var hasShortToken = tokens.length === 2 && (tokens[0].length <= 4 || tokens[1].length <= 4);
+      var useSingle = tokens.length === 1 || singleW <= maxW;
+      var chosenTrack = -0.02;
+
+      if (!useSingle && hasShortToken && supportsTracking) {
+        var tightTrack = -0.02;
+        var tightW = singleW;
+        while (tightW > maxW && tightTrack > -0.085) {
+          tightTrack = Math.max(-0.085, +(tightTrack - 0.005).toFixed(4));
+          tightW = measureTrack(text, '600', baseFs, tightTrack);
+        }
+        if (tightW <= maxW) {
+          useSingle = true;
+          chosenTrack = tightTrack;
+        }
+      }
+
+      ctx.fillStyle = TEXT;
+      ctx.textAlign = align;
+      ctx.textBaseline = 'middle';
+
+      if (useSingle) {
+        var fs = baseFs;
+        var tr = chosenTrack;
+        if (supportsTracking) {
+          while (measureTrack(text, '600', fs, tr) > maxW && tr > -0.095) {
+            tr = Math.max(-0.095, +(tr - 0.005).toFixed(4));
+          }
+        }
+        // Only reduce font size as an emergency fallback if still overflowing at tightest tracking
+        while (measureTrack(text, '600', fs, tr) > maxW && fs > 14) {
+          fs -= 1;
+        }
+        snapshotFont(ctx, '600', fs);
+        if (supportsTracking) ctx.letterSpacing = (tr * fs).toFixed(2) + 'px';
+        ctx.fillText(text, xAnchor, cy);
+        if (supportsTracking) ctx.letterSpacing = '0px';
+        return;
+      }
+
+      // Split into 2 balanced lines at full baseFs, tightening letter-spacing before ever shrinking font
+      var bestSplit = 1;
+      var bestMax = Infinity;
+      for (var sp = 1; sp < tokens.length; sp++) {
+        var l1 = tokens.slice(0, sp).join(' ');
+        var l2 = tokens.slice(sp).join(' ');
+        var mw = Math.max(measureTrack(l1, '600', baseFs, -0.02), measureTrack(l2, '600', baseFs, -0.02));
+        if (mw < bestMax) {
+          bestMax = mw;
+          bestSplit = sp;
+        }
+      }
+      var lineA = tokens.slice(0, bestSplit).join(' ');
+      var lineB = tokens.slice(bestSplit).join(' ');
+      var fs2 = baseFs;
+      var tr2 = -0.02;
+      if (supportsTracking) {
+        while (
+          Math.max(measureTrack(lineA, '600', fs2, tr2), measureTrack(lineB, '600', fs2, tr2)) > maxW &&
+          tr2 > -0.095
+        ) {
+          tr2 = Math.max(-0.095, +(tr2 - 0.005).toFixed(4));
+        }
+      }
+      while (
+        Math.max(measureTrack(lineA, '600', fs2, tr2), measureTrack(lineB, '600', fs2, tr2)) > maxW &&
+        fs2 > 14
+      ) {
+        fs2 -= 1;
+      }
+      var lineGap = fs2 * 1.15;
+      snapshotFont(ctx, '600', fs2);
+      if (supportsTracking) ctx.letterSpacing = (tr2 * fs2).toFixed(2) + 'px';
+      ctx.fillText(lineA, xAnchor, cy - lineGap / 2);
+      ctx.fillText(lineB, xAnchor, cy + lineGap / 2);
+      if (supportsTracking) ctx.letterSpacing = '0px';
+    };
+
+    var infoMaxW = 840 * s;
+    var infoFsBase = 58.7 * cf * s;
+    var infoLineH = 71 * cf * s;
+
+    for (var i = 0; i < n; i++) {
+      var m = matches[i];
+      var cyCard = (y0 + i * (cardH + gap)) * s;
+      var ch = cardH * s;
+      var midY = cyCard + ch / 2;
+
+      ctx.fillStyle = CARD;
+      roundRect(ctx, cardX, cyCard, cardW, ch, cardR);
+      ctx.fill();
+
+      // White crest squares
+      var crestY = cyCard + (ch - crestSize) / 2;
+      var drawCrest = function (xBox, img) {
+        ctx.fillStyle = '#ffffff';
+        roundRect(ctx, xBox, crestY, crestSize, crestSize, crestR);
+        ctx.fill();
+        if (img) {
+          var box = crestSize * 0.92;
+          var ratio = Math.min(box / img.width, box / img.height);
+          var dw = img.width * ratio;
+          var dh = img.height * ratio;
+          ctx.drawImage(img, xBox + (crestSize - dw) / 2, crestY + (crestSize - dh) / 2, dw, dh);
+        }
+      };
+      drawCrest(homeCrestX, m.homeImg);
+      drawCrest(awayCrestX, m.awayImg);
+
+      // Build center info stack (date, time, shortened stadium, location)
+      var infoLines = [];
+      if (m.cancelledLabel) {
+        infoLines.push(m.cancelledLabel);
+      } else {
+        var dateLine = m.dateLine != null ? m.dateLine : formatNextRoundDate(m.date, lang);
+        var timeLine = m.timeLine != null ? m.timeLine : formatNextRoundTime(m.time, lang);
+        var stadObj = (m.stadiumLine1 != null || m.stadiumLine2 != null)
+          ? { line1: m.stadiumLine1 || '', line2: m.stadiumLine2 || '' }
+          : formatNextRoundStadium(m.stadium, lang);
+        if (dateLine) infoLines.push(dateLine);
+        if (timeLine) infoLines.push(timeLine);
+        if (stadObj.line1) infoLines.push(stadObj.line1);
+        if (stadObj.line2) infoLines.push(stadObj.line2);
+      }
+
+      // Measure actual info width so club names get exact safe room without ever touching
+      var actualInfoW = 0;
+      if (infoLines.length > 0) {
+        for (var li = 0; li < infoLines.length; li++) {
+          var lw = measureTrack(infoLines[li], '400', infoFsBase, -0.01);
+          if (lw > actualInfoW) actualInfoW = lw;
+        }
+        actualInfoW = Math.min(actualInfoW, infoMaxW);
+      } else {
+        actualInfoW = 140 * s;
+      }
+
+      var halfInfo = Math.max(actualInfoW / 2, 260 * s);
+      var gutter = 58 * cf * s;
+      var availTeamW = Math.max(440 * s, Math.min(565 * cf * s, (2000 * s - halfInfo - gutter) - homeNameX));
+
+      // Draw home and away club names
+      drawClubSide(m.homeName, homeNameX, midY, availTeamW, 'left');
+      drawClubSide(m.awayName, awayNameX, midY, availTeamW, 'right');
+
+      // Draw center info lines vertically centered
+      if (infoLines.length === 0) {
+        snapshotText(ctx, 'vs', 2000 * s, midY, 200 * s, 72 * cf * s, '600', withAlpha(TEXT, 0.45), 'center', 'middle', 0);
+      } else {
+        var totalInfoH = (infoLines.length - 1) * infoLineH;
+        var startY = midY - totalInfoH / 2;
+        for (var k = 0; k < infoLines.length; k++) {
+          snapshotText(ctx, infoLines[k], 2000 * s, startY + k * infoLineH, infoMaxW, infoFsBase, '400', TEXT, 'center', 'middle', -0.01);
+        }
+      }
+    }
+
+    snapshotText(ctx, data.footer || '@zfudbalmk', 2000 * s, 4574.5 * s, 3000 * s, 84.4 * s, '600', ACCENT, 'center', 'middle', -0.02);
+}
+// >>> SCORERS_SNAPSHOT_RENDER_END
+
+function loadRankingSnapshotLogo(url) {
+    return new Promise((resolve) => {
+      if (!url) return resolve(null);
+      const fullResUrl = String(url).replace('/Logos/64/', '/Logos/');
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = fullResUrl;
+    });
+}
+
+async function deliverSnapshotCanvas(canvas, filename, titleText) {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    const file = new File([blob], filename, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: titleText });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+async function shareGoalkeepersSnapshot() {
+    const dataEl = document.getElementById('goalkeepers-snapshot-data');
+    if (!dataEl) return;
+    const snap = JSON.parse(dataEl.textContent);
+    const shareBtn = document.getElementById('goalkeepers-share-btn');
+    if (shareBtn) {
+      shareBtn.disabled = true;
+      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
+      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang);
+    }
+    try {
+      await ensureRubikFont();
+      const W = 1080, H = 1350;
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      const tr = snap.translations || {};
+      const pickLang = (obj, fb) => {
+        if (!obj) return fb || '';
+        if (typeof obj === 'string') return extractCurrentLangText(obj, currentLang).trim() || (fb || '');
+        return obj[currentLang] || obj.mk || obj.en || fb || '';
+      };
+      const rawRows = (snap.goalkeepers || []).slice(0, 5);
+      const logos = await Promise.all(rawRows.map((r) => loadRankingSnapshotLogo(r.logo_path)));
+      const titleText = pickLang(tr.title, 'GOALKEEPERS').toUpperCase();
+      const compText = (extractCurrentLangText(snap.comp_name_base || '', currentLang) || '').trim()
+        || extractCurrentLangText(snap.comp_name || '', currentLang);
+      const roundText = extractCurrentLangText(snap.round_label || '', currentLang).trim();
+      const seasonLbl = pickLang(tr.season, '').toLowerCase();
+      const seasonText = snap.season_display ? (seasonLbl ? seasonLbl + ' ' : '') + snap.season_display : '';
+      drawGoalkeepersSnapshot(ctx, W, H, {
+        title: titleText,
+        comp: compText,
+        round: roundText,
+        season: seasonText,
+        colCs: pickLang(tr.col_cs, 'clean|sheets'),
+        colGa: pickLang(tr.col_ga, 'goals /|90 min'),
+        colMins: pickLang(tr.col_mins, 'minutes|played'),
+        footnote: pickLang(tr.footnote, ''),
+        footer: '@zfudbalmk',
+        theme: snap.theme || null,
+        goalkeepers: rawRows.map((r, idx) => ({
+          pos: r.pos,
+          name: extractCurrentLangText(r.name || '', currentLang),
+          cs: r.cs,
+          ga90: r.ga90,
+          mins: r.mins,
+          logoImg: logos[idx]
+        }))
+      });
+      await deliverSnapshotCanvas(canvas, (snap.comp_id || 'goalkeepers') + '_golmanki_' + currentLang + '.png', titleText);
+    } catch (e) {
+      console.error('Error generating goalkeepers snapshot:', e);
+    } finally {
+      if (shareBtn && shareBtn.dataset.originalHtml) {
+        shareBtn.innerHTML = shareBtn.dataset.originalHtml;
+        shareBtn.disabled = false;
+      }
+    }
+}
+
+async function shareStandingsSnapshot() {
+    const dataEl = document.getElementById('standings-snapshot-data');
+    if (!dataEl) return;
+    const snap = JSON.parse(dataEl.textContent);
+    const shareBtn = document.getElementById('standings-share-btn');
+    if (shareBtn) {
+      shareBtn.disabled = true;
+      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
+      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang);
+    }
+    try {
+      await ensureRubikFont();
+      const W = 1080, H = 1350;
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      const tr = snap.translations || {};
+      const pickLang = (obj, fb) => {
+        if (!obj) return fb || '';
+        if (typeof obj === 'string') return extractCurrentLangText(obj, currentLang).trim() || (fb || '');
+        return obj[currentLang] || obj.mk || obj.en || fb || '';
+      };
+      const rawRows = snap.rows || [];
+      const logos = await Promise.all(rawRows.map((r) => loadRankingSnapshotLogo(r.logo_path)));
+      const titleText = pickLang(tr.title, 'TABLE').toUpperCase();
+      const compText = (extractCurrentLangText(snap.comp_name_base || '', currentLang) || '').trim()
+        || extractCurrentLangText(snap.comp_name || '', currentLang);
+      const roundText = extractCurrentLangText(snap.round_label || '', currentLang).trim();
+      const seasonLbl = pickLang(tr.season, '').toLowerCase();
+      const seasonText = snap.season_display ? (seasonLbl ? seasonLbl + ' ' : '') + snap.season_display : '';
+      const cols = [
+        pickLang(tr.col_pts, 'PTS'),
+        pickLang(tr.col_p, 'P'),
+        pickLang(tr.col_w, 'W'),
+        pickLang(tr.col_d, 'D'),
+        pickLang(tr.col_l, 'L'),
+        pickLang(tr.col_gd, 'GD')
+      ];
+      drawStandingsSnapshot(ctx, W, H, {
+        title: titleText,
+        comp: compText,
+        round: roundText,
+        season: seasonText,
+        cols: cols,
+        footer: '@zfudbalmk',
+        theme: snap.theme || null,
+        rows: rawRows.map((r, idx) => ({
+          pos: r.pos,
+          team: extractCurrentLangText(r.team || '', currentLang),
+          deduction: r.deduction || 0,
+          pts: r.pts,
+          p: r.p,
+          w: r.w,
+          d: r.d,
+          l: r.l,
+          gd: r.gd,
+          zone: r.zone || '',
+          logoImg: logos[idx]
+        }))
+      });
+      await deliverSnapshotCanvas(canvas, (snap.comp_id || 'standings') + '_tabela_' + currentLang + '.png', titleText);
+    } catch (e) {
+      console.error('Error generating standings snapshot:', e);
+    } finally {
+      if (shareBtn && shareBtn.dataset.originalHtml) {
+        shareBtn.innerHTML = shareBtn.dataset.originalHtml;
+        shareBtn.disabled = false;
+      }
+    }
+}
+
+async function shareScorersSnapshot() {
+    const dataEl = document.getElementById('scorers-snapshot-data');
+    if (!dataEl) return;
+    const snap = JSON.parse(dataEl.textContent);
+    const shareBtn = document.getElementById('scorers-share-btn');
+    if (shareBtn) {
+      shareBtn.disabled = true;
+      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
+      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang);
+    }
+
+    try {
+      await ensureRubikFont();
+      const W = 1080;
+      const H = 1350;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      const tr = snap.translations || {};
+      const pickLang = (obj, fb) => {
+        if (!obj) return fb || '';
+        if (typeof obj === 'string') return extractCurrentLangText(obj, currentLang).trim() || (fb || '');
+        return obj[currentLang] || obj.mk || obj.en || fb || '';
+      };
+
+      const loadLogo = loadRankingSnapshotLogo;
+
+      const rawRows = (snap.scorers || []).slice(0, 10);
+      const logos = await Promise.all(rawRows.map((r) => loadLogo(r.logo_path)));
+      const scorers = rawRows.map((r, idx) => ({
+        pos: r.pos,
+        name: extractCurrentLangText(r.name || '', currentLang),
+        goals: r.goals,
+        logoImg: logos[idx]
+      }));
+
+      const titleText = pickLang(tr.title, 'TOP SCORERS').toUpperCase();
+      const compText = (extractCurrentLangText(snap.comp_name_base || '', currentLang) || '').trim()
+        || extractCurrentLangText(snap.comp_name || '', currentLang);
+      const roundText = extractCurrentLangText(snap.round_label || '', currentLang).trim();
+      const seasonLbl = pickLang(tr.season, '').toLowerCase();
+      const seasonText = snap.season_display ? (seasonLbl ? seasonLbl + ' ' : '') + snap.season_display : '';
+
+      drawScorersSnapshot(ctx, W, H, {
+        title: titleText,
+        comp: compText,
+        round: roundText,
+        season: seasonText,
+        goalSingular: pickLang(tr.goal_singular, 'goal'),
+        goalPlural: pickLang(tr.goal_plural, 'goals'),
+        footer: '@zfudbalmk',
+        theme: snap.theme || null,
+        scorers: scorers
+      });
+
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const filename = (snap.comp_id || 'scorers') + '_strelci_' + currentLang + '.png';
+      const file = new File([blob], filename, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: titleText });
+        } catch (err) {
+          if (err && err.name !== 'AbortError') {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = filename; a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+          }
+        }
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }
+    } catch (e) {
+      console.error('Error generating scorers snapshot:', e);
+    } finally {
+      if (shareBtn && shareBtn.dataset.originalHtml) {
+        shareBtn.innerHTML = shareBtn.dataset.originalHtml;
+        shareBtn.disabled = false;
+      }
+    }
+}
+
+async function shareMatchSnapshot() {
+    const dataEl = document.getElementById('match-snapshot-data');
+    if (!dataEl) return;
+    const matchData = JSON.parse(dataEl.textContent);
+
+    const shareBtn = document.getElementById('mp-share-btn');
+    if (shareBtn) {
+      shareBtn.disabled = true;
+      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
+      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText(matchData.translations.share_match || '', currentLang);
+    }
+
+    try {
+      await ensureRubikFont();
+
+      const W = 1080;
+      const H = 1920;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      const tr = matchData.translations || {};
+      const pickLang = (obj) => (obj && (obj[currentLang] || obj.mk || obj.en)) || '';
+      const resultTitle = pickLang(tr.result_title);
+      const ogLabel = pickLang(tr.own_goal);
+      const defaultNoteTitleByLang = { mk: '\u0417\u0430\u0431\u0435\u043b\u0435\u0448\u043a\u0430 \u043d\u0430 \u0441\u0443\u0434\u0438\u0458\u0430\u0442\u0430', sq: 'Sh\u00ebnimi i gjyqtarit', es: 'Notas del \u00e1rbitro', en: "Referee's notes" };
+      const noteTitle = pickLang(tr.referee_note_title) || defaultNoteTitleByLang[currentLang] || defaultNoteTitleByLang.mk;
+      const domNoteEl = document.querySelector('.mp-notes-text');
+      const refereeNote = String(matchData.referee_note || (domNoteEl ? domNoteEl.textContent : '') || '').trim();
+
+      const loadLogo = loadRankingSnapshotLogo;
+
+      const [homeLogo, awayLogo] = await Promise.all([
+        loadLogo(matchData.local_logo_path),
+        loadLogo(matchData.visitante_logo_path)
+      ]);
+
+      const dateLineParts = [];
+      if (matchData.date) dateLineParts.push(formatMatchDate(matchData.date));
+      if (matchData.time) dateLineParts.push(matchData.time);
+
+      const view = {
+        title: resultTitle ? resultTitle.toUpperCase() : '',
+        comp: (extractCurrentLangText(matchData.comp_name_base || '', currentLang) || '').trim() || extractCurrentLangText(matchData.comp_name || '', currentLang),
+        round: extractCurrentLangText(matchData.round_label || '', currentLang),
+        homeName: extractCurrentLangText(matchData.homeTeam || '', currentLang),
+        awayName: extractCurrentLangText(matchData.awayTeam || '', currentLang),
+        homeScore: matchData.homeScore || '0',
+        awayScore: matchData.awayScore || '0',
+        homeScorers: buildScorerGroups(matchData.homeGoals, (h) => extractCurrentLangText(h, currentLang), ogLabel),
+        awayScorers: buildScorerGroups(matchData.awayGoals, (h) => extractCurrentLangText(h, currentLang), ogLabel),
+        dateLine: dateLineParts.join('  \u00b7  '),
+        stadium: cleanSnapshotStadium(extractCurrentLangText(matchData.stadium || '', currentLang)),
+        refereeNote: refereeNote,
+        refereeNoteTitle: noteTitle,
+        theme: matchData.theme || null
+      };
+
+      drawMatchSnapshot(ctx, W, H, view, { home: homeLogo, away: awayLogo });
+
+      canvas.toBlob((blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const safeLocal = (matchData.local_slug || '').trim() || 'home';
+        const safeVisit = (matchData.visitante_slug || '').trim() || 'away';
+        a.download = safeLocal + '_vs_' + safeVisit + '.png';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        if (shareBtn) {
+          shareBtn.disabled = false;
+          shareBtn.innerHTML = shareBtn.dataset.originalHtml || '';
+        }
+      }, 'image/png');
+
+    } catch(e) {
+      console.error('Match snapshot generation failed:', e);
+      if (shareBtn) {
+        shareBtn.disabled = false;
+        shareBtn.innerHTML = shareBtn.dataset.originalHtml || '';
+      }
+    }
+}
+
+
+async function shareRoundSnapshot(hubData, roundIndex, shareBtn) {
+  if (!shareBtn) shareBtn = document.getElementById('comp-hub-share-btn');
+    const roundData = hubData.jornadas_data[roundIndex];
+    if (!roundData || !roundData.partidos || roundData.partidos.length === 0) return;
+
+    if (shareBtn) {
+      shareBtn.disabled = true;
+      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
+      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText(hubData.translations.share_round || '', currentLang);
+    }
+
+    try {
+      await ensureRubikFont();
+
+      const W = 1080;
+      const H = 1350;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      const tr = hubData.translations || {};
+      const resolveTr = (val, fallback) => {
+        if (!val) return fallback || '';
+        if (typeof val === 'string') return extractCurrentLangText(val, currentLang).trim() || (fallback || '');
+        return val[currentLang] || val.mk || val.en || fallback || '';
+      };
+      const defaultResultsByLang = { mk: '\u0420\u0435\u0437\u0443\u043b\u0442\u0430\u0442\u0438', sq: 'Rezultatet', es: 'Resultados', en: 'Results' };
+      const defaultNextByLang = { mk: '\u0421\u043b\u0435\u0434\u043d\u043e \u043a\u043e\u043b\u043e', sq: 'Raundi i ardhsh\u00ebm', es: 'Pr\u00f3xima jornada', en: 'Next round' };
+      const defaultOgByLang = { mk: '(\u0410\u0413)', sq: '(AG)', es: '(AG)', en: '(OG)' };
+      const ogLabel = resolveTr(tr.own_goal, defaultOgByLang[currentLang] || '(OG)');
+
+      const loadLogo = loadRankingSnapshotLogo;
+
+      const allPartidos = roundData.partidos || [];
+      const nonCancelled = allPartidos.filter((p) => !(!!p.es_cancelado && !p.es_resultado_oficial));
+      const isUpcomingRound = nonCancelled.length > 0 && nonCancelled.every((p) => (
+        !!p.es_programado || !/^\d+\s*[-:]\s*\d+/.test(String(p.resultado || '').trim())
+      ));
+      const partidos = isUpcomingRound ? allPartidos : allPartidos.slice(0, 10);
+      const logos = await Promise.all(partidos.map((p) => Promise.all([
+        loadLogo(p.local_logo_path),
+        loadLogo(p.visitante_logo_path)
+      ])));
+
+      const seasonLabel = extractCurrentLangText(tr.season || '', currentLang).toLowerCase();
+      const rawTemp = String(hubData.comp_temporada || '').trim();
+      const seasonDisplay = rawTemp.replace(/^(\d{2})\/(\d{2})$/, '20$1-$2');
+      const season = rawTemp ? (seasonLabel ? seasonLabel + ' ' : '') + (isUpcomingRound ? seasonDisplay : rawTemp) : '';
+      const compText = (extractCurrentLangText(hubData.comp_name_base || '', currentLang) || '').trim()
+        || extractCurrentLangText(hubData.comp_name || '', currentLang);
+      const roundText = extractCurrentLangText(roundData.jornada_label || roundData.jornada_nombre || '', currentLang).trim();
+      const slugBase = (hubData.comp_slug || 'competition') + '_' + String(roundData.jornada_id_raw || 'round');
+
+      if (isUpcomingRound) {
+        const nextMatches = partidos.map((p, i) => {
+          const isCancelledNoResult = !!p.es_cancelado && !p.es_resultado_oficial;
+          return {
+            homeName: extractCurrentLangText(p.local_lang || '', currentLang),
+            awayName: extractCurrentLangText(p.visitante_lang || '', currentLang),
+            date: p.fecha || '',
+            time: p.hora || '',
+            stadium: extractCurrentLangText(p.lugar_lang || '', currentLang),
+            cancelledLabel: isCancelledNoResult ? extractCurrentLangText(tr.match_cancelled || '', currentLang) : '',
+            homeImg: logos[i][0],
+            awayImg: logos[i][1]
+          };
+        });
+        const nextTitle = resolveTr(tr.next_round_title, defaultNextByLang[currentLang] || 'Next round').toUpperCase();
+        const chunks = snapshotChunkMatches(nextMatches, 6);
+        for (let ci = 0; ci < chunks.length; ci++) {
+          drawNextRoundSnapshot(ctx, W, H, {
+            title: nextTitle,
+            comp: compText,
+            round: roundText,
+            season: season,
+            lang: currentLang,
+            footer: '@zfudbalmk',
+            theme: hubData.next_theme || null,
+            part: chunks.length > 1 ? (ci + 1) + '/' + chunks.length : '',
+            matches: chunks[ci]
+          });
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = slugBase + '_proxima' + (chunks.length > 1 ? '_' + (ci + 1) : '') + '.png';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
+      } else {
+        const matches = partidos.map((p, i) => {
+          const toGroup = (list) => (list || []).map((g) => ({ player: g.nombre, minute: g.minuto, is_autogol: g.is_autogol }));
+          const isCancelledNoResult = !!p.es_cancelado && !p.es_resultado_oficial;
+          const isScheduledMatch = !!p.es_programado;
+          const rawResultado = String(p.resultado || '').trim();
+          const scoreText = isCancelledNoResult
+            ? extractCurrentLangText(tr.match_cancelled || '', currentLang)
+            : (isScheduledMatch ? (/\d/.test(rawResultado) ? rawResultado : '-') : rawResultado.replace(/\s*-\s*/g, ':'));
+          return {
+            homeName: extractCurrentLangText(p.local_lang || '', currentLang),
+            awayName: extractCurrentLangText(p.visitante_lang || '', currentLang),
+            scoreText: scoreText,
+            homeScorers: (isCancelledNoResult || isScheduledMatch) ? [] : buildScorerGroups(toGroup(p.goles_local), (h) => extractCurrentLangText(h, currentLang), ogLabel),
+            awayScorers: (isCancelledNoResult || isScheduledMatch) ? [] : buildScorerGroups(toGroup(p.goles_visitante), (h) => extractCurrentLangText(h, currentLang), ogLabel),
+            homeImg: logos[i][0],
+            awayImg: logos[i][1]
+          };
+        });
+
+        const titleText = resolveTr(tr.results_title, defaultResultsByLang[currentLang] || 'Results').toUpperCase();
+        const chunks = snapshotChunkMatches(matches, 6);
+
+        for (let ci = 0; ci < chunks.length; ci++) {
+          drawRoundSnapshot(ctx, W, H, {
+            title: titleText,
+            comp: compText,
+            round: roundText,
+            season: season,
+            footer: '@zfudbalmk',
+            theme: hubData.theme || null,
+            part: chunks.length > 1 ? (ci + 1) + '/' + chunks.length : '',
+            matches: chunks[ci]
+          });
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = slugBase + (chunks.length > 1 ? '_' + (ci + 1) : '') + '.png';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
+      }
+
+      if (shareBtn) {
+        shareBtn.disabled = false;
+        shareBtn.innerHTML = shareBtn.dataset.originalHtml || '';
+      }
+
+    } catch(e) {
+      console.error('Snapshot generation failed:', e);
+      if (shareBtn) {
+        shareBtn.disabled = false;
+        shareBtn.innerHTML = shareBtn.dataset.originalHtml || '';
+      }
+    }
+  }
+
+
+window.zfSnapshots = {
+  shareMatchSnapshot,
+  shareRoundSnapshot,
+  shareScorersSnapshot,
+  shareGoalkeepersSnapshot,
+  shareStandingsSnapshot,
+};

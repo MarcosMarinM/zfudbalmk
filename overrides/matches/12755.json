@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id_partido": 12755,
+  "reason": "Añadir estadio faltante (Стадион „АС Јунајтед“ (Струга)) para АС Јунајтед - Топ Гол (23.09.2015)",
+  "source": "owner",
+  "match": {
+    "estadio": "Стадион „АС Јунајтед“ (Струга)"
+  }
+}
