@@ -404,7 +404,7 @@ bump_chart_hint,Кликни на клуб за да го истакнеш,Kliko
 bump_chart_round_short,К,J,J,R
 club_trajectory_title,Историски пласман по сезони,Renditja historike sipas sezoneve,Trayectoria histórica por temporada,Historical league finishes
 player_career_chart_title,Учинок по сезони,Paraqitja sipas sezoneve,Rendimiento por temporada,Performance by season
-share_story_btn,Стори (9:16),Story (9:16),Story (9:16),Story (9:16)
+share_story_btn,Слика со преглед,Imazh përmbledhës,Imagen resumen,Summary image
 copy_link_btn,Копирај линк,Kopjo lidhjen,Copiar enlace,Copy link
 link_copied_msg,Линкот е копиран,Lidhja u kopjua,Enlace copiado,Link copied
 story_player_title,ПРОФИЛ НА ФУДБАЛЕРКА,PROFILI I LOJTARES,PERFIL DE JUGADORA,PLAYER PROFILE

@@ -2393,7 +2393,7 @@ function initializeTeamProfilePage() {
     let html = `<div class="h2h-duel-toolbar">
       <button type="button" class="h2h-back-btn" id="h2h-back-all-btn">${t.h2h_back_to_all || '← All opponents'}</button>
       <div class="h2h-duel-actions">
-        ${totalPlayed > 0 ? `<button type="button" class="player-contribute-btn zf-action-btn h2h-story-btn" id="h2h-story-btn">${t.share_story_btn || 'Story (9:16)'}</button>` : ''}
+        ${totalPlayed > 0 ? `<button type="button" class="player-contribute-btn zf-action-btn h2h-story-btn" id="h2h-story-btn">${t.share_story_btn || 'Summary image'}</button>` : ''}
         <button type="button" class="player-contribute-btn zf-action-btn" id="h2h-copy-link-btn">${t.copy_link_btn || 'Copy link'}</button>
       </div>
     </div>`;
