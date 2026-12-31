@@ -412,6 +412,7 @@ story_compare_title,СПОРЕДБА,KRAHASIMI,COMPARATIVA,PLAYER COMPARISON
 story_h2h_title,МЕЃУСЕБНИ ДУЕЛИ,PËRBALLJET DIREKTE,CARA A CARA,HEAD TO HEAD
 today_section_title,На денешен ден,Në këtë ditë,Tal día como hoy,On this day
 today_birthdays_title,Родендени денес,Ditëlindjet sot,Cumpleaños de hoy,Birthdays today
+today_upcoming_birthdays_title,Следни родендени,Ditëlindjet e ardhshme,Próximos cumpleaños,Upcoming birthdays
 today_matches_title,Натпревари на денешен ден,Ndeshje në këtë datë,Partidos tal día como hoy,Matches on this day
 today_turns_age,години,vjeç,años,years old
 players_filter_all,Сите,Të gjitha,Todas,All

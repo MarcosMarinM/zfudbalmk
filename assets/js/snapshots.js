@@ -1923,15 +1923,19 @@ async function shareRoundSnapshot(hubData, roundIndex, shareBtn) {
 
 // ========================================================================
 // 9:16 STORY SNAPSHOTS: PLAYER PROFILE, PLAYER COMPARISON & CLUB H2H
-// Strictly follows the @zfudbalmk 1080x1920 story card design system.
+// Editorial white + soft grey palette with Macedonian crimson (#c2281b) accents
+// so red full-bleed cards stay exclusive to match/round results.
 // ========================================================================
 
 function drawStoryShell(ctx, W, H, title, subtitle, theme) {
     var t = theme || {};
-    var OUTER = t.outer || '#c2281b';
-    var INNER = t.inner || '#be372c';
-    var ACCENT = t.accent || '#fbe84d';
-    var TEXT = t.text || '#ffffff';
+    var OUTER = t.outer || '#e6e9ee';
+    var INNER = t.inner || '#ffffff';
+    var ACCENT = t.accent || '#c2281b';
+    var TEXT = t.text || '#181c22';
+    var MUTED = t.muted || '#5b6472';
+    var PANEL = t.panel || '#f3f5f7';
+    var BORDER = t.border || '#dde2e8';
 
     ctx.fillStyle = OUTER;
     ctx.fillRect(0, 0, W, H);
@@ -1940,26 +1944,43 @@ function drawStoryShell(ctx, W, H, title, subtitle, theme) {
     ctx.fillStyle = INNER;
     roundRect(ctx, card.x, card.y, card.w, card.h, card.r);
     ctx.fill();
+    ctx.strokeStyle = BORDER;
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-    snapshotText(ctx, title || '', W / 2, 220, card.w - 100, 72, '600', ACCENT, 'center', 'middle', -0.02);
+    snapshotText(ctx, title || '', W / 2, 220, card.w - 100, 70, '600', ACCENT, 'center', 'middle', -0.02);
     if (subtitle) {
-      snapshotText(ctx, subtitle, W / 2, 294, card.w - 120, 34, '600', withAlpha(ACCENT, 0.92), 'center', 'middle', -0.02);
+      snapshotText(ctx, subtitle, W / 2, 292, card.w - 120, 32, '600', MUTED, 'center', 'middle', -0.01);
     }
 
     snapshotText(ctx, '@zfudbalmk', W / 2, 1757, card.w - 200, 28, '600', ACCENT, 'center', 'middle', -0.02);
-    return { card: card, OUTER: OUTER, INNER: INNER, ACCENT: ACCENT, TEXT: TEXT };
+    return { card: card, OUTER: OUTER, INNER: INNER, ACCENT: ACCENT, TEXT: TEXT, MUTED: MUTED, PANEL: PANEL, BORDER: BORDER };
 }
 
-function drawStoryCrestTile(ctx, img, cx, cy, size, radius) {
+function drawStoryCrestTile(ctx, img, cx, cy, size, radius, borderColor) {
     ctx.fillStyle = '#ffffff';
     roundRect(ctx, cx - size / 2, cy - size / 2, size, size, radius);
     ctx.fill();
+    ctx.strokeStyle = borderColor || '#dde2e8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
     if (img) {
-      var box = size - 16;
+      var box = size - 20;
       var ratio = Math.min(box / img.width, box / img.height);
       var dw = img.width * ratio;
       var dh = img.height * ratio;
       ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+    }
+}
+
+function drawStoryPanel(ctx, x, y, w, h, r, fill, border) {
+    ctx.fillStyle = fill;
+    roundRect(ctx, x, y, w, h, r);
+    ctx.fill();
+    if (border) {
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     }
 }
 
@@ -1968,21 +1989,24 @@ function drawPlayerStorySnapshot(ctx, W, H, data) {
     var card = shell.card;
     var ACCENT = shell.ACCENT;
     var TEXT = shell.TEXT;
+    var MUTED = shell.MUTED;
+    var PANEL = shell.PANEL;
+    var BORDER = shell.BORDER;
 
     // Main club crest tile
     var crestY = 446;
-    drawStoryCrestTile(ctx, data.mainLogoImg, W / 2, crestY, 184, 32);
+    drawStoryCrestTile(ctx, data.mainLogoImg, W / 2, crestY, 184, 32, BORDER);
 
     if (data.clubName) {
-      snapshotText(ctx, data.clubName, W / 2, 578, card.w - 140, 36, '600', withAlpha(TEXT, 0.88), 'center', 'middle', -0.02);
+      snapshotText(ctx, data.clubName, W / 2, 578, card.w - 140, 34, '600', MUTED, 'center', 'middle', -0.01);
     }
 
     // Player name
-    snapshotText(ctx, data.playerName || '', W / 2, 668, card.w - 100, 74, '600', TEXT, 'center', 'middle', -0.02);
+    snapshotText(ctx, data.playerName || '', W / 2, 666, card.w - 100, 74, '600', TEXT, 'center', 'middle', -0.02);
 
     // Subtle divider
-    ctx.fillStyle = withAlpha(TEXT, 0.18);
-    ctx.fillRect(card.x + 86, 736, card.w - 172, 2);
+    ctx.fillStyle = BORDER;
+    ctx.fillRect(card.x + 86, 734, card.w - 172, 2);
 
     // 2x3 KPI grid
     var kpis = data.kpis || [];
@@ -2001,21 +2025,17 @@ function drawPlayerStorySnapshot(ctx, W, H, data) {
       var bx = gridX + col * (boxW + gapX);
       var by = startY + row * (boxH + gapY);
 
-      ctx.fillStyle = withAlpha('#ffffff', 0.12);
-      roundRect(ctx, bx, by, boxW, boxH, 26);
-      ctx.fill();
+      drawStoryPanel(ctx, bx, by, boxW, boxH, 26, PANEL, BORDER);
 
       var valColor = kpis[i].accent ? ACCENT : TEXT;
       snapshotText(ctx, String(kpis[i].value), bx + boxW / 2, by + 82, boxW - 40, 74, '600', valColor, 'center', 'middle', -0.02);
-      snapshotText(ctx, String(kpis[i].label || '').toUpperCase(), bx + boxW / 2, by + 148, boxW - 36, 26, '400', withAlpha(TEXT, 0.86), 'center', 'middle', 0.01);
+      snapshotText(ctx, String(kpis[i].label || '').toUpperCase(), bx + boxW / 2, by + 148, boxW - 36, 25, '600', MUTED, 'center', 'middle', 0.01);
     }
 
     // Current season banner (if active)
     var nextY = startY + 3 * (boxH + gapY) + 18;
     if (data.currentSeasonLine) {
-      ctx.fillStyle = withAlpha('#000000', 0.16);
-      roundRect(ctx, gridX, nextY, gridW, 84, 22);
-      ctx.fill();
+      drawStoryPanel(ctx, gridX, nextY, gridW, 84, 22, '#fdf2f2', '#f1c4c2');
       snapshotText(ctx, data.currentSeasonLine, W / 2, nextY + 42, gridW - 48, 30, '600', ACCENT, 'center', 'middle', -0.01);
       nextY += 116;
     }
@@ -2029,7 +2049,7 @@ function drawPlayerStorySnapshot(ctx, W, H, data) {
       var sx = (W - totalW) / 2 + tileS / 2;
       var cy = Math.min(1632, Math.max(nextY + 46, 1590));
       for (var ei = 0; ei < eraLogos.length; ei++) {
-        drawStoryCrestTile(ctx, eraLogos[ei], sx + ei * (tileS + tileGap), cy, tileS, 18);
+        drawStoryCrestTile(ctx, eraLogos[ei], sx + ei * (tileS + tileGap), cy, tileS, 18, BORDER);
       }
     }
 }
@@ -2039,26 +2059,33 @@ function drawPlayerCompareStorySnapshot(ctx, W, H, data) {
     var card = shell.card;
     var ACCENT = shell.ACCENT;
     var TEXT = shell.TEXT;
+    var MUTED = shell.MUTED;
+    var PANEL = shell.PANEL;
+    var BORDER = shell.BORDER;
 
     var leftCx = 286;
     var rightCx = 794;
     var crestY = 442;
-    drawStoryCrestTile(ctx, data.logoA, leftCx, crestY, 156, 28);
-    drawStoryCrestTile(ctx, data.logoB, rightCx, crestY, 156, 28);
+    drawStoryCrestTile(ctx, data.logoA, leftCx, crestY, 156, 28, BORDER);
+    drawStoryCrestTile(ctx, data.logoB, rightCx, crestY, 156, 28, BORDER);
     snapshotText(ctx, 'VS', W / 2, crestY, 140, 52, '600', ACCENT, 'center', 'middle', -0.02);
 
     snapshotText(ctx, data.nameA || '', leftCx, 566, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
     snapshotText(ctx, data.nameB || '', rightCx, 566, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
 
-    if (data.posA) snapshotText(ctx, data.posA, leftCx, 612, 200, 26, '400', withAlpha(ACCENT, 0.9), 'center', 'middle', 0);
-    if (data.posB) snapshotText(ctx, data.posB, rightCx, 612, 200, 26, '400', withAlpha(ACCENT, 0.9), 'center', 'middle', 0);
+    if (data.posA) snapshotText(ctx, data.posA, leftCx, 612, 200, 25, '600', ACCENT, 'center', 'middle', 0);
+    if (data.posB) snapshotText(ctx, data.posB, rightCx, 612, 200, 25, '600', ACCENT, 'center', 'middle', 0);
+
+    // Subtle divider
+    ctx.fillStyle = BORDER;
+    ctx.fillRect(card.x + 60, 644, card.w - 120, 2);
 
     // Stat comparison rows
     var rows = data.rows || [];
     var padX = card.x + 60;
     var rowW = card.w - 120;
-    var y = 680;
-    var rowStep = rows.length > 6 ? 116 : 132;
+    var y = 690;
+    var rowStep = rows.length > 6 ? 116 : 130;
 
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
@@ -2066,7 +2093,7 @@ function drawPlayerCompareStorySnapshot(ctx, W, H, data) {
       var bWin = !r.neutral && (r.lowerBetter ? r.numB < r.numA : r.numB > r.numA);
 
       snapshotText(ctx, String(r.valA), padX, y, 220, 44, '600', aWin ? ACCENT : TEXT, 'left', 'middle', -0.02);
-      snapshotText(ctx, String(r.label || '').toUpperCase(), W / 2, y, 420, 26, '400', withAlpha(TEXT, 0.86), 'center', 'middle', 0.01);
+      snapshotText(ctx, String(r.label || '').toUpperCase(), W / 2, y, 420, 25, '600', MUTED, 'center', 'middle', 0.01);
       snapshotText(ctx, String(r.valB), padX + rowW, y, 220, 44, '600', bWin ? ACCENT : TEXT, 'right', 'middle', -0.02);
 
       var barY = y + 34;
@@ -2077,24 +2104,24 @@ function drawPlayerCompareStorySnapshot(ctx, W, H, data) {
       var pctB = tot > 0 ? Math.min(1, (Number(r.numB) || 0) / tot) : 0;
 
       // Left bar (grows right-to-left from center)
-      ctx.fillStyle = withAlpha('#ffffff', 0.16);
+      ctx.fillStyle = '#e5e7eb';
       roundRect(ctx, padX, barY, halfW, barH, 7);
       ctx.fill();
       if (pctA > 0) {
         var fillA = Math.max(14, halfW * pctA);
-        ctx.fillStyle = aWin ? ACCENT : withAlpha('#ffffff', 0.72);
+        ctx.fillStyle = aWin ? ACCENT : '#94a3b8';
         roundRect(ctx, padX + halfW - fillA, barY, fillA, barH, 7);
         ctx.fill();
       }
 
       // Right bar (grows left-to-right from center)
       var rightBarX = padX + halfW + 14;
-      ctx.fillStyle = withAlpha('#ffffff', 0.16);
+      ctx.fillStyle = '#e5e7eb';
       roundRect(ctx, rightBarX, barY, halfW, barH, 7);
       ctx.fill();
       if (pctB > 0) {
         var fillB = Math.max(14, halfW * pctB);
-        ctx.fillStyle = bWin ? ACCENT : withAlpha('#ffffff', 0.72);
+        ctx.fillStyle = bWin ? ACCENT : '#94a3b8';
         roundRect(ctx, rightBarX, barY, fillB, barH, 7);
         ctx.fill();
       }
@@ -2103,18 +2130,16 @@ function drawPlayerCompareStorySnapshot(ctx, W, H, data) {
 
     // H2H summary block at bottom
     if (data.h2hTitle && (data.h2hPrimary || data.h2hSecondary)) {
-      var boxY = Math.max(y + 12, 1488);
-      var boxH = data.h2hSecondary ? 176 : 136;
-      ctx.fillStyle = withAlpha('#000000', 0.16);
-      roundRect(ctx, padX, boxY, rowW, boxH, 26);
-      ctx.fill();
+      var boxY = Math.max(y + 12, 1492);
+      var boxH = data.h2hSecondary ? 174 : 134;
+      drawStoryPanel(ctx, padX, boxY, rowW, boxH, 26, PANEL, BORDER);
 
-      snapshotText(ctx, data.h2hTitle.toUpperCase(), W / 2, boxY + 38, rowW - 60, 26, '600', ACCENT, 'center', 'middle', 0.01);
+      snapshotText(ctx, data.h2hTitle.toUpperCase(), W / 2, boxY + 38, rowW - 60, 25, '600', ACCENT, 'center', 'middle', 0.01);
       if (data.h2hPrimary) {
         snapshotText(ctx, data.h2hPrimary, W / 2, boxY + 90, rowW - 60, 38, '600', TEXT, 'center', 'middle', -0.02);
       }
       if (data.h2hSecondary) {
-        snapshotText(ctx, data.h2hSecondary, W / 2, boxY + 138, rowW - 60, 28, '400', withAlpha(TEXT, 0.85), 'center', 'middle', 0);
+        snapshotText(ctx, data.h2hSecondary, W / 2, boxY + 138, rowW - 60, 28, '400', MUTED, 'center', 'middle', 0);
       }
     }
 }
@@ -2124,14 +2149,17 @@ function drawClubH2HStorySnapshot(ctx, W, H, data) {
     var card = shell.card;
     var ACCENT = shell.ACCENT;
     var TEXT = shell.TEXT;
+    var MUTED = shell.MUTED;
+    var PANEL = shell.PANEL;
+    var BORDER = shell.BORDER;
 
     var leftCx = 286;
     var rightCx = 794;
     var crestY = 472;
-    drawStoryCrestTile(ctx, data.logoA, leftCx, crestY, 190, 34);
-    drawStoryCrestTile(ctx, data.logoB, rightCx, crestY, 190, 34);
+    drawStoryCrestTile(ctx, data.logoA, leftCx, crestY, 190, 34, BORDER);
+    drawStoryCrestTile(ctx, data.logoB, rightCx, crestY, 190, 34, BORDER);
     snapshotText(ctx, String(data.totalPlayed || 0), W / 2, crestY - 12, 180, 66, '600', ACCENT, 'center', 'middle', -0.02);
-    snapshotText(ctx, String(data.matchesLabel || '').toUpperCase(), W / 2, crestY + 40, 200, 24, '400', withAlpha(TEXT, 0.85), 'center', 'middle', 0.01);
+    snapshotText(ctx, String(data.matchesLabel || '').toUpperCase(), W / 2, crestY + 40, 200, 24, '600', MUTED, 'center', 'middle', 0.01);
 
     snapshotText(ctx, data.nameA || '', leftCx, 610, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
     snapshotText(ctx, data.nameB || '', rightCx, 610, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
@@ -2139,11 +2167,9 @@ function drawClubH2HStorySnapshot(ctx, W, H, data) {
     // Big W / D / L summary strip
     var padX = card.x + 60;
     var rowW = card.w - 120;
-    var wdlY = 678;
-    var wdlH = 190;
-    ctx.fillStyle = withAlpha('#ffffff', 0.12);
-    roundRect(ctx, padX, wdlY, rowW, wdlH, 28);
-    ctx.fill();
+    var wdlY = 676;
+    var wdlH = 192;
+    drawStoryPanel(ctx, padX, wdlY, rowW, wdlH, 28, PANEL, BORDER);
 
     var colW = rowW / 3;
     var wdlItems = [
@@ -2154,7 +2180,7 @@ function drawClubH2HStorySnapshot(ctx, W, H, data) {
     for (var wi = 0; wi < 3; wi++) {
       var cx = padX + colW * wi + colW / 2;
       snapshotText(ctx, String(wdlItems[wi].val), cx, wdlY + 72, colW - 24, 78, '600', wdlItems[wi].color, 'center', 'middle', -0.02);
-      snapshotText(ctx, String(wdlItems[wi].lbl || '').toUpperCase(), cx, wdlY + 132, colW - 24, 24, '400', withAlpha(TEXT, 0.86), 'center', 'middle', 0.01);
+      snapshotText(ctx, String(wdlItems[wi].lbl || '').toUpperCase(), cx, wdlY + 130, colW - 24, 24, '600', MUTED, 'center', 'middle', 0.01);
     }
 
     // Tug bar inside WDL card
@@ -2166,9 +2192,13 @@ function drawClubH2HStorySnapshot(ctx, W, H, data) {
     var wW = tugW * ((data.w || 0) / tot);
     var dW = tugW * ((data.d || 0) / tot);
     var lW = tugW - wW - dW;
-    if (wW > 0) { ctx.fillStyle = '#4ade80'; ctx.fillRect(tugX, tugY, wW, tugH); }
-    if (dW > 0) { ctx.fillStyle = withAlpha('#ffffff', 0.55); ctx.fillRect(tugX + wW, tugY, dW, tugH); }
-    if (lW > 0) { ctx.fillStyle = '#fbe84d'; ctx.fillRect(tugX + wW + dW, tugY, lW, tugH); }
+    ctx.save();
+    roundRect(ctx, tugX, tugY, tugW, tugH, 6);
+    ctx.clip();
+    if (wW > 0) { ctx.fillStyle = '#15803d'; ctx.fillRect(tugX, tugY, wW, tugH); }
+    if (dW > 0) { ctx.fillStyle = '#94a3b8'; ctx.fillRect(tugX + wW, tugY, dW, tugH); }
+    if (lW > 0) { ctx.fillStyle = ACCENT; ctx.fillRect(tugX + wW + dW, tugY, lW, tugH); }
+    ctx.restore();
 
     // 2x2 KPI metrics
     var kpiY = 898;
@@ -2181,11 +2211,9 @@ function drawClubH2HStorySnapshot(ctx, W, H, data) {
       var kr = Math.floor(ki / 2);
       var kx = padX + kc * (kW + kGap);
       var ky = kpiY + kr * (kH + kGap);
-      ctx.fillStyle = withAlpha('#ffffff', 0.11);
-      roundRect(ctx, kx, ky, kW, kH, 22);
-      ctx.fill();
+      drawStoryPanel(ctx, kx, ky, kW, kH, 22, PANEL, BORDER);
       snapshotText(ctx, String(kpis[ki].value || '-'), kx + kW / 2, ky + 54, kW - 32, 46, '600', TEXT, 'center', 'middle', -0.02);
-      snapshotText(ctx, String(kpis[ki].label || '').toUpperCase(), kx + kW / 2, ky + 98, kW - 32, 22, '400', withAlpha(TEXT, 0.82), 'center', 'middle', 0.01);
+      snapshotText(ctx, String(kpis[ki].label || '').toUpperCase(), kx + kW / 2, ky + 98, kW - 32, 22, '600', MUTED, 'center', 'middle', 0.01);
     }
 
     // Recent meetings (last 5)
@@ -2196,10 +2224,8 @@ function drawClubH2HStorySnapshot(ctx, W, H, data) {
       var ry = listY + 42;
       for (var ri = 0; ri < recent.length; ri++) {
         var rm = recent[ri];
-        ctx.fillStyle = withAlpha('#000000', 0.15);
-        roundRect(ctx, padX, ry, rowW, 74, 18);
-        ctx.fill();
-        snapshotText(ctx, rm.date || '', padX + 24, ry + 37, 150, 24, '400', withAlpha(TEXT, 0.72), 'left', 'middle', 0);
+        drawStoryPanel(ctx, padX, ry, rowW, 74, 18, PANEL, BORDER);
+        snapshotText(ctx, rm.date || '', padX + 24, ry + 37, 150, 24, '400', MUTED, 'left', 'middle', 0);
         snapshotText(ctx, rm.home || '', W / 2 - 72, ry + 37, 250, 26, '600', TEXT, 'right', 'middle', -0.02);
         snapshotText(ctx, rm.score || '', W / 2, ry + 37, 124, 30, '600', ACCENT, 'center', 'middle', -0.02);
         snapshotText(ctx, rm.away || '', W / 2 + 72, ry + 37, 250, 26, '600', TEXT, 'left', 'middle', -0.02);

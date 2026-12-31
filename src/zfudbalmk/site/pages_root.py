@@ -514,6 +514,7 @@ def render_index_page(ctx: SiteContext) -> str:
     today_section_html = (
         '<section id="today-on-this-day" class="today-section" style="display:none;"'
         f' data-lbl-bday="{escape_html_attr(json_dumps_safe({lg: t_text(ctx, "today_birthdays_title", lg) for lg in ctx.pipe.dictionaries.idiomas_soportados}))}"'
+        f' data-lbl-bday-up="{escape_html_attr(json_dumps_safe({lg: t_text(ctx, "today_upcoming_birthdays_title", lg) for lg in ctx.pipe.dictionaries.idiomas_soportados}))}"'
         f' data-lbl-matches="{escape_html_attr(json_dumps_safe({lg: t_text(ctx, "today_matches_title", lg) for lg in ctx.pipe.dictionaries.idiomas_soportados}))}"'
         f' data-lbl-age="{escape_html_attr(json_dumps_safe({lg: t_text(ctx, "today_turns_age", lg) for lg in ctx.pipe.dictionaries.idiomas_soportados}))}">'
         f'<h3 class="main-content-title today-section-title">{t_html(ctx, "today_section_title")}</h3>'

@@ -3203,26 +3203,26 @@ function initializeTodayWidget() {
     try { return JSON.parse(sec.getAttribute(attr) || '{}'); } catch (_e) { return {}; }
   };
   const lblBday = parseJsonAttr('data-lbl-bday');
+  const lblBdayUp = parseJsonAttr('data-lbl-bday-up');
   const lblMatches = parseJsonAttr('data-lbl-matches');
   const lblAge = parseJsonAttr('data-lbl-age');
 
-  const getSkopjeTodayParts = () => {
+  const getSkopjeDateParts = (offsetDays = 0) => {
+    const dt = new Date(Date.now() + offsetDays * 86400000);
     try {
       const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Europe/Skopje',
         year: 'numeric',
         month: '2-digit',
         day: '2-digit'
-      }).formatToParts(new Date());
+      }).formatToParts(dt);
       const map = {};
       parts.forEach((p) => { map[p.type] = p.value; });
-      return { year: Number(map.year), md: `${map.month}-${map.day}` };
+      return { year: Number(map.year), md: `${map.month}-${map.day}`, dm: `${map.day}.${map.month}` };
     } catch (_e) {
-      const d = new Date();
-      return {
-        year: d.getFullYear(),
-        md: `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      };
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      return { year: dt.getFullYear(), md: `${m}-${d}`, dm: `${d}.${m}` };
     }
   };
 
@@ -3255,21 +3255,37 @@ function initializeTodayWidget() {
   const render = () => {
     if (!todayDataCache) return;
     const lang = currentLang || 'mk';
-    const { year, md } = getSkopjeTodayParts();
-    const bdays = (todayDataCache.b && todayDataCache.b[md]) || [];
-    const matches = (todayDataCache.m && todayDataCache.m[md]) || [];
+    const todayP = getSkopjeDateParts(0);
+    const bdaysToday = (todayDataCache.b && todayDataCache.b[todayP.md]) || [];
+    const matches = (todayDataCache.m && todayDataCache.m[todayP.md]) || [];
     const clubs = todayDataCache.clubs || [];
     const comps = todayDataCache.comps || [];
 
-    if (bdays.length === 0 && matches.length === 0) {
+    let bdayList = bdaysToday.map((b) => ({ b, year: todayP.year, dm: null }));
+    let isUpcomingBdays = false;
+    if (bdayList.length === 0 && todayDataCache.b) {
+      isUpcomingBdays = true;
+      for (let off = 1; off <= 7 && bdayList.length < 6; off++) {
+        const dp = getSkopjeDateParts(off);
+        const dayRows = todayDataCache.b[dp.md] || [];
+        const sortedDay = [...dayRows].sort((a, b) => (b[5] || 0) - (a[5] || 0) || a[3] - b[3]);
+        for (const b of sortedDay) {
+          bdayList.push({ b, year: dp.year, dm: dp.dm });
+          if (bdayList.length >= 6) break;
+        }
+      }
+    } else {
+      bdayList.sort((x, y) => (y.b[5] || 0) - (x.b[5] || 0) || x.b[3] - y.b[3]);
+    }
+
+    if (bdayList.length === 0 && matches.length === 0) {
       sec.style.display = 'none';
       return;
     }
 
     const cards = [];
-    if (bdays.length > 0) {
-      const sortedBdays = [...bdays].sort((a, b) => (b[5] || 0) - (a[5] || 0) || a[3] - b[3]);
-      const rowsHtml = sortedBdays.map((b) => {
+    if (bdayList.length > 0) {
+      const rowsHtml = bdayList.map(({ b, year, dm }) => {
         const age = year - b[3];
         const nm = pickPlayerName(b, lang);
         const club = b[4] !== null && b[4] !== undefined ? clubs[b[4]] : null;
@@ -3278,13 +3294,17 @@ function initializeTodayWidget() {
           : '';
         const clubSub = club ? `<span class="today-bday-club">${escapeSearchHtml(pickClubName(club, lang))}</span>` : '';
         const ageLbl = lblAge[lang] || lblAge.en || 'years old';
+        const pillText = dm ? `${dm} · ${age} ${ageLbl}` : `${age} ${ageLbl}`;
         return `<a class="today-bday-row" href="igracki/${encodeURIComponent(b[0])}.html">
           <span class="today-bday-left">${crestHtml}<span class="today-bday-info"><span class="today-bday-name">${escapeSearchHtml(nm)}</span>${clubSub}</span></span>
-          <span class="today-age-pill">${age} ${escapeSearchHtml(ageLbl)}</span>
+          <span class="today-age-pill">${escapeSearchHtml(pillText)}</span>
         </a>`;
       }).join('');
+      const cardTitle = isUpcomingBdays
+        ? (lblBdayUp[lang] || lblBdayUp.mk || 'Upcoming birthdays')
+        : (lblBday[lang] || lblBday.mk || 'Birthdays today');
       cards.push(`<div class="today-card">
-        <h4 class="today-card-title">${escapeSearchHtml(lblBday[lang] || lblBday.mk || 'Birthdays today')}</h4>
+        <h4 class="today-card-title">${escapeSearchHtml(cardTitle)}</h4>
         <div class="today-list">${rowsHtml}</div>
       </div>`);
     }
