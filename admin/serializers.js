@@ -187,7 +187,7 @@
     return renderPenaltyResults(doc);
   }
 
-  /* 3. referee_notes.txt */
+  /* 3. referee_notes.txt (2-col legacy `id,"mk"` or 5-col `id,"mk","sq","es","en"`) */
   function parseRefereeNotes(raw) {
     const tnl = countTrailingNewlines(raw);
     const lines = splitLinesPython(raw);
@@ -198,13 +198,24 @@
       entries.push({
         id_partido: row[0].trim(),
         note: row.length > 1 ? row[1] : "",
+        note_sq: row.length > 2 ? row[2] : "",
+        note_es: row.length > 3 ? row[3] : "",
+        note_en: row.length > 4 ? row[4] : "",
       });
     }
     return { entries, trailingNewlines: raw ? tnl : 1 };
   }
 
   function renderRefereeNotes(doc) {
-    const lines = doc.entries.map((e) => `${e.id_partido},${csvQuoteAlways(e.note)}`);
+    const lines = doc.entries.map((e) => {
+      const sq = e.note_sq || "";
+      const es = e.note_es || "";
+      const en = e.note_en || "";
+      if (sq || es || en) {
+        return `${e.id_partido},${csvQuoteAlways(e.note)},${csvQuoteAlways(sq)},${csvQuoteAlways(es)},${csvQuoteAlways(en)}`;
+      }
+      return `${e.id_partido},${csvQuoteAlways(e.note)}`;
+    });
     return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
   }
 
@@ -219,8 +230,14 @@
     doc.entries = doc.entries.filter((e) => e.id_partido !== mid);
     if (op === "upsert") {
       const note = String(intent.note || "").trim();
-      if (!note) throw new Error("La nota del árbitro no puede estar vacía.");
-      doc.entries.push({ id_partido: mid, note });
+      if (!note) throw new Error("La nota del árbitro (MK) no puede estar vacía.");
+      doc.entries.push({
+        id_partido: mid,
+        note,
+        note_sq: String(intent.note_sq || "").trim(),
+        note_es: String(intent.note_es || "").trim(),
+        note_en: String(intent.note_en || "").trim(),
+      });
     }
     return renderRefereeNotes(doc);
   }

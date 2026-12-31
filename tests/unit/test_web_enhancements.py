@@ -388,4 +388,120 @@ def test_player_season_summary_card_button_and_payload() -> None:
     assert "es" in sample_season["comps"][0]["names"]
 
 
+def test_multilingual_referee_notes_roundtrip_fallback_and_admin(tmp_path: Path) -> None:
+    import re as _re
+
+    from zfudbalmk.admin.exporter import build_admin_bundle
+    from zfudbalmk.admin.intents import apply_intent
+    from zfudbalmk.dictionaries import RefereeNoteEntry, RefereeNotesFile
+    from zfudbalmk.site.pages_matches import render_match_page
+
+    # 1. All 96 real referee notes have MK + SQ + ES + EN and round-trip cleanly
+    real_notes = RefereeNotesFile.read(REPO_ROOT / "referee_notes.txt")
+    assert len(real_notes.entries) >= 96
+    for e in real_notes.entries:
+        assert e.mk and e.sq and e.es and e.en
+        assert e.text_for_lang("es") == e.es
+
+    # 2. Entry fallback & 2-col vs 5-col rendering + intent mutations
+    sample_file = tmp_path / "referee_notes.txt"
+    sample_doc = RefereeNotesFile(
+        entries=[
+            RefereeNoteEntry(id_partido="1001", mk="Оригинал МК"),
+            RefereeNoteEntry(id_partido="1002", mk="Мк текст", es="Texto ES"),
+        ]
+    )
+    sample_doc.write(sample_file)
+    raw = sample_file.read_text(encoding="utf-8")
+    assert raw == '1001,"Оригинал МК"\n1002,"Мк текст","","Texto ES",""\n'
+
+    reloaded = RefereeNotesFile.read(sample_file)
+    assert reloaded.entries[0].text_for_lang("en") == "Оригинал МК"
+    assert reloaded.entries[1].text_for_lang("es") == "Texto ES"
+    assert reloaded.entries[1].text_for_lang("sq") == "Мк текст"
+    assert reloaded.entries[1].text_for_lang("en") == "Мк текст"
+
+    apply_intent(
+        tmp_path,
+        {
+            "kind": "referee_note",
+            "op": "upsert",
+            "id_partido": "1003",
+            "note": "Нова белешка",
+            "note_sq": "Shënim i ri",
+            "note_es": "Nota nueva",
+            "note_en": "New note",
+        },
+    )
+    assert '1003,"Нова белешка","Shënim i ri","Nota nueva","New note"' in sample_file.read_text(encoding="utf-8")
+
+    # 3. Rendered match HTML & snapshot payload: full 4-lang + partial fallback to MK
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+
+    # Full 4-language match (6019930)
+    match_full = next(p for p in pipe.partidos_df if str(p.get("id_partido")) == "6019930")
+    html_full = render_match_page(ctx, match_full)
+    assert '<span class="lang-mk">По чекање од 30 минути' in html_full
+    assert '<span class="lang-sq">Pas një pritjeje prej 30 minutash' in html_full
+    assert '<span class="lang-es">Tras esperar 30 minutos' in html_full
+    assert '<span class="lang-en">After waiting 30 minutes' in html_full
+
+    m_snap = _re.search(r'<script type="application/json" id="match-snapshot-data">(.*?)</script>', html_full, _re.DOTALL)
+    assert m_snap is not None
+    snap_full = json.loads(m_snap.group(1))
+    assert isinstance(snap_full["referee_note"], dict)
+    assert snap_full["referee_note"]["es"].startswith("Tras esperar 30 minutos")
+    assert snap_full["referee_note"]["en"].startswith("After waiting 30 minutes")
+
+    # Partial translation fallback to MK (mutate in-memory dict for a single match)
+    orig_i18n = dict(pipe.dictionaries.referee_notes_i18n["6019930"])
+    try:
+        pipe.dictionaries.referee_notes_i18n["6019930"] = {
+            "mk": orig_i18n["mk"],
+            "sq": "",
+            "es": "Solo español",
+            "en": "",
+        }
+        html_partial = render_match_page(ctx, match_full)
+        assert '<span class="lang-es">Solo español</span>' in html_partial
+        assert f'<span class="lang-sq">{orig_i18n["mk"]}</span>' in html_partial
+        assert f'<span class="lang-en">{orig_i18n["mk"]}</span>' in html_partial
+        m_snap2 = _re.search(
+            r'<script type="application/json" id="match-snapshot-data">(.*?)</script>', html_partial, _re.DOTALL
+        )
+        assert m_snap2 is not None
+        snap_partial = json.loads(m_snap2.group(1))
+        assert snap_partial["referee_note"]["es"] == "Solo español"
+        assert snap_partial["referee_note"]["sq"] == orig_i18n["mk"]
+        assert snap_partial["referee_note"]["en"] == orig_i18n["mk"]
+    finally:
+        pipe.dictionaries.referee_notes_i18n["6019930"] = orig_i18n
+
+    # 4. Admin bundle exports all 4 language fields
+    build_admin_bundle(
+        REPO_ROOT,
+        tmp_path / "admin",
+        pipe=pipe,
+        stats=stats,
+        db_path=DB_PATH,
+        current_season=clk.current_season(),
+    )
+    meta_json = json.loads((tmp_path / "admin" / "data" / "meta.json").read_text(encoding="utf-8"))
+    rn_export = {n["id_partido"]: n for n in meta_json["txt_state"]["referee_notes"]}
+    assert "6019930" in rn_export
+    assert rn_export["6019930"]["note_sq"].startswith("Pas një pritjeje")
+    assert rn_export["6019930"]["note_es"].startswith("Tras esperar")
+    assert rn_export["6019930"]["note_en"].startswith("After waiting")
+
+
+
 

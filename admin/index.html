@@ -62,6 +62,7 @@
               <option value="">Todos</option>
               <option value="override">Con parche guardado</option>
               <option value="official">Resultado oficial (*)</option>
+              <option value="note">Con nota arbitral</option>
               <option value="penalty">Con penaltis</option>
               <option value="cancelled">Cancelados / retirados</option>
               <option value="scheduled">Programados</option>
@@ -211,11 +212,30 @@
             </div>
           </div>
           <div class="field">
-            <label for="of-note">Nota del árbitro (opcional, se guarda en referee_notes.txt)</label>
-            <textarea id="of-note" placeholder="Texto de la resolución o nota arbitral"></textarea>
+            <label for="of-note">Nota del árbitro — MK original (opcional, se guarda en referee_notes.txt)</label>
+            <textarea id="of-note" placeholder="Texto original en macedonio de la resolución o nota arbitral"></textarea>
           </div>
+          <details id="of-note-i18n-details" class="note-i18n-details">
+            <summary>Traducciones opcionales (SQ / ES / EN — si se dejan vacías se muestra el original en MK)</summary>
+            <div class="note-i18n-grid">
+              <div class="field">
+                <label for="of-note-sq">Shqip (SQ)</label>
+                <textarea id="of-note-sq" placeholder="Traducción al albanés (opcional)"></textarea>
+              </div>
+              <div class="field">
+                <label for="of-note-es">Castellano (ES)</label>
+                <textarea id="of-note-es" placeholder="Traducción al español (opcional)"></textarea>
+              </div>
+              <div class="field">
+                <label for="of-note-en">English (EN)</label>
+                <textarea id="of-note-en" placeholder="English translation (optional)"></textarea>
+              </div>
+            </div>
+          </details>
           <div class="row-inline">
             <button type="submit" class="btn btn-primary">Guardar resultado oficial</button>
+            <button type="button" id="btn-of-save-note" class="btn">Guardar solo nota</button>
+            <button type="button" id="btn-of-del-note" class="btn btn-danger">Quitar solo nota</button>
           </div>
         </form>
 
@@ -233,6 +253,22 @@
             <tbody id="officials-tbody"></tbody>
           </table>
         </div>
+
+        <details id="standalone-notes-details" class="note-i18n-details hidden">
+          <summary>Notas arbitrales sin resultado oficial (<span id="standalone-notes-count">0</span>)</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Nota arbitral</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="standalone-notes-tbody"></tbody>
+            </table>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -1266,11 +1302,30 @@
               </div>
             </div>
             <div class="field">
-              <label for="mo-note">Nota del árbitro (referee_notes.txt)</label>
-              <textarea id="mo-note"></textarea>
+              <label for="mo-note">Nota del árbitro — MK original (referee_notes.txt)</label>
+              <textarea id="mo-note" placeholder="Texto original en macedonio"></textarea>
             </div>
+            <details id="mo-note-i18n-details" class="note-i18n-details">
+              <summary>Traducciones opcionales (SQ / ES / EN — fallback automático a MK)</summary>
+              <div class="note-i18n-grid">
+                <div class="field">
+                  <label for="mo-note-sq">Shqip (SQ)</label>
+                  <textarea id="mo-note-sq" placeholder="Traducción al albanés (opcional)"></textarea>
+                </div>
+                <div class="field">
+                  <label for="mo-note-es">Castellano (ES)</label>
+                  <textarea id="mo-note-es" placeholder="Traducción al español (opcional)"></textarea>
+                </div>
+                <div class="field">
+                  <label for="mo-note-en">English (EN)</label>
+                  <textarea id="mo-note-en" placeholder="English translation (optional)"></textarea>
+                </div>
+              </div>
+            </details>
             <div class="row-inline">
               <button type="button" id="btn-mo-save" class="btn btn-primary">Guardar oficial y nota</button>
+              <button type="button" id="btn-mo-note-save" class="btn">Guardar solo nota</button>
+              <button type="button" id="btn-mo-note-delete" class="btn btn-danger hidden">Quitar nota</button>
               <button type="button" id="btn-mo-delete" class="btn btn-danger">Quitar resultado oficial</button>
             </div>
           </div>

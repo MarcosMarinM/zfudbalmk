@@ -33,6 +33,7 @@ from .models import (
     Dictionaries,
     OfficialResultEntry,
     PenaltyResultEntry,
+    RefereeNoteEntry,
     SanctionEntry,
 )
 from .writers import (
@@ -79,6 +80,7 @@ __all__ = [
     "PenaltyResultsFile",
     "PersonLinksExcludeFile",
     "RangosIdsFile",
+    "RefereeNoteEntry",
     "RefereeNotesFile",
     "SanctionEntry",
     "SanctionsFile",

@@ -642,16 +642,23 @@ def load_dictionaries(root: Path) -> Dictionaries:
             for row in all_rows[1:]:
                 jugadoras_bio_raw.append({hdr[i]: (row[i] if i < len(row) else None) for i in range(len(hdr))})
 
-    # 9.16 referee_notes.txt
+    # 9.16 referee_notes.txt (2-col legacy `id,"mk"` or 5-col `id,"mk","sq","es","en"`)
     referee_notes: dict[str, str] = {}
+    referee_notes_i18n: dict[str, dict[str, str]] = {}
     p_rn = _resolve_file(root, "referee_notes.txt")
     if p_rn is not None:
-        _, rows = _read_r_csv(p_rn, header=False, col_names=["match_id", "note_text"])
-        for r in rows:
-            mid = (r.get("match_id") or "").strip()
-            nt = (r.get("note_text") or "").strip()
-            if mid:
-                referee_notes[mid] = nt
+        with p_rn.open("r", encoding="utf-8", newline="") as fh:
+            for row in csv.reader(fh):
+                if not row or not any(c.strip() for c in row):
+                    continue
+                mid = row[0].strip()
+                mk = (row[1] if len(row) > 1 else "").strip()
+                sq = (row[2] if len(row) > 2 else "").strip()
+                es = (row[3] if len(row) > 3 else "").strip()
+                en = (row[4] if len(row) > 4 else "").strip()
+                if mid:
+                    referee_notes[mid] = mk
+                    referee_notes_i18n[mid] = {"mk": mk, "sq": sq, "es": es, "en": en}
 
     # 9.17 cancelled_competitions.txt
     cancelled_competition_ids: list[str] = []
@@ -794,4 +801,5 @@ def load_dictionaries(root: Path) -> Dictionaries:
         sanciones_clubes=sanciones_clubes,
         rangos_ids=rangos_ids,
         stadium_coords=stadium_coords,
+        referee_notes_i18n=referee_notes_i18n,
     )

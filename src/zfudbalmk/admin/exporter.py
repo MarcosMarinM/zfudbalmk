@@ -507,7 +507,16 @@ def _read_current_txt_state(root_dir: Path) -> dict[str, Any]:
         else []
     )
     notes = (
-        [{"id_partido": mid, "note": txt} for mid, txt in RefereeNotesFile.read(notes_p).entries]
+        [
+            {
+                "id_partido": e.id_partido,
+                "note": e.mk,
+                "note_sq": e.sq,
+                "note_es": e.es,
+                "note_en": e.en,
+            }
+            for e in RefereeNotesFile.read(notes_p).entries
+        ]
         if notes_p.exists()
         else []
     )
@@ -916,6 +925,7 @@ def export_admin_data(
                 "arbitros": eff_refs.get(mid, []),
                 "staff": eff_staff.get(mid, []),
                 "referee_note": dicts.referee_notes.get(mid),
+                "referee_note_i18n": dicts.referee_notes_i18n.get(mid),
                 "editor": editor_snap,
             },
             "override": ov_rec,

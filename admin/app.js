@@ -398,6 +398,7 @@
       if (roundF && String(m.jornada || "").toLowerCase() !== roundF) return false;
       if (flagF === "override" && !m.has_override) return false;
       if (flagF === "official" && !m.es_resultado_oficial && !m.has_official) return false;
+      if (flagF === "note" && !m.has_referee_note) return false;
       if (flagF === "penalty" && !m.has_penalty && m.penales_local === null) return false;
       if (flagF === "cancelled" && !m.es_cancelado && !m.es_retirado) return false;
       if (flagF === "scheduled" && !m.es_programado) return false;
@@ -601,7 +602,14 @@
     const existingNote = (state.meta.txt_state.referee_notes || []).find((e) => e.id_partido === mid);
     $("mo-gl").value = existingOff ? String(existingOff.goles_local) : "3";
     $("mo-gv").value = existingOff ? String(existingOff.goles_visitante) : "0";
-    $("mo-note").value = existingNote ? existingNote.note : "";
+    $("mo-note").value = existingNote ? existingNote.note || "" : "";
+    $("mo-note-sq").value = existingNote ? existingNote.note_sq || "" : "";
+    $("mo-note-es").value = existingNote ? existingNote.note_es || "" : "";
+    $("mo-note-en").value = existingNote ? existingNote.note_en || "" : "";
+    $("mo-note-i18n-details").open = Boolean(
+      existingNote && (existingNote.note_sq || existingNote.note_es || existingNote.note_en)
+    );
+    $("btn-mo-note-delete").classList.toggle("hidden", !existingNote);
 
     const existingPen = (state.meta.txt_state.penalty_results || []).find((e) => e.id_partido === mid);
     $("mp-gl").value =
@@ -667,22 +675,73 @@
   /* -------------------------------------------------------------------------
    * Tables for dictionaries
    * ------------------------------------------------------------------------- */
+  function buildRefereeNotePayload(mid, noteMk, noteSq, noteEs, noteEn) {
+    const mk = String(noteMk || "").trim();
+    const sq = String(noteSq || "").trim();
+    const es = String(noteEs || "").trim();
+    const en = String(noteEn || "").trim();
+    if (!mk && (sq || es || en)) {
+      return {
+        error: "Para guardar traducciones (SQ/ES/EN), introduce primero la nota original en macedonio (MK).",
+      };
+    }
+    if (!mk) return { empty: true };
+    return {
+      intent: {
+        op: "upsert",
+        id_partido: mid,
+        note: mk,
+        note_sq: sq,
+        note_es: es,
+        note_en: en,
+      },
+    };
+  }
+
+  function makeNoteCell(noteObj) {
+    const td = el("td");
+    if (!noteObj || !noteObj.note) {
+      td.textContent = "—";
+      return td;
+    }
+    const preview = noteObj.note.length > 90 ? `${noteObj.note.slice(0, 90)}…` : noteObj.note;
+    td.appendChild(document.createTextNode(preview));
+    const langs = ["MK"];
+    if (noteObj.note_sq) langs.push("SQ");
+    if (noteObj.note_es) langs.push("ES");
+    if (noteObj.note_en) langs.push("EN");
+    const badgeCls = langs.length === 4 ? "note-lang-badge is-complete" : "note-lang-badge";
+    td.appendChild(
+      el("span", {
+        class: badgeCls,
+        text: langs.length === 1 ? "Solo MK" : langs.join("·"),
+      })
+    );
+    return td;
+  }
+
   function renderOfficialsTable() {
     const entries = state.meta.txt_state.official_results || [];
-    const notesMap = new Map(
-      (state.meta.txt_state.referee_notes || []).map((n) => [n.id_partido, n.note])
-    );
+    const allNotes = state.meta.txt_state.referee_notes || [];
+    const notesMap = new Map(allNotes.map((n) => [n.id_partido, n]));
+    const officialIdSet = new Set(entries.map((e) => e.id_partido));
     $("officials-count").textContent = String(entries.length);
     const tbody = $("officials-tbody");
     clearNode(tbody);
     for (const e of entries) {
-      const note = notesMap.get(e.id_partido) || "";
+      const noteObj = notesMap.get(e.id_partido) || null;
       const btnEdit = el("button", { type: "button", class: "btn btn-sm", text: "Cargar" });
       btnEdit.addEventListener("click", () => {
         $("of-id").value = e.id_partido;
         $("of-gl").value = String(e.goles_local);
         $("of-gv").value = String(e.goles_visitante);
-        $("of-note").value = note;
+        $("of-note").value = noteObj ? noteObj.note || "" : "";
+        $("of-note-sq").value = noteObj ? noteObj.note_sq || "" : "";
+        $("of-note-es").value = noteObj ? noteObj.note_es || "" : "";
+        $("of-note-en").value = noteObj ? noteObj.note_en || "" : "";
+        $("of-note-i18n-details").open = Boolean(
+          noteObj && (noteObj.note_sq || noteObj.note_es || noteObj.note_en)
+        );
       });
       const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
       btnDel.addEventListener("click", () => {
@@ -696,8 +755,40 @@
         el("tr", null, [
           el("td", { class: "num", text: e.id_partido }),
           el("td", { class: "num", text: `${e.goles_local}-${e.goles_visitante}*` }),
-          el("td", { text: note.length > 90 ? `${note.slice(0, 90)}…` : note || "—" }),
+          makeNoteCell(noteObj),
           el("td", { class: "row-inline" }, [btnEdit, btnDel]),
+        ])
+      );
+    }
+
+    const standaloneNotes = allNotes.filter((n) => !officialIdSet.has(n.id_partido));
+    $("standalone-notes-count").textContent = String(standaloneNotes.length);
+    $("standalone-notes-details").classList.toggle("hidden", standaloneNotes.length === 0);
+    const stBody = $("standalone-notes-tbody");
+    clearNode(stBody);
+    for (const n of standaloneNotes) {
+      const btnLoad = el("button", { type: "button", class: "btn btn-sm", text: "Cargar" });
+      btnLoad.addEventListener("click", () => {
+        $("of-id").value = n.id_partido;
+        $("of-note").value = n.note || "";
+        $("of-note-sq").value = n.note_sq || "";
+        $("of-note-es").value = n.note_es || "";
+        $("of-note-en").value = n.note_en || "";
+        $("of-note-i18n-details").open = Boolean(n.note_sq || n.note_es || n.note_en);
+      });
+      const btnDelNote = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar nota" });
+      btnDelNote.addEventListener("click", () => {
+        prepareCommit(
+          [{ path: "referee_notes.txt", intent: { op: "delete", id_partido: n.id_partido } }],
+          `admin: remove referee note ${n.id_partido}`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      stBody.appendChild(
+        el("tr", null, [
+          el("td", { class: "num", text: n.id_partido }),
+          makeNoteCell(n),
+          el("td", { class: "row-inline" }, [btnLoad, btnDelNote]),
         ])
       );
     }
@@ -1349,7 +1440,13 @@
       const mid = String(state.activeMatch.id_partido);
       const gl = $("mo-gl").value;
       const gv = $("mo-gv").value;
-      const note = $("mo-note").value.trim();
+      const noteRes = buildRefereeNotePayload(
+        mid,
+        $("mo-note").value,
+        $("mo-note-sq").value,
+        $("mo-note-es").value,
+        $("mo-note-en").value
+      );
       const val = Validators.validateOfficialResult(
         { id_partido: mid, goles_local: gl, goles_visitante: gv },
         {
@@ -1357,13 +1454,47 @@
           existingMatchOverride: state.activeMatchDetail && state.activeMatchDetail.override,
         }
       );
+      if (noteRes.error) {
+        val.ok = false;
+        val.errors.push(noteRes.error);
+      }
       const ops = [
         { path: "official_results.txt", intent: { op: "upsert", id_partido: mid, goles_local: gl, goles_visitante: gv } },
       ];
-      if (note) {
-        ops.push({ path: "referee_notes.txt", intent: { op: "upsert", id_partido: mid, note } });
+      if (noteRes.intent) {
+        ops.push({ path: "referee_notes.txt", intent: noteRes.intent });
       }
       prepareCommit(ops, `admin: set official result ${mid} ${gl}-${gv}*`, val);
+    });
+
+    $("btn-mo-note-save").addEventListener("click", () => {
+      if (!state.activeMatch) return;
+      const mid = String(state.activeMatch.id_partido);
+      const noteRes = buildRefereeNotePayload(
+        mid,
+        $("mo-note").value,
+        $("mo-note-sq").value,
+        $("mo-note-es").value,
+        $("mo-note-en").value
+      );
+      const errors = [];
+      if (noteRes.error) errors.push(noteRes.error);
+      else if (noteRes.empty) errors.push("La nota del árbitro en macedonio (MK) no puede estar vacía.");
+      prepareCommit(
+        noteRes.intent ? [{ path: "referee_notes.txt", intent: noteRes.intent }] : [],
+        `admin: update referee note ${mid}`,
+        { ok: errors.length === 0, errors, warnings: [] }
+      );
+    });
+
+    $("btn-mo-note-delete").addEventListener("click", () => {
+      if (!state.activeMatch) return;
+      const mid = String(state.activeMatch.id_partido);
+      prepareCommit(
+        [{ path: "referee_notes.txt", intent: { op: "delete", id_partido: mid } }],
+        `admin: remove referee note ${mid}`,
+        { ok: true, errors: [], warnings: [] }
+      );
     });
 
     $("btn-mo-delete").addEventListener("click", () => {
@@ -1460,16 +1591,61 @@
       const mid = $("of-id").value.trim();
       const gl = $("of-gl").value;
       const gv = $("of-gv").value;
-      const note = $("of-note").value.trim();
+      const noteRes = buildRefereeNotePayload(
+        mid,
+        $("of-note").value,
+        $("of-note-sq").value,
+        $("of-note-es").value,
+        $("of-note-en").value
+      );
       const val = Validators.validateOfficialResult(
         { id_partido: mid, goles_local: gl, goles_visitante: gv },
         { knownMatchIds: state.knownMatchIds }
       );
+      if (noteRes.error) {
+        val.ok = false;
+        val.errors.push(noteRes.error);
+      }
       const ops = [
         { path: "official_results.txt", intent: { op: "upsert", id_partido: mid, goles_local: gl, goles_visitante: gv } },
       ];
-      if (note) ops.push({ path: "referee_notes.txt", intent: { op: "upsert", id_partido: mid, note } });
+      if (noteRes.intent) ops.push({ path: "referee_notes.txt", intent: noteRes.intent });
       prepareCommit(ops, `admin: set official result ${mid} ${gl}-${gv}*`, val);
+    });
+
+    $("btn-of-save-note").addEventListener("click", () => {
+      const mid = $("of-id").value.trim();
+      const noteRes = buildRefereeNotePayload(
+        mid,
+        $("of-note").value,
+        $("of-note-sq").value,
+        $("of-note-es").value,
+        $("of-note-en").value
+      );
+      const errors = [];
+      const warnings = [];
+      if (!mid || !/^\d+$/.test(mid)) errors.push("El ID de partido debe ser numérico.");
+      else if (state.knownMatchIds && !state.knownMatchIds.has(mid)) {
+        warnings.push(`El partido ${mid} no figura en los partidos conocidos.`);
+      }
+      if (noteRes.error) errors.push(noteRes.error);
+      else if (noteRes.empty) errors.push("La nota del árbitro en macedonio (MK) no puede estar vacía.");
+      prepareCommit(
+        noteRes.intent ? [{ path: "referee_notes.txt", intent: noteRes.intent }] : [],
+        `admin: update referee note ${mid}`,
+        { ok: errors.length === 0, errors, warnings }
+      );
+    });
+
+    $("btn-of-del-note").addEventListener("click", () => {
+      const mid = $("of-id").value.trim();
+      const errors = [];
+      if (!mid || !/^\d+$/.test(mid)) errors.push("El ID de partido debe ser numérico.");
+      prepareCommit(
+        errors.length === 0 ? [{ path: "referee_notes.txt", intent: { op: "delete", id_partido: mid } }] : [],
+        `admin: remove referee note ${mid}`,
+        { ok: errors.length === 0, errors, warnings: [] }
+      );
     });
 
     $("form-penalty").addEventListener("submit", (ev) => {

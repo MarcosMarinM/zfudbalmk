@@ -1707,8 +1707,19 @@ async function shareMatchSnapshot() {
       const ogLabel = pickLang(tr.own_goal);
       const defaultNoteTitleByLang = { mk: '\u0417\u0430\u0431\u0435\u043b\u0435\u0448\u043a\u0430 \u043d\u0430 \u0441\u0443\u0434\u0438\u0458\u0430\u0442\u0430', sq: 'Sh\u00ebnimi i gjyqtarit', es: 'Notas del \u00e1rbitro', en: "Referee's notes" };
       const noteTitle = pickLang(tr.referee_note_title) || defaultNoteTitleByLang[currentLang] || defaultNoteTitleByLang.mk;
-      const domNoteEl = document.querySelector('.mp-notes-text');
-      const refereeNote = String(matchData.referee_note || (domNoteEl ? domNoteEl.textContent : '') || '').trim();
+      const rawNote = matchData.referee_note;
+      let refereeNote = '';
+      if (rawNote && typeof rawNote === 'object') {
+        refereeNote = String(rawNote[currentLang] || rawNote.mk || '').trim();
+      } else if (rawNote) {
+        refereeNote = String(rawNote).trim();
+      } else {
+        const domNoteEl =
+          document.querySelector(`.mp-notes-text .lang-${currentLang}`) ||
+          document.querySelector('.mp-notes-text .lang-mk') ||
+          document.querySelector('.mp-notes-text');
+        refereeNote = String(domNoteEl ? domNoteEl.textContent : '').trim();
+      }
 
       const loadLogo = loadRankingSnapshotLogo;
 

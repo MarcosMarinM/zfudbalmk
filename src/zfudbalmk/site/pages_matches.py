@@ -734,18 +734,26 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
     else:
         jornada_texto = f'{t_html(ctx, "round_prefix")}\n \n{escape_html_text(str(jornada_val or ""))}'
 
-    # Referee note
+    # Referee note (multilingual with automatic fallback to original MK)
     nota_raw = resumen_partido.get("nota_arbitro") if resumen_partido else None
     nota_arbitro: str | None = None
     if nota_raw is not None:
         ns = _RE_LEADING_COLON_WS.sub("", str(nota_raw))
         ns = _RE_DOT_NL.sub(". ", ns)
         ns = _RE_ANY_NL.sub(". ", ns)
-        nota_arbitro = ns.strip()
+        nota_arbitro = ns.strip() or None
+    nota_arbitro_langs: dict[str, str] = {}
     if id_p in dicts.referee_notes:
         ov = dicts.referee_notes[id_p]
         if ov is not None and str(ov).strip():
             nota_arbitro = str_squish(_RE_ANY_NL.sub(" ", str(ov)))
+            i18n_row = dicts.referee_notes_i18n.get(id_p) or {}
+            for lg in langs:
+                tr_val = i18n_row.get(lg)
+                tr_clean = str_squish(_RE_ANY_NL.sub(" ", str(tr_val))) if tr_val else ""
+                nota_arbitro_langs[lg] = tr_clean or nota_arbitro
+    if nota_arbitro and not nota_arbitro_langs:
+        nota_arbitro_langs = {lg: nota_arbitro for lg in langs}
 
     # Attach player rows to alineacion, goles, tarjetas, penales
     def _with_player(row: dict[str, Any]) -> dict[str, Any]:
@@ -1174,7 +1182,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
         "homeGoals": _snap_goals(goles_local_list),
         "awayGoals": _snap_goals(goles_visit_list),
         "stadium": estadio_name_spans if est_mk is not None else "",
-        "referee_note": nota_arbitro.strip() if (nota_arbitro and nota_arbitro.strip()) else "",
+        "referee_note": nota_arbitro_langs if (nota_arbitro and nota_arbitro.strip()) else "",
         "date": partido_info.get("fecha"),
         "time": partido_info.get("hora"),
         "lang": "mk",
@@ -1279,10 +1287,14 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
 
     notes_html = ""
     if nota_arbitro:
+        note_spans = "".join(
+            f'<span class="lang-{lg}">{escape_html_text(nota_arbitro_langs.get(lg) or nota_arbitro)}</span>'
+            for lg in langs
+        )
         notes_html = (
             '<div class="mp-notes">'
             f'<strong class="mp-notes-label">{t_html(ctx, "officials_notes")}</strong>'
-            f'<p class="mp-notes-text">{escape_html_text(nota_arbitro)}</p>'
+            f'<p class="mp-notes-text">{note_spans}</p>'
             "</div>"
         )
     details_box = (

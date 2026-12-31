@@ -90,6 +90,45 @@ async function testRoundTripAllSixTxtFiles() {
     scDeleted,
     'estadio_mk,lat,lng\n"Игралиште „Павел Шатев“ во Ќумурно (Битола)",41.020283,21.337786\n'
   );
+
+  // Multilingual referee_notes.txt: 2-col MK-only, 5-col partial/full translations, and delete
+  const rnMkOnly = S.applyIntentToText("referee_notes.txt", '100,"Оригинал"\n', {
+    op: "upsert",
+    id_partido: "200",
+    note: "Само МК",
+  });
+  assert.equal(rnMkOnly, '100,"Оригинал"\n200,"Само МК"\n');
+
+  const rnPartial = S.applyIntentToText("referee_notes.txt", rnMkOnly, {
+    op: "upsert",
+    id_partido: "200",
+    note: "Само МК",
+    note_es: "Nota en español",
+  });
+  assert.equal(rnPartial, '100,"Оригинал"\n200,"Само МК","","Nota en español",""\n');
+
+  const rnFull = S.applyIntentToText("referee_notes.txt", rnPartial, {
+    op: "upsert",
+    id_partido: "200",
+    note: "Оригинал МК",
+    note_sq: "Shqip",
+    note_es: "Español",
+    note_en: "English",
+  });
+  assert.equal(rnFull, '100,"Оригинал"\n200,"Оригинал МК","Shqip","Español","English"\n');
+
+  const rnShrunk = S.applyIntentToText("referee_notes.txt", rnFull, {
+    op: "upsert",
+    id_partido: "200",
+    note: "Оригинал МК",
+  });
+  assert.equal(rnShrunk, '100,"Оригинал"\n200,"Оригинал МК"\n');
+
+  const rnDeleted = S.applyIntentToText("referee_notes.txt", rnShrunk, {
+    op: "delete",
+    id_partido: "200",
+  });
+  assert.equal(rnDeleted, '100,"Оригинал"\n');
 }
 
 async function testValidators() {

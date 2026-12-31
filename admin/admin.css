@@ -1150,3 +1150,43 @@ html[data-theme="dark"] .adm-pitch-board {
   opacity: 0.78;
   border-style: dashed;
 }
+
+.note-i18n-details {
+  margin: 8px 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-raised);
+}
+
+.note-i18n-details > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.note-i18n-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.note-lang-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+  vertical-align: middle;
+}
+
+.note-lang-badge.is-complete {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}

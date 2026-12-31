@@ -82,6 +82,23 @@ class PenaltyResultEntry:
 
 
 @dataclass(frozen=True)
+class RefereeNoteEntry:
+    id_partido: str
+    mk: str
+    sq: str = ""
+    es: str = ""
+    en: str = ""
+
+    @property
+    def has_translations(self) -> bool:
+        return bool(self.sq or self.es or self.en)
+
+    def text_for_lang(self, lang: str) -> str:
+        val = getattr(self, lang, "") if lang in ("mk", "sq", "es", "en") else ""
+        return val if val else self.mk
+
+
+@dataclass(frozen=True)
 class CancelledMatchRule:
     club: str
     competicion: str
@@ -141,3 +158,4 @@ class Dictionaries:
     sanciones_clubes: list[SanctionEntry]
     rangos_ids: list[tuple[int, int]]
     stadium_coords: dict[str, tuple[float, float]] = field(default_factory=dict)
+    referee_notes_i18n: dict[str, dict[str, str]] = field(default_factory=dict)

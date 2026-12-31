@@ -11,7 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .models import CancelledMatchRule, OfficialResultEntry, PenaltyResultEntry, SanctionEntry
+from .models import (
+    CancelledMatchRule,
+    OfficialResultEntry,
+    PenaltyResultEntry,
+    RefereeNoteEntry,
+    SanctionEntry,
+)
 
 _RE_RANGO_LINE = re.compile(r"^(\d+)\s*,\s*(\d+)$")
 VALID_PERSON_LINK_PAIR_TYPES: frozenset[str] = frozenset(
@@ -139,23 +145,39 @@ class PenaltyResultsFile:
 # ---------------------------------------------------------------------------
 @dataclass
 class RefereeNotesFile:
-    entries: list[tuple[str, str]] = field(default_factory=list)
+    entries: list[RefereeNoteEntry] = field(default_factory=list)
     trailing_newlines: int = 1
 
     @classmethod
     def read(cls, path: Path) -> RefereeNotesFile:
         raw = path.read_text(encoding="utf-8")
         tnl = _count_trailing_newlines(raw)
-        entries: list[tuple[str, str]] = []
+        entries: list[RefereeNoteEntry] = []
         reader = csv.reader(raw.splitlines())
         for row in reader:
             if not row or not any(c.strip() for c in row):
                 continue
-            entries.append((row[0].strip(), row[1] if len(row) > 1 else ""))
+            entries.append(
+                RefereeNoteEntry(
+                    id_partido=row[0].strip(),
+                    mk=row[1] if len(row) > 1 else "",
+                    sq=row[2] if len(row) > 2 else "",
+                    es=row[3] if len(row) > 3 else "",
+                    en=row[4] if len(row) > 4 else "",
+                )
+            )
         return cls(entries=entries, trailing_newlines=tnl)
 
     def render(self) -> str:
-        lines = [f"{mid},{_csv_quote_always(note)}" for mid, note in self.entries]
+        lines: list[str] = []
+        for e in self.entries:
+            if e.sq or e.es or e.en:
+                lines.append(
+                    f"{e.id_partido},{_csv_quote_always(e.mk)},{_csv_quote_always(e.sq)},"
+                    f"{_csv_quote_always(e.es)},{_csv_quote_always(e.en)}"
+                )
+            else:
+                lines.append(f"{e.id_partido},{_csv_quote_always(e.mk)}")
         return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
 
     def write(self, path: Path) -> None:

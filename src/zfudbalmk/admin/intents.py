@@ -32,6 +32,7 @@ from ..dictionaries.models import (
     CancelledMatchRule,
     OfficialResultEntry,
     PenaltyResultEntry,
+    RefereeNoteEntry,
     SanctionEntry,
 )
 from ..overrides import ManualMatch, MatchOverride, load_overrides
@@ -108,12 +109,20 @@ def apply_intent(root_dir: Path, intent: dict[str, Any]) -> dict[str, Any]:
         doc = RefereeNotesFile.read(p) if p.exists() else RefereeNotesFile()
         mid = str(intent["id_partido"]).strip()
         op = str(intent.get("op") or "upsert")
-        doc.entries = [(m, t) for m, t in doc.entries if m != mid]
+        doc.entries = [e for e in doc.entries if e.id_partido != mid]
         if op == "upsert":
             note = str(intent.get("note") or "").strip()
             if not note:
                 raise ValueError("Referee note cannot be empty on upsert")
-            doc.entries.append((mid, note))
+            doc.entries.append(
+                RefereeNoteEntry(
+                    id_partido=mid,
+                    mk=note,
+                    sq=str(intent.get("note_sq") or "").strip(),
+                    es=str(intent.get("note_es") or "").strip(),
+                    en=str(intent.get("note_en") or "").strip(),
+                )
+            )
         doc.write(p)
         return {"path": "referee_notes.txt", "op": op, "id_partido": mid}
 
