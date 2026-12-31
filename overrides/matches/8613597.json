@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "id_partido": 8613597,
+  "reason": "8613597",
+  "base_payload_hash": "sha256:b765b06f33508168fad65af132b8c8a5974cb62587b966f8283d8ddfc289b79f",
+  "cards": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Милица Ѓоргиева",
+        "tipo": "Roja",
+        "minuto": "AM",
+        "dorsal": 5
+      },
+      {
+        "side": "L",
+        "jugadora": "Јасмина Манева",
+        "tipo": "Amarilla",
+        "minuto": "48",
+        "dorsal": 8
+      },
+      {
+        "side": "V",
+        "jugadora": "Езана Исени",
+        "tipo": "Amarilla",
+        "minuto": "18",
+        "dorsal": 2
+      },
+      {
+        "side": "V",
+        "jugadora": "Амра Џемаили",
+        "tipo": "Roja",
+        "minuto": "AM",
+        "dorsal": 9
+      },
+      {
+        "side": "V",
+        "jugadora": "Ејона Кадрији",
+        "tipo": "Amarilla",
+        "minuto": "49",
+        "dorsal": 10
+      }
+    ]
+  }
+}
