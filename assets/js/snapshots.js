@@ -1985,7 +1985,7 @@ function drawStoryPanel(ctx, x, y, w, h, r, fill, border) {
 }
 
 function drawPlayerStorySnapshot(ctx, W, H, data) {
-    var shell = drawStoryShell(ctx, W, H, data.title, data.subtitle, data.theme);
+    var shell = drawStoryShell(ctx, W, H, data.playerName || data.title, data.subtitle, data.theme);
     var card = shell.card;
     var ACCENT = shell.ACCENT;
     var TEXT = shell.TEXT;
@@ -1994,19 +1994,24 @@ function drawPlayerStorySnapshot(ctx, W, H, data) {
     var BORDER = shell.BORDER;
 
     // Main club crest tile
-    var crestY = 446;
+    var crestY = 440;
     drawStoryCrestTile(ctx, data.mainLogoImg, W / 2, crestY, 184, 32, BORDER);
 
+    var metaY = 574;
     if (data.clubName) {
-      snapshotText(ctx, data.clubName, W / 2, 578, card.w - 140, 34, '600', MUTED, 'center', 'middle', -0.01);
+      snapshotText(ctx, data.clubName, W / 2, metaY, card.w - 140, 40, '600', TEXT, 'center', 'middle', -0.02);
+      metaY += 50;
     }
 
-    // Player name
-    snapshotText(ctx, data.playerName || '', W / 2, 666, card.w - 100, 74, '600', TEXT, 'center', 'middle', -0.02);
+    if (data.dobLine) {
+      snapshotText(ctx, data.dobLine, W / 2, metaY, card.w - 140, 30, '400', MUTED, 'center', 'middle', 0);
+      metaY += 42;
+    }
 
     // Subtle divider
+    var divY = Math.max(664, metaY + 14);
     ctx.fillStyle = BORDER;
-    ctx.fillRect(card.x + 86, 734, card.w - 172, 2);
+    ctx.fillRect(card.x + 86, divY, card.w - 172, 2);
 
     // 2x3 KPI grid
     var kpis = data.kpis || [];
@@ -2017,7 +2022,7 @@ function drawPlayerStorySnapshot(ctx, W, H, data) {
     var gapY = 24;
     var boxW = (gridW - gapX) / cols;
     var boxH = 196;
-    var startY = 782;
+    var startY = divY + 42;
 
     for (var i = 0; i < Math.min(6, kpis.length); i++) {
       var col = i % cols;
@@ -2261,8 +2266,33 @@ async function sharePlayerStorySnapshot() {
       const playerName = pick(snap.names, snap.id);
       const clubName = pick(snap.club_names, '');
       const posName = pick(snap.position, '');
-      const subtitle = [posName, snap.seasons_span].filter(Boolean).join('  |  ');
-      const fmtSp = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+      const fmtSp = (n) => {
+        const v = Math.round(Number(n) || 0);
+        return Math.abs(v) >= 10000 ? String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : String(v);
+      };
+
+      let dobLine = '';
+      if (snap.dob_iso && /^\d{4}-\d{2}-\d{2}$/.test(snap.dob_iso)) {
+        const [dy, dm, dd] = snap.dob_iso.split('-').map(Number);
+        let age = null;
+        try {
+          const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Europe/Skopje',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+          }).formatToParts(new Date());
+          const mp = {};
+          parts.forEach((p) => { mp[p.type] = Number(p.value); });
+          age = mp.year - dy - ((mp.month < dm || (mp.month === dm && mp.day < dd)) ? 1 : 0);
+        } catch (_e) {
+          const now = new Date();
+          age = now.getFullYear() - dy - ((now.getMonth() + 1 < dm || (now.getMonth() + 1 === dm && now.getDate() < dd)) ? 1 : 0);
+        }
+        const dmy = `${String(dd).padStart(2, '0')}.${String(dm).padStart(2, '0')}.${dy}`;
+        const yLbl = pick(tr.years_old, 'years old').toLowerCase();
+        dobLine = (age !== null && age >= 16) ? `${dmy}  ·  ${age} ${yLbl}` : dmy;
+      }
 
       const kpis = snap.use_gk
         ? [
@@ -2284,18 +2314,20 @@ async function sharePlayerStorySnapshot() {
 
       let curLine = '';
       if (snap.cur_season && snap.cur_apps > 0) {
+        const appsWord = (snap.cur_apps === 1 ? pick(tr.apps_sg, 'match') : pick(tr.apps_pl, 'matches')).toLowerCase();
         const mainStat = snap.use_gk
-          ? `${snap.cur_cs} ${pick(tr.clean_sheets, 'CS')}`
-          : `${snap.cur_goals} ${pick(tr.goals, 'G')}`;
-        curLine = `${snap.cur_season}:  ${snap.cur_apps} ${pick(tr.apps, 'MP')}  ·  ${mainStat}  ·  ${fmtSp(snap.cur_minutes)} ${pick(tr.min_unit, 'min')}`;
+          ? `${snap.cur_cs} ${(snap.cur_cs === 1 ? pick(tr.cs_sg, 'clean sheet') : pick(tr.cs_pl, 'clean sheets')).toLowerCase()}`
+          : `${snap.cur_goals} ${(snap.cur_goals === 1 ? pick(tr.goals_sg, 'goal') : pick(tr.goals_pl, 'goals')).toLowerCase()}`;
+        const minWord = pick(tr.min_unit, 'min').toLowerCase();
+        curLine = `${snap.cur_season}:  ${snap.cur_apps} ${appsWord}  ·  ${mainStat}  ·  ${fmtSp(snap.cur_minutes)} ${minWord}`;
       }
 
-      const titleText = pick(tr.story_title, 'PLAYER PROFILE').toUpperCase();
       drawPlayerStorySnapshot(ctx, W, H, {
-        title: titleText,
-        subtitle: subtitle,
+        title: playerName,
+        subtitle: posName,
         playerName: playerName,
         clubName: clubName,
+        dobLine: dobLine,
         mainLogoImg: mainLogoImg,
         eraLogos: eraLogos,
         kpis: kpis,

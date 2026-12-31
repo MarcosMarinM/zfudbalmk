@@ -967,15 +967,6 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         seen_canon_story.add(canon_c)
         era_logo_urls.append(get_club_logo_path(ctx, eq_c, size="lg"))
 
-    seasons_sorted_story = sorted(
-        {str(cr["competicion_temporada"]) for cr in club_career_rows if cr.get("competicion_temporada")},
-        key=lambda s: (_season_start_int(s) or 0, s),
-    )
-    seasons_span = (
-        f"{seasons_sorted_story[0]} – {seasons_sorted_story[-1]}"
-        if len(seasons_sorted_story) >= 2
-        else (seasons_sorted_story[0] if seasons_sorted_story else "")
-    )
     cur_season_rows_s = [
         r for r in p_career_rows
         if str(r.get("competicion_temporada") or "") == temp_actual
@@ -1012,7 +1003,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         "club_logo_url": get_club_logo_path(ctx, latest_club_mk, size="lg") if latest_club_mk else "",
         "era_logo_urls": era_logo_urls[:6],
         "position": pos_map_story,
-        "seasons_span": seasons_span,
+        "dob_iso": dob_date_obj.isoformat() if (dob_date_obj is not None and not hide_minor_personal) else "",
         "use_gk": use_gk_metrics,
         "apps": p_meta_apps,
         "starts": p_meta_starts,
@@ -1028,7 +1019,6 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         "cur_cs": cur_cs_s,
         "cur_minutes": cur_mins_s,
         "translations": {
-            "story_title": _tr_map("story_player_title", "PLAYER PROFILE"),
             "apps": _tr_map("player_apps", "Matches"),
             "starts": _tr_map("player_starter", "Starts"),
             "goals": _tr_map("player_goals", "Goals"),
@@ -1043,6 +1033,13 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
             "clean_sheets": _tr_map("gk_clean_sheets_short", "Clean sheets"),
             "goals_conceded": _tr_map("gk_goals_conceded", "Conceded"),
             "min_unit": {"mk": "мин", "sq": "min", "es": "min", "en": "min"},
+            "years_old": _tr_map("today_turns_age", "years old"),
+            "apps_sg": {"mk": "натпревар", "sq": "ndeshje", "es": "partido", "en": "match"},
+            "apps_pl": {"mk": "натпревари", "sq": "ndeshje", "es": "partidos", "en": "matches"},
+            "goals_sg": {"mk": "гол", "sq": "gol", "es": "gol", "en": "goal"},
+            "goals_pl": {"mk": "гола", "sq": "gola", "es": "goles", "en": "goals"},
+            "cs_sg": {"mk": "без примен гол", "sq": "portë e paprekur", "es": "portería a cero", "en": "clean sheet"},
+            "cs_pl": {"mk": "без примен гол", "sq": "porta të paprekura", "es": "porterías a cero", "en": "clean sheets"},
         },
     }
     player_snap_script = (

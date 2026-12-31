@@ -282,7 +282,8 @@
   }
 
   function fmtNumSpaced(n) {
-    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    const v = Math.round(Number(n) || 0);
+    return Math.abs(v) >= 10000 ? String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ") : String(v);
   }
 
   function cacheVerQuery() {
