@@ -14,7 +14,13 @@ from ..admin.exporter import build_admin_bundle
 from ..clock import Clock
 from ..pipeline import run_pipeline
 from ..stats import run_stats
-from .assets import export_static_assets, write_player_compare_data, write_search_data
+from .assets import (
+    compute_asset_versions,
+    export_static_assets,
+    write_player_compare_data,
+    write_search_data,
+    write_today_data,
+)
 from .calendars import write_ics_calendars
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import compact_html_whitespace
@@ -200,10 +206,12 @@ def build_site(opts: BuildOptions) -> BuildReport:
         clock=opts.clock,
         logos_existentes_slugs=logos_slugs,
         logos_64_existentes=logos_64,
+        asset_versions=compute_asset_versions(out_dir / CARPETAS["assets"]),
     )
     team_shared = build_team_shared_data(ctx)
     write_search_data(ctx, out_dir)
     write_player_compare_data(ctx, out_dir)
+    write_today_data(ctx, out_dir)
     write_ics_calendars(ctx, out_dir)
     report.timings_s["context_and_search"] = time.perf_counter() - t0
 

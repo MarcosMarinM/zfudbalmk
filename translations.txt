@@ -27,6 +27,7 @@ competition_type,Натпреварување,Garë,Competición,Competition
 site_title,@zfudbalmk,@zfudbalmk,@zfudbalmk,@zfudbalmk
 no_competitions_found,Не се пронајдени натпреварувања.,Nuk u gjetën gara.,No se encontraron competiciones.,No competitions found.
 round_prefix,Коло,Raundi,Jornada,Round
+cup_round_prelim,Прелиминарна фаза,Faza preliminare,Fase previa,Preliminary round
 cup_round_1_16,1/16 финале,1/16 e finales,Dieciseisavos de final,Round of 32
 cup_round_1_8,1/8 финале,1/8 e finales,Octavos de final,Round of 16
 cup_round_1_4,Четвртфинале,Çerekfinale,Cuartos de final,Quarter-finals
@@ -398,5 +399,27 @@ records_col_period,Период,Periudha,Periodo,Period
 records_col_matches,Натп.,Nd.,PJ,MP
 records_col_goals,Гол.,G.,G,G
 records_no_data,Нема доволно податоци.,Nuk ka të dhëna të mjaftueshme.,No hay datos suficientes.,Not enough data.
+bump_chart_title,Развој на табелата по кола,Ecuria e renditjes sipas javëve,Evolución de la clasificación,Standings progression
+bump_chart_hint,Кликни на клуб за да го истакнеш,Kliko një klub për ta theksuar,Pulsa un club para destacarlo,Click a club to highlight
+bump_chart_round_short,К,J,J,R
+club_trajectory_title,Историски пласман по сезони,Renditja historike sipas sezoneve,Trayectoria histórica por temporada,Historical league finishes
+player_career_chart_title,Учинок по сезони,Paraqitja sipas sezoneve,Rendimiento por temporada,Performance by season
+share_story_btn,Стори (9:16),Story (9:16),Story (9:16),Story (9:16)
+copy_link_btn,Копирај линк,Kopjo lidhjen,Copiar enlace,Copy link
+link_copied_msg,Линкот е копиран,Lidhja u kopjua,Enlace copiado,Link copied
+story_player_title,ПРОФИЛ НА ФУДБАЛЕРКА,PROFILI I LOJTARES,PERFIL DE JUGADORA,PLAYER PROFILE
+story_compare_title,СПОРЕДБА,KRAHASIMI,COMPARATIVA,PLAYER COMPARISON
+story_h2h_title,МЕЃУСЕБНИ ДУЕЛИ,PËRBALLJET DIREKTE,CARA A CARA,HEAD TO HEAD
+today_section_title,На денешен ден,Në këtë ditë,Tal día como hoy,On this day
+today_birthdays_title,Родендени денес,Ditëlindjet sot,Cumpleaños de hoy,Birthdays today
+today_matches_title,Натпревари на денешен ден,Ndeshje në këtë datë,Partidos tal día como hoy,Matches on this day
+today_turns_age,години,vjeç,años,years old
+players_filter_all,Сите,Të gjitha,Todas,All
+players_filter_active,Активна сезона,Sezoni aktiv,Temporada actual,Current season
+players_filter_pos_all,Сите позиции,Të gjitha poz.,Todas las pos.,All positions
+players_filter_club_all,Сите клубови,Të gjitha klubet,Todos los clubes,All clubs
+search_recent_title,Последно прегледани,Të shikuara së fundmi,Visitados recientemente,Recently viewed
+search_recent_clear,Исчисти,Pastro,Borrar,Clear
+
 
 

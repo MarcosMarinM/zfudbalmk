@@ -866,6 +866,11 @@ def crear_pagina_html(
         else None
     )
 
+    css_v = ctx.asset_versions.get("style.css", "")
+    js_v = ctx.asset_versions.get("script.js", "")
+    style_url = pjoin(path_to_assets, CARPETAS["assets"], "style.css") + (f"?v={css_v}" if css_v else "")
+    script_url = pjoin(path_to_assets, CARPETAS["assets"], "script.js") + (f"?v={js_v}" if js_v else "")
+
     env = get_jinja_env()
     tmpl = env.get_template("base.html")
     return tmpl.render(
@@ -892,7 +897,7 @@ def crear_pagina_html(
         og_image_alt=escape_html_attr(og_img_alt_val),
         json_ld_script=json_ld_str,
         anti_fouc_script=_ANTI_FOUC_SCRIPT,
-        style_href=escape_html_attr(pjoin(path_to_assets, CARPETAS["assets"], "style.css")),
+        style_href=escape_html_attr(style_url),
         page_title_attr=escape_html_attr(json_dumps_safe(title_by_lang)) if title_by_lang else None,
         search_results_attr=escape_html_attr(_lang_json("search_results_for", "Search results for")),
         no_search_results_attr=escape_html_attr(_lang_json("no_search_results", "No results")),
@@ -906,7 +911,7 @@ def crear_pagina_html(
         search_button_html=t_html(ctx, "search_button"),
         main_content_html=contenido_principal,
         footer_html=crear_footer_html(ctx, path_to_assets=path_to_assets),
-        script_href=escape_html_attr(pjoin(path_to_assets, CARPETAS["assets"], "script.js")),
+        script_href=escape_html_attr(script_url),
         build_meta_href=escape_html_attr(pjoin(path_to_assets, CARPETAS["assets"], "build-meta.js")),
         body_extra_html=body_extra_html,
         sw_href="/sw.js",

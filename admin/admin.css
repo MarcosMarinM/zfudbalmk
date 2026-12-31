@@ -709,6 +709,62 @@ input.is-invalid {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+/* Data Health diagnostics tab */
+.health-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+@media (max-width: 900px) {
+  .health-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .health-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.health-kpi-card {
+  padding: 12px 14px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.health-kpi-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.health-kpi-value {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.health-kpi-value.is-warn {
+  color: var(--accent-strong);
+}
+.health-kpi-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.health-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.health-section-head h3 {
+  margin: 0;
+}
+
 .contrib-player-link {
   font-size: 15px;
   font-weight: 700;

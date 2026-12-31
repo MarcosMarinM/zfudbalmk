@@ -50,6 +50,7 @@ class SiteContext:
     logos_existentes_slugs: set[str]
     logos_64_existentes: set[str]
     use_logo_thumbnails: bool = True
+    asset_versions: dict[str, str] = field(default_factory=dict)
 
     # Precomputed indices (populated in __post_init__)
     temporada_actual: str = field(init=False)

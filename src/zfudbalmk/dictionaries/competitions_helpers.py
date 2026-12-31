@@ -136,6 +136,14 @@ def es_competicion_copa(nombre_competicion: str | None) -> bool:
     return bool(_RE_CUP.search(norm)) and not bool(_RE_ELIMINAC.search(norm))
 
 
+def es_eliminatoria_copa(nombre_competicion: str | None) -> bool:
+    """Return True if the competition name denotes a Cup preliminary elimination phase."""
+    if nombre_competicion is None:
+        return False
+    norm = " ".join(str(nombre_competicion).split()).lower()
+    return bool(_RE_CUP.search(norm)) and bool(_RE_ELIMINAC.search(norm))
+
+
 def jornada_order_key(jornada: str) -> float:
     """Return a chronological sort key for league round numbers and cup round labels."""
     if "1/64" in jornada:

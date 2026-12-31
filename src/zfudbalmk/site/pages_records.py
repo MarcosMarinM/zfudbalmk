@@ -672,8 +672,22 @@ def render_records_page(ctx: SiteContext) -> str:
             f'<div class="records-grid records-grid--three">{box_coaches}{box_refs}{box_stads}</div>'
         )
 
+    link_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true">'
+        '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>'
+        '<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
+    )
+    records_copy_btn = (
+        f'<button type="button" class="player-contribute-btn zf-action-btn zf-copy-link-btn"'
+        f' data-copied-mk="{escape_html_attr(t_text(ctx, "link_copied_msg", "mk"))}"'
+        f' data-copied-sq="{escape_html_attr(t_text(ctx, "link_copied_msg", "sq"))}"'
+        f' data-copied-es="{escape_html_attr(t_text(ctx, "link_copied_msg", "es"))}"'
+        f' data-copied-en="{escape_html_attr(t_text(ctx, "link_copied_msg", "en"))}">'
+        f'{link_svg}<span>{t_html(ctx, "copy_link_btn")}</span></button>'
+    )
     contenido = (
-        f'<h2>{t_html(ctx, "records_page_title")}</h2>'
+        f'<div class="subpage-header-row"><h2>{t_html(ctx, "records_page_title")}</h2>{records_copy_btn}</div>'
         '<div class="standings-split-widget records-widget">'
         '<div class="records-toolbar">'
         '<div class="segmented-control standings-split-toggle" role="group">'

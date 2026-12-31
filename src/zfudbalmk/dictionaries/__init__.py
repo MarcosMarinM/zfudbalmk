@@ -13,6 +13,7 @@ from .club_continuity import (
 from .competitions_helpers import (
     ajustar_temporada_baraz,
     es_competicion_copa,
+    es_eliminatoria_copa,
     jornada_order_key,
     normalizar_categoria_competicion,
     obtener_clave_categoria_partido,
@@ -84,6 +85,7 @@ __all__ = [
     "aplicar_club_continuity_rows",
     "aplicar_club_continuity_valor",
     "es_competicion_copa",
+    "es_eliminatoria_copa",
     "generar_slug_club",
     "jornada_order_key",
     "load_dictionaries",

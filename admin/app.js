@@ -207,6 +207,7 @@
     renderSanctionsTable();
     renderWithdrawalsTable();
     renderCancelledCompsTable();
+    renderDataHealthTab();
 
     $("mm-id").value = String(state.meta.next_manual_id || 900000000);
     $("mm-season").value = state.meta.current_season || "";
@@ -862,6 +863,195 @@
     }
   }
 
+  function renderDataHealthTab() {
+    const dh = state.meta && state.meta.data_health;
+    const kpiGrid = $("health-kpi-grid");
+    const badge = $("health-badge");
+    if (!dh || !kpiGrid) return;
+
+    const s = dh.summary || {};
+    const pct = (num, den) => (den > 0 ? `${Math.round((num / den) * 100)}%` : "0%");
+
+    if (badge) {
+      const issues = Number(s.anomaly_matches_count || 0);
+      badge.textContent = String(issues);
+      badge.classList.toggle("hidden", issues <= 0);
+    }
+
+    clearNode(kpiGrid);
+    const kpiCards = [
+      {
+        label: `Prva ŽFL (${state.meta.current_season || ""}) · Ficha bio`,
+        val: pct(s.prva_active_with_dob || 0, s.prva_active_total || 0),
+        sub: `Nac. ${s.prva_active_with_dob || 0}/${s.prva_active_total || 0} · Lugar ${s.prva_active_with_place || 0} · Pos. ${s.prva_active_with_pos || 0}`,
+        warn: (s.prva_active_total || 0) > 0 && (s.prva_active_with_dob || 0) < (s.prva_active_total || 0),
+      },
+      {
+        label: "Cobertura histórica total",
+        val: pct(s.players_with_dob || 0, s.total_players || 0),
+        sub: `${s.players_with_dob || 0}/${s.total_players || 0} nac. · ${s.players_with_pos || 0} pos.`,
+        warn: false,
+      },
+      {
+        label: "Actas con eventos sin minuto",
+        val: String(s.anomaly_matches_count || 0),
+        sub: `${s.missing_minute_goals || 0} goles · ${s.missing_minute_cards || 0} tarjetas`,
+        warn: (s.anomaly_matches_count || 0) > 0,
+      },
+      {
+        label: "Escudos y estadios",
+        val: `${s.missing_logos_count || 0} / ${s.untranslated_stadiums_count || 0}`,
+        sub: "Clubes sin escudo / estadios sin traducción",
+        warn: (s.missing_logos_count || 0) > 0,
+      },
+    ];
+    for (const c of kpiCards) {
+      kpiGrid.appendChild(
+        el("div", { class: "health-kpi-card" }, [
+          el("span", { class: "health-kpi-label", text: c.label }),
+          el("span", { class: `health-kpi-value${c.warn ? " is-warn" : ""}`, text: c.val }),
+          el("span", { class: "health-kpi-sub", text: c.sub }),
+        ])
+      );
+    }
+
+    // A. Event anomalies table
+    const anBody = $("health-anomalies-tbody");
+    const anCount = $("health-anomalies-count");
+    const anomalies = dh.event_anomalies || [];
+    if (anCount) anCount.textContent = `${anomalies.length} actas`;
+    clearNode(anBody);
+    if (anomalies.length === 0) {
+      anBody.appendChild(
+        el("tr", null, [el("td", { colspan: "7", class: "muted", text: "Sin actas con goles o tarjetas sin minuto." })])
+      );
+    } else {
+      for (const a of anomalies) {
+        const parts = [];
+        if (a.goals_no_min > 0) parts.push(`${a.goals_no_min} gol(es)`);
+        if (a.cards_no_min > 0) parts.push(`${a.cards_no_min} tarjeta(s)`);
+        const btnEdit = el("button", { type: "button", class: "btn btn-sm btn-primary", text: "Editar acta" });
+        btnEdit.addEventListener("click", async () => {
+          const selSeason = $("f-season");
+          if (selSeason && a.season_slug) selSeason.value = a.season_slug;
+          await selectSeason(a.season_slug);
+          const idxRows = state.seasonIndex.get(a.season_slug) || [];
+          const matchSum = idxRows.find((m) => String(m.id_partido) === String(a.id_partido));
+          if (matchSum) {
+            await openMatchModal(matchSum);
+          } else {
+            showBanner(`No se encontró el partido #${a.id_partido} en el índice de ${a.season}.`, "warn");
+          }
+        });
+        anBody.appendChild(
+          el("tr", null, [
+            el("td", { class: "num", text: a.id_partido }),
+            el("td", { text: a.season }),
+            el("td", { text: a.comp }),
+            el("td", { text: a.fecha || "-" }),
+            el("td", { text: `${a.local} – ${a.visitante}` }),
+            el("td", { text: parts.join(" · ") }),
+            el("td", null, [btnEdit]),
+          ])
+        );
+      }
+    }
+
+    // B. Incomplete Prva players
+    renderHealthPlayersTable();
+
+    // C. Clubs without logos
+    const lBody = $("health-logos-tbody");
+    const lCnt = $("health-logos-count");
+    const noLogos = dh.clubs_without_logo || [];
+    if (lCnt) lCnt.textContent = `${noLogos.length} clubes`;
+    clearNode(lBody);
+    if (noLogos.length === 0) {
+      lBody.appendChild(
+        el("tr", null, [el("td", { colspan: "4", class: "muted", text: "Todos los clubes tienen escudo." })])
+      );
+    } else {
+      for (const c of noLogos) {
+        lBody.appendChild(
+          el("tr", null, [
+            el("td", { text: c.mk }),
+            el("td", null, [el("code", { text: `${c.mk}.webp` })]),
+            el("td", { class: "num", text: String(c.seasons_count) }),
+            el("td", { text: c.latest_season || "-" }),
+          ])
+        );
+      }
+    }
+
+    // D. Untranslated stadiums
+    const stBody = $("health-stadiums-tbody");
+    const stList = dh.untranslated_stadiums || [];
+    clearNode(stBody);
+    if (stList.length === 0) {
+      stBody.appendChild(
+        el("tr", null, [el("td", { colspan: "2", class: "muted", text: "Todos los estadios están registrados." })])
+      );
+    } else {
+      for (const st of stList) {
+        stBody.appendChild(
+          el("tr", null, [
+            el("td", { text: st.mk }),
+            el("td", { class: "num", text: String(st.matches_count) }),
+          ])
+        );
+      }
+    }
+  }
+
+  function renderHealthPlayersTable() {
+    const dh = state.meta && state.meta.data_health;
+    const tbody = $("health-players-tbody");
+    const countEl = $("health-pl-count");
+    if (!dh || !tbody) return;
+
+    const filterField = $("health-pl-missing") ? $("health-pl-missing").value : "";
+    const q = ($("health-pl-search") ? $("health-pl-search").value : "").trim().toLowerCase();
+    const list = (dh.prva_incomplete_players || []).filter((p) => {
+      if (filterField === "dob" && p.has_dob) return false;
+      if (filterField === "place" && p.has_place) return false;
+      if (filterField === "pos" && p.has_pos) return false;
+      if (q && !(`${p.name} ${p.club} ${p.id}`).toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    if (countEl) countEl.textContent = `${list.length} jugadoras`;
+    clearNode(tbody);
+    if (list.length === 0) {
+      tbody.appendChild(
+        el("tr", null, [el("td", { colspan: "5", class: "muted", text: "No hay jugadoras pendientes con este filtro." })])
+      );
+      return;
+    }
+
+    for (const p of list.slice(0, 120)) {
+      const missing = [];
+      if (!p.has_dob) missing.push("Fecha nac.");
+      if (!p.has_place) missing.push("Lugar nac.");
+      if (!p.has_pos) missing.push("Posición");
+      const link = el("a", {
+        href: `https://zfudbalmk.web.app/igracki/${encodeURIComponent(p.id)}.html`,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        class: "btn btn-sm",
+        text: "Ver perfil",
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { text: p.name }),
+          el("td", { text: p.club || "-" }),
+          el("td", { class: "num", text: String(p.apps) }),
+          el("td", { text: missing.join(" · ") }),
+          el("td", null, [link]),
+        ])
+      );
+    }
+  }
+
   /* Commit preparation & review modal */
   function prepareCommit(operations, defaultMessage, validation) {
     state.pendingCommit = { operations, validation };
@@ -981,19 +1171,38 @@
   /* Event bindings */
   function bindEvents() {
     // Main tabs
+    const switchMainTab = (target) => {
+      for (const b of $("main-tabs").querySelectorAll(".tab-btn")) {
+        b.classList.toggle("active", b.getAttribute("data-tab") === target);
+      }
+      for (const sec of document.querySelectorAll(".tab-section")) {
+        sec.classList.toggle("hidden", sec.id !== `tab-${target}`);
+      }
+      if (target === "dictionaries" && window.ZfAdminDictionaries) {
+        window.ZfAdminDictionaries.onTabOpen();
+      }
+    };
     for (const btn of $("main-tabs").querySelectorAll(".tab-btn")) {
-      btn.addEventListener("click", () => {
-        const target = btn.getAttribute("data-tab");
-        for (const b of $("main-tabs").querySelectorAll(".tab-btn")) {
-          b.classList.toggle("active", b === btn);
-        }
-        for (const sec of document.querySelectorAll(".tab-section")) {
-          sec.classList.toggle("hidden", sec.id !== `tab-${target}`);
-        }
-        if (target === "dictionaries" && window.ZfAdminDictionaries) {
-          window.ZfAdminDictionaries.onTabOpen();
-        }
+      btn.addEventListener("click", () => switchMainTab(btn.getAttribute("data-tab")));
+    }
+    const btnGoContrib = $("btn-health-go-contrib");
+    if (btnGoContrib) {
+      btnGoContrib.addEventListener("click", () => switchMainTab("contributions"));
+    }
+    const btnGoDict = $("btn-health-go-dict");
+    if (btnGoDict) {
+      btnGoDict.addEventListener("click", () => {
+        switchMainTab("dictionaries");
+        const entTabBtn = document.querySelector('#dict-subtabs [data-dsub="entities"]');
+        if (entTabBtn) entTabBtn.click();
       });
+    }
+    for (const hid of ["health-pl-missing", "health-pl-search"]) {
+      const hEl = $(hid);
+      if (hEl) {
+        hEl.addEventListener("input", renderHealthPlayersTable);
+        hEl.addEventListener("change", renderHealthPlayersTable);
+      }
     }
 
     // Match filters

@@ -93,9 +93,18 @@ document.addEventListener('DOMContentLoaded', function() {
   initializeCalendarSubscribeMenus();
   initializeAgendaWidgets();
   initializeProfileHistoryFilters();
+  initializeBumpCharts();
+  initializeCopyLinkButtons();
+  initializeTodayWidget();
 
   if (document.getElementById('team-page-data')) initializeTeamProfilePage();
   if (document.getElementById('competition-hub-data')) initializeCompetitionHub();
+  if (document.getElementById('player-snapshot-data')) {
+    const playerStoryBtn = document.getElementById('player-story-btn');
+    if (playerStoryBtn) {
+      playerStoryBtn.addEventListener('click', () => runSnapshotAction('sharePlayerStorySnapshot', playerStoryBtn));
+    }
+  }
   if (document.getElementById('match-snapshot-data')) {
     const matchShareBtn = document.getElementById('mp-share-btn');
     if (matchShareBtn) {
@@ -122,6 +131,16 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 });
 
+const ASSET_VER_SNAPSHOTS = "__ASSET_VER_SNAPSHOTS__";
+const ASSET_VER_CONTRIBUTE = "__ASSET_VER_CONTRIBUTE__";
+const ASSET_VER_COMPARE = "__ASSET_VER_COMPARE__";
+
+function resolveLazyAssetVersion(injectedHash) {
+  if (injectedHash && !injectedHash.startsWith("__ASSET_VER_")) return injectedHash;
+  const verEl = document.getElementById('site-last-updated');
+  return verEl ? encodeURIComponent(verEl.getAttribute('datetime') || '') : '';
+}
+
 let _snapshotsLoadPromise = null;
 function ensureSnapshotsLoaded() {
   if (window.zfSnapshots) return Promise.resolve(window.zfSnapshots);
@@ -129,8 +148,7 @@ function ensureSnapshotsLoaded() {
   _snapshotsLoadPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.id = 'zf-snapshots-script';
-    const verEl = document.getElementById('site-last-updated');
-    const ver = verEl ? encodeURIComponent(verEl.getAttribute('datetime') || '') : '';
+    const ver = resolveLazyAssetVersion(ASSET_VER_SNAPSHOTS);
     s.src = `${getBasePath()}assets/snapshots.js${ver ? '?v=' + ver : ''}`;
     s.onload = () => {
       if (window.zfSnapshots) resolve(window.zfSnapshots);
@@ -170,6 +188,48 @@ function runSnapshotAction(fnName, btn, ...args) {
         if (origHtml) btn.innerHTML = origHtml;
       }
     });
+}
+window.runSnapshotAction = runSnapshotAction;
+
+function copyUrlWithFeedback(url, btn, copiedLabel) {
+  const finish = () => {
+    if (!btn) return;
+    const orig = btn.innerHTML;
+    btn.classList.add('is-copied');
+    btn.textContent = '\u2713 ' + (copiedLabel || 'Copied');
+    setTimeout(() => {
+      btn.innerHTML = orig;
+      btn.classList.remove('is-copied');
+    }, 1800);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(finish).catch(() => {});
+  } else {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      finish();
+    } catch (_e) {}
+  }
+}
+
+function initializeCopyLinkButtons() {
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.zf-copy-link-btn');
+    if (!btn) return;
+    const u = new URL(window.location.href);
+    u.searchParams.set('lang', currentLang || 'mk');
+    const lg = currentLang || 'mk';
+    const copiedLbl = btn.dataset['copied' + lg.charAt(0).toUpperCase() + lg.slice(1)]
+      || btn.dataset.copiedEn || 'Copied';
+    copyUrlWithFeedback(u.toString(), btn, copiedLbl);
+  });
 }
 
 /**
@@ -256,6 +316,9 @@ function switchLanguage(langCode, save = true) {
   }
   if (typeof window.zfRefreshPlayerCompareLang === 'function') {
     window.zfRefreshPlayerCompareLang(langCode);
+  }
+  if (typeof window.zfRefreshTodayWidget === 'function') {
+    window.zfRefreshTodayWidget();
   }
 }
 
@@ -481,11 +544,99 @@ function updateSearchActiveHighlight(suggestionsContainer) {
   });
 }
 
+const RECENT_SEARCH_KEY = 'zfudbalmk-recent-v1';
+const RECENT_SEARCH_LABELS = {
+  title: {
+    mk: 'Последно прегледани',
+    sq: 'Të shikuara së fundmi',
+    es: 'Visitados recientemente',
+    en: 'Recently viewed'
+  },
+  clear: {
+    mk: 'Исчисти',
+    sq: 'Pastro',
+    es: 'Borrar',
+    en: 'Clear'
+  }
+};
+
+function readRecentVisits() {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCH_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => x && x.rel && x.titles) : [];
+  } catch (_e) {
+    return [];
+  }
+}
+
+function recordCurrentPageVisit() {
+  try {
+    const m = window.location.pathname.match(/\/(igracki|timovi|natprevari|natprevaruvanja|sudii|stadioni|staff)\/([^/?#]+\.html)$/);
+    if (!m) return;
+    const rel = `${m[1]}/${m[2]}`;
+    const typeMap = { igracki: 'p', timovi: 't', natprevari: 'm', natprevaruvanja: 'c', sudii: 'r', stadioni: 's', staff: 'f' };
+    const code = typeMap[m[1]] || '';
+    let titles = null;
+    const rawAttr = document.body ? document.body.getAttribute('data-page-title') : null;
+    if (rawAttr) {
+      try { titles = JSON.parse(rawAttr); } catch (_e) {}
+    }
+    if (!titles) {
+      const h = document.querySelector('#main-content h2');
+      const fallback = (h ? h.textContent : document.title || '').replace(/\s*\|\s*@zfudbalmk.*$/, '').trim();
+      if (!fallback) return;
+      titles = { mk: fallback, sq: fallback, es: fallback, en: fallback };
+    }
+    const list = readRecentVisits().filter((x) => x.rel !== rel);
+    list.unshift({ rel, code, titles, ts: Date.now() });
+    localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(list.slice(0, 5)));
+  } catch (_e) {}
+}
+
+function renderRecentSearchSuggestions() {
+  const suggestionsContainer = document.getElementById('search-suggestions');
+  if (!suggestionsContainer) return false;
+  const items = readRecentVisits();
+  if (!items.length) {
+    setSearchSuggestionsOpen(false);
+    return false;
+  }
+  const lg = currentLang || 'mk';
+  const hdrTitle = RECENT_SEARCH_LABELS.title[lg] || RECENT_SEARCH_LABELS.title.en;
+  const clearLbl = RECENT_SEARCH_LABELS.clear[lg] || RECENT_SEARCH_LABELS.clear.en;
+  const base = getBasePath();
+  let html = `<div class="search-group-header search-recent-header"><span>${escapeSearchHtml(hdrTitle)}</span><button type="button" class="search-recent-clear-btn" id="search-recent-clear-btn">${escapeSearchHtml(clearLbl)}</button></div>`;
+  items.forEach((it) => {
+    const label = (it.titles && (it.titles[lg] || it.titles.mk || it.titles.en)) || it.rel;
+    const typeLbl = (it.code && searchTypeLabels[it.code] && (searchTypeLabels[it.code][lg] || searchTypeLabels[it.code].mk)) || '';
+    html += `<a class="search-suggestion-item" role="option" aria-selected="false" href="${escapeSearchHtml(base + it.rel)}"><span>${escapeSearchHtml(label)}</span>${typeLbl ? `<span class="search-recent-type">${escapeSearchHtml(typeLbl)}</span>` : ''}</a>`;
+  });
+  suggestionsContainer.innerHTML = html;
+  const clrBtn = document.getElementById('search-recent-clear-btn');
+  if (clrBtn) {
+    clrBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      try { localStorage.removeItem(RECENT_SEARCH_KEY); } catch (_e) {}
+      setSearchSuggestionsOpen(false);
+    });
+  }
+  searchActiveIndex = -1;
+  setSearchSuggestionsOpen(true);
+  return true;
+}
+
 function initializeSearch() {
+  recordCurrentPageVisit();
   const searchInput = document.getElementById('search-input');
 
   if (searchInput) {
-    searchInput.addEventListener('focus', ensureSearchDataLoaded, { once: true });
+    searchInput.addEventListener('focus', () => {
+      ensureSearchDataLoaded();
+      if (searchInput.value.trim().length < 2) {
+        renderRecentSearchSuggestions();
+      }
+    });
     searchInput.addEventListener('mouseenter', ensureSearchDataLoaded, { once: true });
     searchInput.addEventListener('keydown', function(event) {
       const suggestionsContainer = document.getElementById('search-suggestions');
@@ -612,7 +763,11 @@ function handleSearchInput(event) {
     const rawInput = inputEl ? inputEl.value.trim() : '';
     if (event.key === 'Enter') { if (event.preventDefault) event.preventDefault(); showSearchResults(); return; }
     if (rawInput.length < 2) {
-      setSearchSuggestionsOpen(false);
+      if (document.activeElement === inputEl && rawInput.length === 0) {
+        renderRecentSearchSuggestions();
+      } else {
+        setSearchSuggestionsOpen(false);
+      }
       searchActiveIndex = -1;
       return;
     }
@@ -828,6 +983,10 @@ function initializePlayersDirectory() {
   const filterInput = document.getElementById('players-filter-input');
   const countMeta = document.getElementById('players-count-meta');
   const rawItems = JSON.parse(dataEl.textContent || '[]');
+  const scopeToggle = document.getElementById('players-scope-toggle');
+  const posSelect = document.getElementById('players-pos-filter');
+  const clubSelect = document.getElementById('players-club-filter');
+
   const players = rawItems.map(row => {
     const mk = row[1] || row[0];
     const lat = row[2] !== undefined ? row[2] : mk;
@@ -835,10 +994,19 @@ function initializePlayersDirectory() {
     const es = Array.isArray(lat) ? (lat[1] || mk) : lat;
     const en = Array.isArray(lat) ? (lat[2] || mk) : lat;
     const norm = normalizeForSearch(`${mk} ${sq} ${es} ${en}`);
-    return { id: row[0], mk, sq, es, en, _n: norm };
+    return {
+      id: row[0],
+      mk, sq, es, en,
+      _n: norm,
+      active: row.length > 3 ? Boolean(row[3]) : false,
+      pos: row.length > 4 ? (row[4] || '') : '',
+      clubs: Array.isArray(row[5]) ? row[5] : [],
+      activeClubs: Array.isArray(row[6]) ? row[6] : []
+    };
   });
 
   let activeLetter = null;
+  let activeScope = 'all';
 
   const getPlayerLabel = (p, lang) => p[lang] || p.mk || p.id;
   const getSurname = (name) => {
@@ -851,8 +1019,21 @@ function initializePlayersDirectory() {
     const qRaw = filterInput ? filterInput.value.trim() : '';
     const qNorm = normalizeForSearch(qRaw);
     const tokens = qNorm.length >= 2 ? qNorm.split(/\s+/).filter(Boolean) : [];
+    const posVal = posSelect ? posSelect.value : '';
+    const clubVal = clubSelect && clubSelect.value !== '' ? Number(clubSelect.value) : null;
 
-    const keyed = players.map(p => {
+    const baseFiltered = players.filter(p => {
+      if (activeScope === 'active' && !p.active) return false;
+      if (posVal && p.pos !== posVal) return false;
+      if (clubVal !== null) {
+        const clubPool = activeScope === 'active' ? p.activeClubs : p.clubs;
+        if (!clubPool.includes(clubVal)) return false;
+      }
+      if (tokens.length > 0 && !tokens.every(tok => p._n.includes(tok))) return false;
+      return true;
+    });
+
+    const keyed = baseFiltered.map(p => {
       const disp = getPlayerLabel(p, lang);
       const sur = getSurname(disp);
       const letter = (sur.charAt(0) || disp.charAt(0) || '').toUpperCase();
@@ -860,15 +1041,18 @@ function initializePlayersDirectory() {
     });
     keyed.sort((a, b) => a.sur.localeCompare(b.sur, lang) || a.disp.localeCompare(b.disp, lang));
 
-    if (tokens.length > 0) {
+    if (countMeta) countMeta.textContent = String(keyed.length);
+
+    const hasFilter = tokens.length > 0 || activeScope !== 'all' || Boolean(posVal) || clubVal !== null;
+    if (keyed.length === 0) {
       letterNav.style.display = 'none';
-      const filtered = keyed.filter(x => tokens.every(tok => x.p._n.includes(tok)));
-      if (countMeta) countMeta.textContent = String(filtered.length);
-      if (filtered.length === 0) {
-        listEl.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:16px;">-</p>';
-        return;
-      }
-      listEl.innerHTML = '<ul>' + filtered.map(x =>
+      listEl.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:16px;">-</p>';
+      return;
+    }
+
+    if (tokens.length > 0 || (hasFilter && keyed.length <= 120)) {
+      letterNav.style.display = 'none';
+      listEl.innerHTML = '<ul>' + keyed.map(x =>
         `<li><a href="igracki/${x.p.id}.html">${escapeSearchHtml(x.disp)}</a></li>`
       ).join('') + '</ul>';
       return;
@@ -897,7 +1081,6 @@ function initializePlayersDirectory() {
     ).join('');
 
     const curList = activeLetter ? (groups.get(activeLetter) || []) : [];
-    if (countMeta) countMeta.textContent = String(players.length);
     listEl.innerHTML = activeLetter
       ? `<h3>${escapeSearchHtml(activeLetter)}</h3><ul>` + curList.map(x =>
           `<li><a href="igracki/${x.p.id}.html">${escapeSearchHtml(x.disp)}</a></li>`
@@ -911,13 +1094,31 @@ function initializePlayersDirectory() {
     activeLetter = a.dataset.pLetter;
     render();
   });
+  if (scopeToggle) {
+    scopeToggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-players-scope]');
+      if (!btn) return;
+      activeScope = btn.dataset.playersScope || 'all';
+      scopeToggle.querySelectorAll('[data-players-scope]').forEach(b => b.classList.toggle('active', b === btn));
+      activeLetter = null;
+      render();
+    });
+  }
+  if (posSelect) {
+    posSelect.addEventListener('change', () => { activeLetter = null; render(); });
+  }
+  if (clubSelect) {
+    clubSelect.addEventListener('change', () => { activeLetter = null; render(); });
+  }
   if (filterInput) {
     filterInput.addEventListener('input', render);
   }
   window.refreshPlayersDirectory = () => {
     activeLetter = null;
+    syncSelectOptionLabels(currentLang);
     render();
   };
+  syncSelectOptionLabels(currentLang);
   render();
 }
 
@@ -990,8 +1191,7 @@ function initializePlayerProfileInteractions() {
             if (existing) return;
             const s = document.createElement('script');
             s.id = 'zf-player-contribute-script';
-            const verEl = document.getElementById('site-last-updated');
-            const ver = verEl ? encodeURIComponent(verEl.getAttribute('datetime') || '') : '';
+            const ver = resolveLazyAssetVersion(ASSET_VER_CONTRIBUTE);
             s.src = base + '/player-contribute.js' + (ver ? '?v=' + ver : '');
             s.onload = () => {
                 if (typeof window.zfOpenPlayerContribute === 'function') {
@@ -1014,8 +1214,7 @@ function initializePlayerProfileInteractions() {
             if (existing) return;
             const s = document.createElement('script');
             s.id = 'zf-player-compare-script';
-            const verEl = document.getElementById('site-last-updated');
-            const ver = verEl ? encodeURIComponent(verEl.getAttribute('datetime') || '') : '';
+            const ver = resolveLazyAssetVersion(ASSET_VER_COMPARE);
             s.src = base + '/player-compare.js' + (ver ? '?v=' + ver : '');
             s.onload = () => {
                 if (typeof window.zfInitPlayerCompare === 'function') {
@@ -1322,6 +1521,7 @@ function initializeTeamProfilePage() {
   let h2hSummarySortKey = 'played';
   let h2hSummarySortDir = 'desc';
   let h2hShowAllShared = false;
+  let lastH2HStoryPayload = null;
 
   const CATEGORY_ORDER = {
     category_senior: 1,
@@ -2141,7 +2341,53 @@ function initializeTeamProfilePage() {
     const teamRecent = recentAll.filter(r => r.cat === catKey && r.team_slug === pageData.team_slug);
     const rivalRecent = recentAll.filter(r => r.cat === catKey && r.team_slug === rivalMeta.rivalSlug);
 
-    let html = `<button type="button" class="h2h-back-btn" id="h2h-back-all-btn">${t.h2h_back_to_all || '← All opponents'}</button>`;
+    const teamNamePlain = extractLangText(pageData.team_lang);
+    const rivalNamePlain = extractLangText(rivalMeta.rivalLang);
+    const recentForStory = [...playedVsRival].reverse().slice(0, 5).map(m => {
+      const suf = m.es_resultado_oficial ? '*' : '';
+      return {
+        date: normalizeField(m.fecha) || '',
+        home: extractLangText(m.local_lang),
+        away: extractLangText(m.visitante_lang),
+        score: `${m.goles_local}:${m.goles_visitante}${suf}`
+      };
+    });
+    const compLblStory = h2hCompScope === 'league' ? (t.h2h_comp_league || '') : (h2hCompScope === 'cup' ? (t.h2h_comp_cup || '') : '');
+    const venueLblStory = h2hVenueScope === 'home' ? (t.h2h_venue_home || '') : (h2hVenueScope === 'away' ? (t.h2h_venue_away || '') : '');
+    lastH2HStoryPayload = totalPlayed > 0 ? {
+      slugA: pageData.team_slug,
+      slugB: rivalMeta.rivalSlug,
+      title: t.story_h2h_title || 'HEAD TO HEAD',
+      subtitle: [t[catKey] || catKey, compLblStory, venueLblStory].filter(Boolean).join('  |  '),
+      nameA: teamNamePlain,
+      nameB: rivalNamePlain,
+      logoUrlA: String(pageData.team_logo_url || '').replace('/Logos/64/', '/Logos/'),
+      logoUrlB: String(rivalMeta.rivalLogo || '').replace('/Logos/64/', '/Logos/'),
+      totalPlayed,
+      matchesLabel: t.standings_p || 'MP',
+      w,
+      d,
+      l,
+      lblWins: t.h2h_wins || 'Wins',
+      lblDraws: t.h2h_draws || 'Draws',
+      lblLosses: t.h2h_losses || 'Losses',
+      kpis: [
+        { label: t.h2h_goals_balance || 'Goals', value: `${gf} : ${ga}` },
+        { label: t.h2h_clean_sheets || 'Clean sheets', value: `${csTeam} : ${csRival}` },
+        { label: t.h2h_biggest_win || 'Biggest win', value: bestWin ? `${bestWin.gf}-${bestWin.ga}` : '-' },
+        { label: t.h2h_biggest_loss || 'Heaviest defeat', value: worstLoss ? `${worstLoss.gf}-${worstLoss.ga}` : '-' }
+      ],
+      recentTitle: t.h2h_match_history || 'Match history',
+      recentMatches: recentForStory
+    } : null;
+
+    let html = `<div class="h2h-duel-toolbar">
+      <button type="button" class="h2h-back-btn" id="h2h-back-all-btn">${t.h2h_back_to_all || '← All opponents'}</button>
+      <div class="h2h-duel-actions">
+        ${totalPlayed > 0 ? `<button type="button" class="player-contribute-btn zf-action-btn h2h-story-btn" id="h2h-story-btn">${t.share_story_btn || 'Story (9:16)'}</button>` : ''}
+        <button type="button" class="player-contribute-btn zf-action-btn" id="h2h-copy-link-btn">${t.copy_link_btn || 'Copy link'}</button>
+      </div>
+    </div>`;
 
     // Próximo enfrentamiento programado (si existe)
     if (upcomingVsRival.length > 0) {
@@ -2356,6 +2602,22 @@ function initializeTeamProfilePage() {
       if (showAllBtn) {
         h2hShowAllShared = true;
         updateH2HView();
+        return;
+      }
+      const storyBtn = e.target.closest('#h2h-story-btn');
+      if (storyBtn && lastH2HStoryPayload) {
+        runSnapshotAction('shareClubH2HStorySnapshot', storyBtn, lastH2HStoryPayload);
+        return;
+      }
+      const copyH2HBtn = e.target.closest('#h2h-copy-link-btn');
+      if (copyH2HBtn) {
+        const u = new URL(window.location.href);
+        u.searchParams.set('lang', currentLang || 'mk');
+        u.searchParams.set('tab', 'h2h');
+        if (h2hCategory && h2hCategory.value) u.searchParams.set('cat', h2hCategory.value);
+        if (h2hSelectedRival && h2hSelectedRival !== '__ALL__') u.searchParams.set('rival', h2hSelectedRival);
+        const t = getTeamTranslations();
+        copyUrlWithFeedback(u.toString(), copyH2HBtn, t.link_copied_msg || 'Copied');
         return;
       }
       const backBtn = e.target.closest('#h2h-back-all-btn');
@@ -2892,4 +3154,180 @@ function initializeProfileHistoryFilters() {
     if (catSel) catSel.addEventListener('change', applyFilter);
     syncSelectOptionLabels(currentLang);
   });
+}
+
+function initializeBumpCharts() {
+  document.querySelectorAll('.bump-chart-card').forEach((card) => {
+    let lockedSlug = null;
+    const setActive = (slug) => {
+      card.classList.toggle('has-active', Boolean(slug));
+      card.querySelectorAll('[data-bump-team]').forEach((el) => {
+        const match = Boolean(slug) && el.getAttribute('data-bump-team') === slug;
+        el.classList.toggle('is-active', match);
+        if (match && el.tagName.toLowerCase() === 'g' && el.parentNode) {
+          el.parentNode.appendChild(el);
+        }
+      });
+    };
+    card.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-bump-team]');
+      if (!target) {
+        if (lockedSlug) {
+          lockedSlug = null;
+          setActive(null);
+        }
+        return;
+      }
+      const slug = target.getAttribute('data-bump-team');
+      lockedSlug = lockedSlug === slug ? null : slug;
+      setActive(lockedSlug);
+    });
+    card.addEventListener('mouseover', (e) => {
+      if (lockedSlug) return;
+      const target = e.target.closest('[data-bump-team]');
+      if (target) setActive(target.getAttribute('data-bump-team'));
+    });
+    card.addEventListener('mouseleave', () => {
+      if (!lockedSlug) setActive(null);
+    });
+  });
+}
+
+function initializeTodayWidget() {
+  const sec = document.getElementById('today-on-this-day');
+  const grid = document.getElementById('today-grid');
+  if (!sec || !grid) return;
+
+  let todayDataCache = null;
+  const parseJsonAttr = (attr) => {
+    try { return JSON.parse(sec.getAttribute(attr) || '{}'); } catch (_e) { return {}; }
+  };
+  const lblBday = parseJsonAttr('data-lbl-bday');
+  const lblMatches = parseJsonAttr('data-lbl-matches');
+  const lblAge = parseJsonAttr('data-lbl-age');
+
+  const getSkopjeTodayParts = () => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Skopje',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(new Date());
+      const map = {};
+      parts.forEach((p) => { map[p.type] = p.value; });
+      return { year: Number(map.year), md: `${map.month}-${map.day}` };
+    } catch (_e) {
+      const d = new Date();
+      return {
+        year: d.getFullYear(),
+        md: `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      };
+    }
+  };
+
+  const pickPlayerName = (row, lang) => {
+    const mk = row[1] || row[0];
+    const lat = row[2];
+    if (lang === 'mk' || lat === undefined) return mk;
+    if (Array.isArray(lat)) {
+      if (lang === 'sq') return lat[0] || mk;
+      if (lang === 'es') return lat[1] || mk;
+      return lat[2] || mk;
+    }
+    return lat || mk;
+  };
+  const pickClubName = (cRow, lang) => {
+    if (!cRow) return '';
+    if (lang === 'sq') return cRow[1] || cRow[0];
+    if (lang === 'es') return cRow[2] || cRow[0];
+    if (lang === 'en') return cRow[3] || cRow[0];
+    return cRow[0];
+  };
+  const pickCompName = (cRow, lang) => {
+    if (!cRow) return '';
+    if (lang === 'sq') return cRow[1] || cRow[0];
+    if (lang === 'es') return cRow[2] || cRow[0];
+    if (lang === 'en') return cRow[3] || cRow[0];
+    return cRow[0];
+  };
+
+  const render = () => {
+    if (!todayDataCache) return;
+    const lang = currentLang || 'mk';
+    const { year, md } = getSkopjeTodayParts();
+    const bdays = (todayDataCache.b && todayDataCache.b[md]) || [];
+    const matches = (todayDataCache.m && todayDataCache.m[md]) || [];
+    const clubs = todayDataCache.clubs || [];
+    const comps = todayDataCache.comps || [];
+
+    if (bdays.length === 0 && matches.length === 0) {
+      sec.style.display = 'none';
+      return;
+    }
+
+    const cards = [];
+    if (bdays.length > 0) {
+      const sortedBdays = [...bdays].sort((a, b) => (b[5] || 0) - (a[5] || 0) || a[3] - b[3]);
+      const rowsHtml = sortedBdays.map((b) => {
+        const age = year - b[3];
+        const nm = pickPlayerName(b, lang);
+        const club = b[4] !== null && b[4] !== undefined ? clubs[b[4]] : null;
+        const crestHtml = club && club[4]
+          ? `<img class="mini-logo" src="${escapeSearchHtml(club[4])}" width="18" height="18" loading="lazy" decoding="async" alt=""/>`
+          : '';
+        const clubSub = club ? `<span class="today-bday-club">${escapeSearchHtml(pickClubName(club, lang))}</span>` : '';
+        const ageLbl = lblAge[lang] || lblAge.en || 'years old';
+        return `<a class="today-bday-row" href="igracki/${encodeURIComponent(b[0])}.html">
+          <span class="today-bday-left">${crestHtml}<span class="today-bday-info"><span class="today-bday-name">${escapeSearchHtml(nm)}</span>${clubSub}</span></span>
+          <span class="today-age-pill">${age} ${escapeSearchHtml(ageLbl)}</span>
+        </a>`;
+      }).join('');
+      cards.push(`<div class="today-card">
+        <h4 class="today-card-title">${escapeSearchHtml(lblBday[lang] || lblBday.mk || 'Birthdays today')}</h4>
+        <div class="today-list">${rowsHtml}</div>
+      </div>`);
+    }
+
+    if (matches.length > 0) {
+      const rowsHtml = matches.map((m) => {
+        const loc = clubs[m[3]];
+        const vis = clubs[m[4]];
+        const comp = comps[m[2]];
+        const suf = m[7] === 1 ? '*' : '';
+        const pen = (m[8] !== null && m[9] !== null) ? ` (${m[8]}-${m[9]})` : '';
+        const score = `${m[5]}-${m[6]}${suf}${pen}`;
+        return `<a class="today-match-row" href="natprevari/${encodeURIComponent(m[0])}.html">
+          <div class="today-match-meta">
+            <span class="today-year-badge">${m[1]}</span>
+            <span class="today-match-comp">${escapeSearchHtml(pickCompName(comp, lang))}</span>
+          </div>
+          <div class="today-match-line">
+            <span class="today-team today-team--home">${escapeSearchHtml(pickClubName(loc, lang))}${loc && loc[4] ? `<img class="mini-logo" src="${escapeSearchHtml(loc[4])}" width="16" height="16" loading="lazy" alt=""/>` : ''}</span>
+            <span class="today-score">${escapeSearchHtml(score)}</span>
+            <span class="today-team today-team--away">${vis && vis[4] ? `<img class="mini-logo" src="${escapeSearchHtml(vis[4])}" width="16" height="16" loading="lazy" alt=""/>` : ''}${escapeSearchHtml(pickClubName(vis, lang))}</span>
+          </div>
+        </a>`;
+      }).join('');
+      cards.push(`<div class="today-card">
+        <h4 class="today-card-title">${escapeSearchHtml(lblMatches[lang] || lblMatches.mk || 'Matches on this day')}</h4>
+        <div class="today-list">${rowsHtml}</div>
+      </div>`);
+    }
+
+    grid.classList.toggle('today-grid--single', cards.length === 1);
+    grid.innerHTML = cards.join('');
+    sec.style.display = '';
+  };
+
+  window.zfRefreshTodayWidget = render;
+
+  fetch(`${getBasePath()}assets/today.json`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (!d) return;
+      todayDataCache = d;
+      render();
+    })
+    .catch(() => {});
 }

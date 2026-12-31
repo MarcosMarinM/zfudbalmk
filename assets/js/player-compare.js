@@ -51,6 +51,11 @@
       historyTitle: "Историја на натпревари",
       freqPeersHdr: "Најчести ривалки и соиграчки",
       topPlayersHdr: "Најмногу настапи",
+      shareStory: "Стори (9:16)",
+      copyLink: "Копирај линк",
+      linkCopied: "Линкот е копиран",
+      storyTitle: "СПОРЕДБА",
+      cardsShort: "Картони",
     },
     sq: {
       pickPlaceholder: "Zgjidh një lojtare për krahasim...",
@@ -96,6 +101,11 @@
       historyTitle: "Historiku i ndeshjeve",
       freqPeersHdr: "Rivale dhe bashkëlojtare të shpeshta",
       topPlayersHdr: "Më së shumti ndeshje",
+      shareStory: "Story (9:16)",
+      copyLink: "Kopjo lidhjen",
+      linkCopied: "Lidhja u kopjua",
+      storyTitle: "KRAHASIMI",
+      cardsShort: "Kartonë",
     },
     es: {
       pickPlaceholder: "Buscar jugadora para comparar...",
@@ -141,6 +151,11 @@
       historyTitle: "Historial de partidos",
       freqPeersHdr: "Rivales y compañeras más frecuentes",
       topPlayersHdr: "Más partidos",
+      shareStory: "Story (9:16)",
+      copyLink: "Copiar enlace",
+      linkCopied: "Enlace copiado",
+      storyTitle: "COMPARATIVA",
+      cardsShort: "Tarjetas",
     },
     en: {
       pickPlaceholder: "Search player to compare...",
@@ -186,6 +201,11 @@
       historyTitle: "Match history",
       freqPeersHdr: "Most frequent opponents & teammates",
       topPlayersHdr: "Most appearances",
+      shareStory: "Story (9:16)",
+      copyLink: "Copy link",
+      linkCopied: "Link copied",
+      storyTitle: "PLAYER COMPARISON",
+      cardsShort: "Cards",
     },
   };
 
@@ -564,14 +584,21 @@
 
     let html = "";
 
-    // Scope selector bar (only if > 1 scope exists)
+    // Scope selector bar + share/story actions
+    html += '<div class="pcmp-top-bar">';
     if (availScopes.length > 2) {
       html += '<div class="pcmp-scopes" role="group">';
       for (const sc of availScopes) {
         html += `<button type="button" class="pcmp-scope-btn${sc === effScope ? " active" : ""}" data-pcmp-scope="${sc}">${esc(scopeLabels[sc])}</button>`;
       }
       html += "</div>";
+    } else {
+      html += "<div></div>";
     }
+    html += `<div class="pcmp-actions">
+      <button type="button" class="player-contribute-btn zf-action-btn" id="pcmp-story-btn">${esc(t.shareStory)}</button>
+      <button type="button" class="player-contribute-btn zf-action-btn" id="pcmp-copy-link-btn">${esc(t.copyLink)}</button>
+    </div></div>`;
 
     // Side-by-side header
     html += `<div class="pcmp-header">
@@ -712,6 +739,94 @@
         renderComparison(state);
       });
     });
+
+    const copyBtn = out.querySelector("#pcmp-copy-link-btn");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async () => {
+        const u = new URL(window.location.href);
+        u.searchParams.set("lang", lang);
+        u.searchParams.set("compare", playerB[0]);
+        const shareUrl = u.toString();
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(shareUrl);
+          }
+          const orig = copyBtn.textContent;
+          copyBtn.textContent = "✓ " + t.linkCopied;
+          copyBtn.classList.add("is-copied");
+          setTimeout(() => {
+            copyBtn.textContent = orig;
+            copyBtn.classList.remove("is-copied");
+          }, 1800);
+        } catch (_e) {}
+      });
+    }
+
+    const storyBtn = out.querySelector("#pcmp-story-btn");
+    if (storyBtn && typeof window.runSnapshotAction === "function") {
+      storyBtn.addEventListener("click", () => {
+        const pickClubLogo = (pRow) => {
+          const curIdx = pRow.length > 10 ? pRow[10] : null;
+          const idxUse = curIdx !== null && curIdx !== undefined ? curIdx : (Array.isArray(pRow[8]) && pRow[8].length ? pRow[8][0] : null);
+          const club = idxUse !== null && idxUse !== undefined ? idx.clubs[idxUse] : null;
+          return club && club[5] ? String(club[5]).replace("/Logos/64/", "/Logos/") : "";
+        };
+        const isGkCmp = stA.gkApps > 0 && stB.gkApps > 0;
+        const storyRows = isGkCmp
+          ? [
+              { label: t.apps, numA: stA.apps, numB: stB.apps, valA: String(stA.apps), valB: String(stB.apps) },
+              { label: t.starts, numA: stA.starts, numB: stB.starts, valA: String(stA.starts), valB: String(stB.starts) },
+              { label: t.mins, numA: stA.mins, numB: stB.mins, valA: fmtNumSpaced(stA.mins), valB: fmtNumSpaced(stB.mins) },
+              { label: t.gkCs, numA: stA.gkCs, numB: stB.gkCs, valA: String(stA.gkCs), valB: String(stB.gkCs) },
+              { label: t.gkGa, numA: stA.gkGa, numB: stB.gkGa, valA: String(stA.gkGa), valB: String(stB.gkGa), lowerBetter: true },
+              { label: t.cardsShort, numA: stA.yellows + stA.reds, numB: stB.yellows + stB.reds, valA: `${stA.yellows}/${stA.reds}`, valB: `${stB.yellows}/${stB.reds}`, neutral: true },
+            ]
+          : [
+              { label: t.apps, numA: stA.apps, numB: stB.apps, valA: String(stA.apps), valB: String(stB.apps) },
+              { label: t.starts, numA: stA.starts, numB: stB.starts, valA: String(stA.starts), valB: String(stB.starts) },
+              { label: t.mins, numA: stA.mins, numB: stB.mins, valA: fmtNumSpaced(stA.mins), valB: fmtNumSpaced(stB.mins) },
+              { label: t.goals, numA: stA.goals, numB: stB.goals, valA: String(stA.goals), valB: String(stB.goals) },
+              { label: t.goals90, numA: stA.g90, numB: stB.g90, valA: stA.g90.toFixed(2), valB: stB.g90.toFixed(2) },
+              { label: t.cardsShort, numA: stA.yellows + stA.reds, numB: stB.yellows + stB.reds, valA: `${stA.yellows}/${stA.reds}`, valB: `${stB.yellows}/${stB.reds}`, neutral: true },
+            ];
+
+        let h2hPrimary = "";
+        let h2hSecondary = "";
+        if (shared.rivals.length > 0) {
+          let wA = 0, dr = 0, wB = 0;
+          for (const it of shared.rivals) {
+            const gl = it.m[5], gv = it.m[6];
+            const resA = it.ra[1] === 0 ? (gl > gv ? "w" : gl < gv ? "l" : "d") : (gv > gl ? "w" : gv < gl ? "l" : "d");
+            if (resA === "w") wA++; else if (resA === "d") dr++; else wB++;
+          }
+          h2hPrimary = `${t.tabRivals}:  ${wA} - ${dr} - ${wB}  (${shared.rivals.length})`;
+        }
+        if (shared.teammates.length > 0) {
+          h2hSecondary = `${t.tabTeammates}:  ${shared.teammates.length} ${t.appsShort}`;
+          if (!h2hPrimary) {
+            h2hPrimary = h2hSecondary;
+            h2hSecondary = "";
+          }
+        }
+
+        window.runSnapshotAction("sharePlayerCompareStorySnapshot", storyBtn, {
+          idA: playerA[0],
+          idB: playerB[0],
+          title: t.storyTitle,
+          subtitle: scopeLabels[effScope] || "",
+          nameA,
+          nameB,
+          posA: playerA[5] || "",
+          posB: playerB[5] || "",
+          logoUrlA: pickClubLogo(playerA),
+          logoUrlB: pickClubLogo(playerB),
+          rows: storyRows,
+          h2hTitle: h2hPrimary ? t.secH2H : "",
+          h2hPrimary,
+          h2hSecondary,
+        });
+      });
+    }
   }
 
   async function initPlayerCompare(boxEl) {

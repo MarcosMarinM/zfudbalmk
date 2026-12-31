@@ -21,6 +21,7 @@ from ..text.minutes import calcular_minuto_sort, formatear_minuto_partido
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
 from .calendars import render_cal_subscribe_widget
+from .charts import render_competition_goal_timing, render_standings_bump_chart
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
@@ -632,6 +633,7 @@ def _construir_cuadro_copa_html(
             return []
         return [p for p in partidos_comp if str_squish(str(p.get("jornada") or "")) in j_vals]
 
+    prelim = _get_round("cup_round_prelim")
     r16 = _get_round("cup_round_1_8")
     qf = _get_round("cup_round_1_4")
     sf = _get_round("cup_round_1_2")
@@ -743,9 +745,27 @@ def _construir_cuadro_copa_html(
             return f'<a class="bracket-match is-clickable" href="{escape_html_attr(href)}">{inner}</a>'
         return f'<div class="bracket-match">{inner}</div>'
 
+    r16_teams = {str(r["local"]) for r in r16} | {str(r["visitante"]) for r in r16}
     qf_teams = {str(r["local"]) for r in qf} | {str(r["visitante"]) for r in qf}
     sf_teams = {str(r["local"]) for r in sf} | {str(r["visitante"]) for r in sf}
     fin_teams = {str(r["local"]) for r in fin} | {str(r["visitante"]) for r in fin}
+
+    prelim_strip_html = ""
+    if prelim:
+        prelim_sorted = sorted(
+            prelim,
+            key=lambda m: (
+                (1, 0) if _parse_dmy(m.get("fecha")) is None else (0, _parse_dmy(m.get("fecha")).toordinal()),  # type: ignore[union-attr]
+                str(m.get("id_partido") or ""),
+            ),
+        )
+        prelim_cards = "".join(_render_match_card(r, r16_teams) for r in prelim_sorted)
+        prelim_strip_html = (
+            '<div class="bracket-prelim-strip">'
+            f'<div class="bracket-round-title">{t_html(ctx, "cup_round_prelim")}</div>'
+            f'<div class="bracket-prelim-grid">{prelim_cards}</div>'
+            "</div>"
+        )
 
     cols: list[str] = []
     for cls_suf, title_key, rows_r, nxt in (
@@ -766,6 +786,7 @@ def _construir_cuadro_copa_html(
     return (
         '<div class="comp-hub-bottom-row cup-bracket-section">'
         f'<div class="comp-hub-section-header"><h3 class="comp-hub-section-title">{t_html(ctx, "cup_bracket_title")}</h3></div>'
+        f"{prelim_strip_html}"
         '<div class="cup-bracket-scroll">'
         f'<div class="cup-bracket-grid cols-{len(cols)}">{"".join(cols)}</div>'
         "</div></div>"
@@ -1187,9 +1208,19 @@ def render_competition_pages(
             has_standings=has_standings_sub, has_scorers=has_scorers_sub,
             has_cards=has_cards_sub, has_goalkeepers=has_goalkeepers_sub,
         )
+        bump_chart_html = (
+            render_standings_bump_chart(ctx, comp_info, comp_id)
+            if not is_baraz
+            else ""
+        )
+        goal_timing_html = (
+            render_competition_goal_timing(ctx, comp_info)
+            if not is_baraz
+            else ""
+        )
         out[nombre_archivo_clasif] = crear_pagina_html(
             ctx,
-            f'{st_snap_script}{cab_st}<div class="subpage-header-row"><h2>{t_html(ctx, "standings_title")} - {comp_name_spans(ctx, comp_info)}</h2>{st_share_btn}</div>{standings_block_html}',
+            f'{st_snap_script}{cab_st}<div class="subpage-header-row"><h2>{t_html(ctx, "standings_title")} - {comp_name_spans(ctx, comp_info)}</h2>{st_share_btn}</div>{standings_block_html}{bump_chart_html}{goal_timing_html}',
             t_text(ctx, "site_title", "mk"),
             path_to_assets="..",
             current_page_id="competitions",

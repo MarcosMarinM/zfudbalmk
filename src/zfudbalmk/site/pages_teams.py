@@ -19,6 +19,7 @@ from ..text.collation import uca_root_sort_key
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
 from .calendars import render_cal_subscribe_widget
+from .charts import render_club_trajectory_chart
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
@@ -60,6 +61,7 @@ _HIST_CAT_ORDER = (
     "category_pomali_petlinja",
 )
 _CUP_ROUND_RANK = {
+    "cup_round_prelim": 1,
     "cup_round_1_16": 2,
     "cup_round_1_8": 3,
     "cup_round_1_4": 4,
@@ -150,6 +152,10 @@ _TEAM_TRANSLATION_KEYS: tuple[tuple[str, str], ...] = (
     ("h2h_win_pct", "h2h_win_pct"),
     ("h2h_recent_form_cat", "h2h_recent_form_cat"),
     ("match_stadium", "match_stadium"),
+    ("share_story_btn", "share_story_btn"),
+    ("copy_link_btn", "copy_link_btn"),
+    ("link_copied_msg", "link_copied_msg"),
+    ("story_h2h_title", "story_h2h_title"),
 )
 
 
@@ -1081,9 +1087,11 @@ def render_team_page(
                     f"{cup_td}</tr>"
                 )
 
+            traj_chart_html = render_club_trajectory_chart(ctx, rows_cat, is_senior=is_sen)
             p_cls = "history-cat-panel active" if hci == 1 else "history-cat-panel"
             cat_panels.append(
                 f'<div class="{p_cls}" data-history-cat="{escape_html_attr(ck)}">'
+                f"{traj_chart_html}"
                 '<div class="table-scroll-wrapper"><table class="stats-table-season history-table">'
                 f'<thead><tr>{thead_h}</tr></thead><tbody>{"".join(tb_trs)}</tbody>'
                 "</table></div></div>"

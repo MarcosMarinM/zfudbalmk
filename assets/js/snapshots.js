@@ -1921,10 +1921,460 @@ async function shareRoundSnapshot(hubData, roundIndex, shareBtn) {
   }
 
 
+// ========================================================================
+// 9:16 STORY SNAPSHOTS: PLAYER PROFILE, PLAYER COMPARISON & CLUB H2H
+// Strictly follows the @zfudbalmk 1080x1920 story card design system.
+// ========================================================================
+
+function drawStoryShell(ctx, W, H, title, subtitle, theme) {
+    var t = theme || {};
+    var OUTER = t.outer || '#c2281b';
+    var INNER = t.inner || '#be372c';
+    var ACCENT = t.accent || '#fbe84d';
+    var TEXT = t.text || '#ffffff';
+
+    ctx.fillStyle = OUTER;
+    ctx.fillRect(0, 0, W, H);
+
+    var card = { x: 42, y: 129, w: 996, h: 1663, r: 42 };
+    ctx.fillStyle = INNER;
+    roundRect(ctx, card.x, card.y, card.w, card.h, card.r);
+    ctx.fill();
+
+    snapshotText(ctx, title || '', W / 2, 220, card.w - 100, 72, '600', ACCENT, 'center', 'middle', -0.02);
+    if (subtitle) {
+      snapshotText(ctx, subtitle, W / 2, 294, card.w - 120, 34, '600', withAlpha(ACCENT, 0.92), 'center', 'middle', -0.02);
+    }
+
+    snapshotText(ctx, '@zfudbalmk', W / 2, 1757, card.w - 200, 28, '600', ACCENT, 'center', 'middle', -0.02);
+    return { card: card, OUTER: OUTER, INNER: INNER, ACCENT: ACCENT, TEXT: TEXT };
+}
+
+function drawStoryCrestTile(ctx, img, cx, cy, size, radius) {
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, cx - size / 2, cy - size / 2, size, size, radius);
+    ctx.fill();
+    if (img) {
+      var box = size - 16;
+      var ratio = Math.min(box / img.width, box / img.height);
+      var dw = img.width * ratio;
+      var dh = img.height * ratio;
+      ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+    }
+}
+
+function drawPlayerStorySnapshot(ctx, W, H, data) {
+    var shell = drawStoryShell(ctx, W, H, data.title, data.subtitle, data.theme);
+    var card = shell.card;
+    var ACCENT = shell.ACCENT;
+    var TEXT = shell.TEXT;
+
+    // Main club crest tile
+    var crestY = 446;
+    drawStoryCrestTile(ctx, data.mainLogoImg, W / 2, crestY, 184, 32);
+
+    if (data.clubName) {
+      snapshotText(ctx, data.clubName, W / 2, 578, card.w - 140, 36, '600', withAlpha(TEXT, 0.88), 'center', 'middle', -0.02);
+    }
+
+    // Player name
+    snapshotText(ctx, data.playerName || '', W / 2, 668, card.w - 100, 74, '600', TEXT, 'center', 'middle', -0.02);
+
+    // Subtle divider
+    ctx.fillStyle = withAlpha(TEXT, 0.18);
+    ctx.fillRect(card.x + 86, 736, card.w - 172, 2);
+
+    // 2x3 KPI grid
+    var kpis = data.kpis || [];
+    var gridX = card.x + 64;
+    var gridW = card.w - 128;
+    var cols = 2;
+    var gapX = 24;
+    var gapY = 24;
+    var boxW = (gridW - gapX) / cols;
+    var boxH = 196;
+    var startY = 782;
+
+    for (var i = 0; i < Math.min(6, kpis.length); i++) {
+      var col = i % cols;
+      var row = Math.floor(i / cols);
+      var bx = gridX + col * (boxW + gapX);
+      var by = startY + row * (boxH + gapY);
+
+      ctx.fillStyle = withAlpha('#ffffff', 0.12);
+      roundRect(ctx, bx, by, boxW, boxH, 26);
+      ctx.fill();
+
+      var valColor = kpis[i].accent ? ACCENT : TEXT;
+      snapshotText(ctx, String(kpis[i].value), bx + boxW / 2, by + 82, boxW - 40, 74, '600', valColor, 'center', 'middle', -0.02);
+      snapshotText(ctx, String(kpis[i].label || '').toUpperCase(), bx + boxW / 2, by + 148, boxW - 36, 26, '400', withAlpha(TEXT, 0.86), 'center', 'middle', 0.01);
+    }
+
+    // Current season banner (if active)
+    var nextY = startY + 3 * (boxH + gapY) + 18;
+    if (data.currentSeasonLine) {
+      ctx.fillStyle = withAlpha('#000000', 0.16);
+      roundRect(ctx, gridX, nextY, gridW, 84, 22);
+      ctx.fill();
+      snapshotText(ctx, data.currentSeasonLine, W / 2, nextY + 42, gridW - 48, 30, '600', ACCENT, 'center', 'middle', -0.01);
+      nextY += 116;
+    }
+
+    // Career crests strip (if 2+ clubs)
+    var eraLogos = (data.eraLogos || []).filter(Boolean);
+    if (eraLogos.length >= 2) {
+      var tileS = 84;
+      var tileGap = 20;
+      var totalW = eraLogos.length * tileS + (eraLogos.length - 1) * tileGap;
+      var sx = (W - totalW) / 2 + tileS / 2;
+      var cy = Math.min(1632, Math.max(nextY + 46, 1590));
+      for (var ei = 0; ei < eraLogos.length; ei++) {
+        drawStoryCrestTile(ctx, eraLogos[ei], sx + ei * (tileS + tileGap), cy, tileS, 18);
+      }
+    }
+}
+
+function drawPlayerCompareStorySnapshot(ctx, W, H, data) {
+    var shell = drawStoryShell(ctx, W, H, data.title, data.subtitle, data.theme);
+    var card = shell.card;
+    var ACCENT = shell.ACCENT;
+    var TEXT = shell.TEXT;
+
+    var leftCx = 286;
+    var rightCx = 794;
+    var crestY = 442;
+    drawStoryCrestTile(ctx, data.logoA, leftCx, crestY, 156, 28);
+    drawStoryCrestTile(ctx, data.logoB, rightCx, crestY, 156, 28);
+    snapshotText(ctx, 'VS', W / 2, crestY, 140, 52, '600', ACCENT, 'center', 'middle', -0.02);
+
+    snapshotText(ctx, data.nameA || '', leftCx, 566, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
+    snapshotText(ctx, data.nameB || '', rightCx, 566, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
+
+    if (data.posA) snapshotText(ctx, data.posA, leftCx, 612, 200, 26, '400', withAlpha(ACCENT, 0.9), 'center', 'middle', 0);
+    if (data.posB) snapshotText(ctx, data.posB, rightCx, 612, 200, 26, '400', withAlpha(ACCENT, 0.9), 'center', 'middle', 0);
+
+    // Stat comparison rows
+    var rows = data.rows || [];
+    var padX = card.x + 60;
+    var rowW = card.w - 120;
+    var y = 680;
+    var rowStep = rows.length > 6 ? 116 : 132;
+
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var aWin = !r.neutral && (r.lowerBetter ? r.numA < r.numB : r.numA > r.numB);
+      var bWin = !r.neutral && (r.lowerBetter ? r.numB < r.numA : r.numB > r.numA);
+
+      snapshotText(ctx, String(r.valA), padX, y, 220, 44, '600', aWin ? ACCENT : TEXT, 'left', 'middle', -0.02);
+      snapshotText(ctx, String(r.label || '').toUpperCase(), W / 2, y, 420, 26, '400', withAlpha(TEXT, 0.86), 'center', 'middle', 0.01);
+      snapshotText(ctx, String(r.valB), padX + rowW, y, 220, 44, '600', bWin ? ACCENT : TEXT, 'right', 'middle', -0.02);
+
+      var barY = y + 34;
+      var barH = 14;
+      var halfW = (rowW - 14) / 2;
+      var tot = (Number(r.numA) || 0) + (Number(r.numB) || 0);
+      var pctA = tot > 0 ? Math.min(1, (Number(r.numA) || 0) / tot) : 0;
+      var pctB = tot > 0 ? Math.min(1, (Number(r.numB) || 0) / tot) : 0;
+
+      // Left bar (grows right-to-left from center)
+      ctx.fillStyle = withAlpha('#ffffff', 0.16);
+      roundRect(ctx, padX, barY, halfW, barH, 7);
+      ctx.fill();
+      if (pctA > 0) {
+        var fillA = Math.max(14, halfW * pctA);
+        ctx.fillStyle = aWin ? ACCENT : withAlpha('#ffffff', 0.72);
+        roundRect(ctx, padX + halfW - fillA, barY, fillA, barH, 7);
+        ctx.fill();
+      }
+
+      // Right bar (grows left-to-right from center)
+      var rightBarX = padX + halfW + 14;
+      ctx.fillStyle = withAlpha('#ffffff', 0.16);
+      roundRect(ctx, rightBarX, barY, halfW, barH, 7);
+      ctx.fill();
+      if (pctB > 0) {
+        var fillB = Math.max(14, halfW * pctB);
+        ctx.fillStyle = bWin ? ACCENT : withAlpha('#ffffff', 0.72);
+        roundRect(ctx, rightBarX, barY, fillB, barH, 7);
+        ctx.fill();
+      }
+      y += rowStep;
+    }
+
+    // H2H summary block at bottom
+    if (data.h2hTitle && (data.h2hPrimary || data.h2hSecondary)) {
+      var boxY = Math.max(y + 12, 1488);
+      var boxH = data.h2hSecondary ? 176 : 136;
+      ctx.fillStyle = withAlpha('#000000', 0.16);
+      roundRect(ctx, padX, boxY, rowW, boxH, 26);
+      ctx.fill();
+
+      snapshotText(ctx, data.h2hTitle.toUpperCase(), W / 2, boxY + 38, rowW - 60, 26, '600', ACCENT, 'center', 'middle', 0.01);
+      if (data.h2hPrimary) {
+        snapshotText(ctx, data.h2hPrimary, W / 2, boxY + 90, rowW - 60, 38, '600', TEXT, 'center', 'middle', -0.02);
+      }
+      if (data.h2hSecondary) {
+        snapshotText(ctx, data.h2hSecondary, W / 2, boxY + 138, rowW - 60, 28, '400', withAlpha(TEXT, 0.85), 'center', 'middle', 0);
+      }
+    }
+}
+
+function drawClubH2HStorySnapshot(ctx, W, H, data) {
+    var shell = drawStoryShell(ctx, W, H, data.title, data.subtitle, data.theme);
+    var card = shell.card;
+    var ACCENT = shell.ACCENT;
+    var TEXT = shell.TEXT;
+
+    var leftCx = 286;
+    var rightCx = 794;
+    var crestY = 472;
+    drawStoryCrestTile(ctx, data.logoA, leftCx, crestY, 190, 34);
+    drawStoryCrestTile(ctx, data.logoB, rightCx, crestY, 190, 34);
+    snapshotText(ctx, String(data.totalPlayed || 0), W / 2, crestY - 12, 180, 66, '600', ACCENT, 'center', 'middle', -0.02);
+    snapshotText(ctx, String(data.matchesLabel || '').toUpperCase(), W / 2, crestY + 40, 200, 24, '400', withAlpha(TEXT, 0.85), 'center', 'middle', 0.01);
+
+    snapshotText(ctx, data.nameA || '', leftCx, 610, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
+    snapshotText(ctx, data.nameB || '', rightCx, 610, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
+
+    // Big W / D / L summary strip
+    var padX = card.x + 60;
+    var rowW = card.w - 120;
+    var wdlY = 678;
+    var wdlH = 190;
+    ctx.fillStyle = withAlpha('#ffffff', 0.12);
+    roundRect(ctx, padX, wdlY, rowW, wdlH, 28);
+    ctx.fill();
+
+    var colW = rowW / 3;
+    var wdlItems = [
+      { val: data.w, lbl: data.lblWins, color: ACCENT },
+      { val: data.d, lbl: data.lblDraws, color: TEXT },
+      { val: data.l, lbl: data.lblLosses, color: ACCENT }
+    ];
+    for (var wi = 0; wi < 3; wi++) {
+      var cx = padX + colW * wi + colW / 2;
+      snapshotText(ctx, String(wdlItems[wi].val), cx, wdlY + 72, colW - 24, 78, '600', wdlItems[wi].color, 'center', 'middle', -0.02);
+      snapshotText(ctx, String(wdlItems[wi].lbl || '').toUpperCase(), cx, wdlY + 132, colW - 24, 24, '400', withAlpha(TEXT, 0.86), 'center', 'middle', 0.01);
+    }
+
+    // Tug bar inside WDL card
+    var tot = Math.max(1, (data.w || 0) + (data.d || 0) + (data.l || 0));
+    var tugX = padX + 34;
+    var tugW = rowW - 68;
+    var tugY = wdlY + 162;
+    var tugH = 12;
+    var wW = tugW * ((data.w || 0) / tot);
+    var dW = tugW * ((data.d || 0) / tot);
+    var lW = tugW - wW - dW;
+    if (wW > 0) { ctx.fillStyle = '#4ade80'; ctx.fillRect(tugX, tugY, wW, tugH); }
+    if (dW > 0) { ctx.fillStyle = withAlpha('#ffffff', 0.55); ctx.fillRect(tugX + wW, tugY, dW, tugH); }
+    if (lW > 0) { ctx.fillStyle = '#fbe84d'; ctx.fillRect(tugX + wW + dW, tugY, lW, tugH); }
+
+    // 2x2 KPI metrics
+    var kpiY = 898;
+    var kGap = 20;
+    var kW = (rowW - kGap) / 2;
+    var kH = 132;
+    var kpis = data.kpis || [];
+    for (var ki = 0; ki < Math.min(4, kpis.length); ki++) {
+      var kc = ki % 2;
+      var kr = Math.floor(ki / 2);
+      var kx = padX + kc * (kW + kGap);
+      var ky = kpiY + kr * (kH + kGap);
+      ctx.fillStyle = withAlpha('#ffffff', 0.11);
+      roundRect(ctx, kx, ky, kW, kH, 22);
+      ctx.fill();
+      snapshotText(ctx, String(kpis[ki].value || '-'), kx + kW / 2, ky + 54, kW - 32, 46, '600', TEXT, 'center', 'middle', -0.02);
+      snapshotText(ctx, String(kpis[ki].label || '').toUpperCase(), kx + kW / 2, ky + 98, kW - 32, 22, '400', withAlpha(TEXT, 0.82), 'center', 'middle', 0.01);
+    }
+
+    // Recent meetings (last 5)
+    var recent = (data.recentMatches || []).slice(0, 5);
+    if (recent.length > 0) {
+      var listY = 1218;
+      snapshotText(ctx, String(data.recentTitle || '').toUpperCase(), W / 2, listY, rowW, 28, '600', ACCENT, 'center', 'middle', 0.01);
+      var ry = listY + 42;
+      for (var ri = 0; ri < recent.length; ri++) {
+        var rm = recent[ri];
+        ctx.fillStyle = withAlpha('#000000', 0.15);
+        roundRect(ctx, padX, ry, rowW, 74, 18);
+        ctx.fill();
+        snapshotText(ctx, rm.date || '', padX + 24, ry + 37, 150, 24, '400', withAlpha(TEXT, 0.72), 'left', 'middle', 0);
+        snapshotText(ctx, rm.home || '', W / 2 - 72, ry + 37, 250, 26, '600', TEXT, 'right', 'middle', -0.02);
+        snapshotText(ctx, rm.score || '', W / 2, ry + 37, 124, 30, '600', ACCENT, 'center', 'middle', -0.02);
+        snapshotText(ctx, rm.away || '', W / 2 + 72, ry + 37, 250, 26, '600', TEXT, 'left', 'middle', -0.02);
+        ry += 86;
+      }
+    }
+}
+
+async function sharePlayerStorySnapshot() {
+    const dataEl = document.getElementById('player-snapshot-data');
+    if (!dataEl) return;
+    const snap = JSON.parse(dataEl.textContent);
+    const btn = document.getElementById('player-story-btn');
+    const lang = _snapLang();
+    if (btn) {
+      btn.disabled = true;
+      btn.dataset.originalHtml = btn.innerHTML;
+      btn.textContent = '\u23F3';
+    }
+    try {
+      await ensureRubikFont();
+      const W = 1080, H = 1920;
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      const pick = (obj, fb) => (obj && (obj[lang] || obj.mk || obj.en)) || fb || '';
+      const tr = snap.translations || {};
+
+      const mainLogoImg = snap.club_logo_url ? await loadRankingSnapshotLogo(snap.club_logo_url) : null;
+      const eraUrls = (snap.era_logo_urls || []).slice(0, 6);
+      const eraLogos = eraUrls.length >= 2 ? await Promise.all(eraUrls.map((u) => loadRankingSnapshotLogo(u))) : [];
+
+      const playerName = pick(snap.names, snap.id);
+      const clubName = pick(snap.club_names, '');
+      const posName = pick(snap.position, '');
+      const subtitle = [posName, snap.seasons_span].filter(Boolean).join('  |  ');
+      const fmtSp = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+      const kpis = snap.use_gk
+        ? [
+            { value: snap.apps, label: pick(tr.apps, 'Matches'), accent: false },
+            { value: snap.starts, label: pick(tr.starts, 'Starts'), accent: false },
+            { value: snap.gk_cs, label: pick(tr.clean_sheets, 'Clean sheets'), accent: true },
+            { value: snap.gk_ga, label: pick(tr.goals_conceded, 'Conceded'), accent: false },
+            { value: fmtSp(snap.minutes), label: pick(tr.minutes, 'Minutes'), accent: false },
+            { value: `${snap.yellows} / ${snap.reds}`, label: pick(tr.cards, 'Cards'), accent: false }
+          ]
+        : [
+            { value: snap.apps, label: pick(tr.apps, 'Matches'), accent: false },
+            { value: snap.starts, label: pick(tr.starts, 'Starts'), accent: false },
+            { value: snap.goals, label: pick(tr.goals, 'Goals'), accent: true },
+            { value: fmtSp(snap.minutes), label: pick(tr.minutes, 'Minutes'), accent: false },
+            { value: snap.apps > 0 && snap.minutes > 0 ? ((snap.goals / snap.minutes) * 90).toFixed(2) : '0.00', label: pick(tr.goals90, 'Goals / 90'), accent: true },
+            { value: `${snap.yellows} / ${snap.reds}`, label: pick(tr.cards, 'Cards'), accent: false }
+          ];
+
+      let curLine = '';
+      if (snap.cur_season && snap.cur_apps > 0) {
+        const mainStat = snap.use_gk
+          ? `${snap.cur_cs} ${pick(tr.clean_sheets, 'CS')}`
+          : `${snap.cur_goals} ${pick(tr.goals, 'G')}`;
+        curLine = `${snap.cur_season}:  ${snap.cur_apps} ${pick(tr.apps, 'MP')}  ·  ${mainStat}  ·  ${fmtSp(snap.cur_minutes)} ${pick(tr.min_unit, 'min')}`;
+      }
+
+      const titleText = pick(tr.story_title, 'PLAYER PROFILE').toUpperCase();
+      drawPlayerStorySnapshot(ctx, W, H, {
+        title: titleText,
+        subtitle: subtitle,
+        playerName: playerName,
+        clubName: clubName,
+        mainLogoImg: mainLogoImg,
+        eraLogos: eraLogos,
+        kpis: kpis,
+        currentSeasonLine: curLine,
+        theme: null
+      });
+      await deliverSnapshotCanvas(canvas, `${snap.id || 'player'}_story_${lang}.png`, playerName);
+    } catch (e) {
+      console.error('Player story snapshot failed:', e);
+    } finally {
+      if (btn && btn.dataset.originalHtml) {
+        btn.innerHTML = btn.dataset.originalHtml;
+        btn.disabled = false;
+      }
+    }
+}
+
+async function sharePlayerCompareStorySnapshot(payload) {
+    if (!payload) return;
+    const lang = _snapLang();
+    try {
+      await ensureRubikFont();
+      const W = 1080, H = 1920;
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      const [logoA, logoB] = await Promise.all([
+        payload.logoUrlA ? loadRankingSnapshotLogo(payload.logoUrlA) : Promise.resolve(null),
+        payload.logoUrlB ? loadRankingSnapshotLogo(payload.logoUrlB) : Promise.resolve(null)
+      ]);
+      drawPlayerCompareStorySnapshot(ctx, W, H, {
+        title: (payload.title || 'COMPARISON').toUpperCase(),
+        subtitle: payload.subtitle || '',
+        nameA: payload.nameA,
+        nameB: payload.nameB,
+        posA: payload.posA || '',
+        posB: payload.posB || '',
+        logoA: logoA,
+        logoB: logoB,
+        rows: payload.rows || [],
+        h2hTitle: payload.h2hTitle || '',
+        h2hPrimary: payload.h2hPrimary || '',
+        h2hSecondary: payload.h2hSecondary || '',
+        theme: null
+      });
+      await deliverSnapshotCanvas(
+        canvas,
+        `cmp_${payload.idA || 'a'}_vs_${payload.idB || 'b'}_${lang}.png`,
+        `${payload.nameA} vs ${payload.nameB}`
+      );
+    } catch (e) {
+      console.error('Compare story snapshot failed:', e);
+    }
+}
+
+async function shareClubH2HStorySnapshot(payload) {
+    if (!payload) return;
+    const lang = _snapLang();
+    try {
+      await ensureRubikFont();
+      const W = 1080, H = 1920;
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      const [logoA, logoB] = await Promise.all([
+        payload.logoUrlA ? loadRankingSnapshotLogo(payload.logoUrlA) : Promise.resolve(null),
+        payload.logoUrlB ? loadRankingSnapshotLogo(payload.logoUrlB) : Promise.resolve(null)
+      ]);
+      drawClubH2HStorySnapshot(ctx, W, H, {
+        title: (payload.title || 'HEAD TO HEAD').toUpperCase(),
+        subtitle: payload.subtitle || '',
+        nameA: payload.nameA,
+        nameB: payload.nameB,
+        logoA: logoA,
+        logoB: logoB,
+        totalPlayed: payload.totalPlayed,
+        matchesLabel: payload.matchesLabel,
+        w: payload.w,
+        d: payload.d,
+        l: payload.l,
+        lblWins: payload.lblWins,
+        lblDraws: payload.lblDraws,
+        lblLosses: payload.lblLosses,
+        kpis: payload.kpis || [],
+        recentTitle: payload.recentTitle || '',
+        recentMatches: payload.recentMatches || [],
+        theme: null
+      });
+      await deliverSnapshotCanvas(
+        canvas,
+        `h2h_${payload.slugA || 'club'}_vs_${payload.slugB || 'rival'}_${lang}.png`,
+        `${payload.nameA} vs ${payload.nameB}`
+      );
+    } catch (e) {
+      console.error('Club H2H story snapshot failed:', e);
+    }
+}
+
 window.zfSnapshots = {
   shareMatchSnapshot,
   shareRoundSnapshot,
   shareScorersSnapshot,
   shareGoalkeepersSnapshot,
   shareStandingsSnapshot,
+  sharePlayerStorySnapshot,
+  sharePlayerCompareStorySnapshot,
+  shareClubH2HStorySnapshot,
 };

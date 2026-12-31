@@ -9,6 +9,8 @@ from ..dictionaries import (
     Dictionaries,
     ajustar_temporada_baraz,
     aplicar_club_continuity_rows,
+    es_competicion_copa,
+    es_eliminatoria_copa,
     normalizar_categoria_competicion,
     resolver_club_canonico,
 )
@@ -154,6 +156,46 @@ def _calcular_division(comp_name: str | None) -> str | None:
     if _RE_DIV_TRETA.search(s):
         return "\u0422\u0440\u0435\u0442\u0430 \u041c\u0424\u041b"
     return None
+
+
+def merge_cup_preliminaries_into_main_cups(
+    matches: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Fold Cup preliminary elimination matches into the season's main Cup once the main Cup exists.
+
+    If a future season only has preliminary elimination matches (and no main Cup competition yet),
+    they remain untouched as a standalone competition until the main Cup is loaded.
+    """
+    main_cup_by_season: dict[str, str] = {}
+    for rec in matches:
+        pi = rec.get("partido_info")
+        if not isinstance(pi, dict):
+            continue
+        cn = str_squish(pi.get("competicion_nombre")) or ""
+        ct = str_squish(pi.get("competicion_temporada")) or ""
+        if ct and cn and es_competicion_copa(cn) and ct not in main_cup_by_season:
+            main_cup_by_season[ct] = cn
+
+    if not main_cup_by_season:
+        return matches
+
+    out: list[dict[str, Any]] = []
+    for rec in matches:
+        pi = rec.get("partido_info")
+        if isinstance(pi, dict):
+            cn = str_squish(pi.get("competicion_nombre")) or ""
+            ct = str_squish(pi.get("competicion_temporada")) or ""
+            target_cup = main_cup_by_season.get(ct)
+            if target_cup and es_eliminatoria_copa(cn):
+                new_rec = dict(rec)
+                new_pi = dict(pi)
+                new_pi["competicion_nombre"] = target_cup
+                new_pi["jornada"] = "0"
+                new_rec["partido_info"] = new_pi
+                out.append(new_rec)
+                continue
+        out.append(rec)
+    return out
 
 
 def build_partidos_df(

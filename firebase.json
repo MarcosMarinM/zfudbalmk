@@ -53,6 +53,66 @@
         "type": 301
       },
       {
+        "source": "/natprevaruvanja/kup_na_rm_elim_21_22.html",
+        "destination": "/natprevaruvanja/kup_na_rm_21_22.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_21_22_raspored.html",
+        "destination": "/natprevaruvanja/kup_na_rm_21_22_raspored.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_21_22_strelci.html",
+        "destination": "/natprevaruvanja/kup_na_rm_21_22_strelci.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_21_22_disciplinska.html",
+        "destination": "/natprevaruvanja/kup_na_rm_21_22.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_22_23.html",
+        "destination": "/natprevaruvanja/kup_na_rm_22_23.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_22_23_raspored.html",
+        "destination": "/natprevaruvanja/kup_na_rm_22_23_raspored.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_22_23_strelci.html",
+        "destination": "/natprevaruvanja/kup_na_rm_22_23_strelci.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_22_23_disciplinska.html",
+        "destination": "/natprevaruvanja/kup_na_rm_22_23.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_23_24.html",
+        "destination": "/natprevaruvanja/kup_na_rm_23_24.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_23_24_raspored.html",
+        "destination": "/natprevaruvanja/kup_na_rm_23_24_raspored.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_23_24_strelci.html",
+        "destination": "/natprevaruvanja/kup_na_rm_23_24_strelci.html",
+        "type": 301
+      },
+      {
+        "source": "/natprevaruvanja/kup_na_rm_elim_23_24_disciplinska.html",
+        "destination": "/natprevaruvanja/kup_na_rm_23_24.html",
+        "type": 301
+      },
+      {
         "source": "/admin{,/**}",
         "destination": "https://zfudbalmk-admin.web.app/",
         "type": 302
@@ -167,6 +227,15 @@
           {
             "key": "Cache-Control",
             "value": "public, max-age=3600, stale-while-revalidate=86400"
+          }
+        ]
+      },
+      {
+        "source": "/assets/today.json",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=1800, stale-while-revalidate=3600"
           }
         ]
       },

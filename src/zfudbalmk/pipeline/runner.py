@@ -30,7 +30,7 @@ from .events_and_people import (
     compute_minutes_and_attach,
     normalize_reversed_staff_names,
 )
-from .matches import build_partidos_df
+from .matches import build_partidos_df, merge_cup_preliminaries_into_main_cups
 from .models import PipelineResult
 from .normalize import normalize_raw_matches
 from .overrides_apply import apply_overrides_to_matches
@@ -50,6 +50,9 @@ def run_pipeline_from_matches(
 
     # Layers 3 & 4: Apply declarative match patches & manual matches
     matches = apply_overrides_to_matches(matches, ov)
+
+    # Step 10.0.5: Fold preliminary Cup elimination rounds into that season's main Cup when present
+    matches = merge_cup_preliminaries_into_main_cups(matches)
 
     # Steps 10.1.1 & 10.2: Master partidos_df (Layers 5, 6, 7 + comps_ffm + duration)
     partidos_df = build_partidos_df(matches, dicts)

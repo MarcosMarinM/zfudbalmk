@@ -1032,6 +1032,189 @@ def export_admin_data(
             }
         )
 
+    # Data health diagnostics (100% deterministic, boolean-only bio coverage — NEVER under-16 DOBs)
+    prva_cur_apps: dict[str, int] = defaultdict(int)
+    prva_cur_club: dict[str, str] = {}
+    for ap in pipe.apariciones_df:
+        pid_a = str(ap.get("id") or "")
+        if not pid_a or (ap.get("minutos_jugados") or 0) <= 0:
+            continue
+        if str(ap.get("competicion_temporada") or "") != current_season:
+            continue
+        cn_a = str(ap.get("competicion_nombre") or "")
+        if "\u041f\u0440\u0432\u0430" not in cn_a:
+            continue
+        prva_cur_apps[pid_a] += 1
+        eq_a = str(ap.get("equipo") or "").strip()
+        if eq_a:
+            prva_cur_club[pid_a] = eq_a
+
+    prva_incomplete_players: list[dict[str, Any]] = []
+    prva_with_dob = 0
+    prva_with_place = 0
+    prva_with_pos = 0
+    for pid_a, n_apps in sorted(prva_cur_apps.items(), key=lambda kv: (-kv[1], kv[0])):
+        pl = pl_by_id.get(pid_a)
+        if pl is None:
+            continue
+        has_dob = pl.get("fecha_nacimiento") is not None
+        has_place = bool(str(pl.get("ciudad_nacimiento") or "").strip())
+        has_pos = bool(str(pl.get("primary_position") or pl.get("posicion_final_unificada") or "").strip())
+        if has_dob:
+            prva_with_dob += 1
+        if has_place:
+            prva_with_place += 1
+        if has_pos:
+            prva_with_pos += 1
+        if not (has_dob and has_place and has_pos):
+            prva_incomplete_players.append(
+                {
+                    "id": pid_a,
+                    "name": str(pl.get("PlayerName_mk") or pid_a),
+                    "club": prva_cur_club.get(pid_a, ""),
+                    "apps": n_apps,
+                    "has_dob": has_dob,
+                    "has_place": has_place,
+                    "has_pos": has_pos,
+                }
+            )
+
+    tot_players_bio = len(pl_by_id)
+    tot_with_dob = sum(1 for pl in pl_by_id.values() if pl.get("fecha_nacimiento") is not None)
+    tot_with_place = sum(1 for pl in pl_by_id.values() if str(pl.get("ciudad_nacimiento") or "").strip())
+    tot_with_pos = sum(
+        1
+        for pl in pl_by_id.values()
+        if str(pl.get("primary_position") or pl.get("posicion_final_unificada") or "").strip()
+    )
+
+    # Post-override event minute anomalies (played, non-official, non-cancelled matches)
+    played_match_by_id: dict[str, dict[str, Any]] = {}
+    for p in pipe.partidos_df:
+        mid = p.get("id_partido")
+        if mid is None:
+            continue
+        if bool(p.get("es_programado")) or bool(p.get("es_cancelado")) or bool(p.get("es_resultado_oficial")):
+            continue
+        played_match_by_id[str(mid)] = p
+
+    goals_no_min_by_mid: dict[str, int] = defaultdict(int)
+    for g in pipe.goles_df_unificado:
+        mid = str(g.get("id_partido") or "")
+        if mid in played_match_by_id and g.get("minuto") is None:
+            goals_no_min_by_mid[mid] += 1
+
+    cards_no_min_by_mid: dict[str, int] = defaultdict(int)
+    for c_row in pipe.tarjetas_df_unificado:
+        mid = str(c_row.get("id_partido") or "")
+        if mid in played_match_by_id and c_row.get("minuto") is None:
+            cards_no_min_by_mid[mid] += 1
+
+    anomaly_mids = sorted(
+        set(goals_no_min_by_mid.keys()) | set(cards_no_min_by_mid.keys()),
+        key=lambda m_id: (
+            str(played_match_by_id[m_id].get("competicion_temporada") or ""),
+            int(m_id) if m_id.isdigit() else 0,
+        ),
+        reverse=True,
+    )
+    event_anomalies: list[dict[str, Any]] = []
+    for mid in anomaly_mids:
+        pm = played_match_by_id[mid]
+        seas = str(pm.get("competicion_temporada") or "")
+        event_anomalies.append(
+            {
+                "id_partido": mid,
+                "season": seas,
+                "season_slug": _season_slug(seas),
+                "comp": str(pm.get("competicion_nombre") or ""),
+                "fecha": str(pm.get("fecha") or ""),
+                "local": str(pm.get("local") or ""),
+                "visitante": str(pm.get("visitante") or ""),
+                "goals_no_min": goals_no_min_by_mid.get(mid, 0),
+                "cards_no_min": cards_no_min_by_mid.get(mid, 0),
+            }
+        )
+
+    # Clubs missing logo files in Logos/
+    logos_dir = root_dir / "Logos"
+    logo_slugs_existing: set[str] = set()
+    if logos_dir.is_dir():
+        for lf in logos_dir.glob("*.webp"):
+            if lf.name.lower() == "nologo.webp":
+                continue
+            l_sl = generar_id_seguro(lf.stem, mapa_lat) or lf.stem
+            logo_slugs_existing.add(l_sl)
+
+    club_seasons_map: dict[str, set[str]] = defaultdict(set)
+    for p in pipe.partidos_df:
+        seas = str(p.get("competicion_temporada") or "")
+        for side_k in ("local", "visitante"):
+            tm_raw = str_squish(p.get(side_k)) or ""
+            if not tm_raw or tm_raw == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430":
+                continue
+            if seas:
+                club_seasons_map[tm_raw].add(seas)
+
+    clubs_without_logo: list[dict[str, Any]] = []
+    for tm_mk in sorted(club_seasons_map.keys()):
+        sl = generar_id_seguro(tm_mk, mapa_lat) or ""
+        canon_mk = resolver_club_canonico(tm_mk, dicts.club_continuity) or tm_mk
+        canon_sl = generar_id_seguro(canon_mk, mapa_lat) or ""
+        if sl in logo_slugs_existing or canon_sl in logo_slugs_existing:
+            continue
+        seas_list = sorted(club_seasons_map[tm_mk], reverse=True)
+        clubs_without_logo.append(
+            {
+                "mk": tm_mk,
+                "slug": sl,
+                "seasons_count": len(seas_list),
+                "latest_season": seas_list[0] if seas_list else "",
+            }
+        )
+
+    # Stadiums without explicit entity_corrections entry
+    entity_corr_originals: set[str] = set()
+    ent_corr_path = root_dir / "entity_corrections.txt"
+    if ent_corr_path.is_file():
+        for mk_ec, _sq_ec, _es_ec, _en_ec in EntityCorrectionsFile.read(ent_corr_path).entries:
+            entity_corr_originals.add(str_squish(mk_ec) or "")
+
+    stadium_counts: dict[str, int] = defaultdict(int)
+    for e_row in pipe.estadios_df:
+        st_mk = str_squish(e_row.get("estadio")) or ""
+        if st_mk:
+            stadium_counts[st_mk] += 1
+
+    untranslated_stadiums: list[dict[str, Any]] = [
+        {"mk": st_mk, "matches_count": cnt}
+        for st_mk, cnt in sorted(stadium_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        if st_mk not in entity_corr_originals
+    ]
+
+    data_health = {
+        "summary": {
+            "total_matches": len(played_match_by_id),
+            "total_players": tot_players_bio,
+            "players_with_dob": tot_with_dob,
+            "players_with_place": tot_with_place,
+            "players_with_pos": tot_with_pos,
+            "prva_active_total": len(prva_cur_apps),
+            "prva_active_with_dob": prva_with_dob,
+            "prva_active_with_place": prva_with_place,
+            "prva_active_with_pos": prva_with_pos,
+            "missing_minute_goals": sum(goals_no_min_by_mid.values()),
+            "missing_minute_cards": sum(cards_no_min_by_mid.values()),
+            "anomaly_matches_count": len(event_anomalies),
+            "missing_logos_count": len(clubs_without_logo),
+            "untranslated_stadiums_count": len(untranslated_stadiums),
+        },
+        "event_anomalies": event_anomalies,
+        "prva_incomplete_players": prva_incomplete_players,
+        "clubs_without_logo": clubs_without_logo,
+        "untranslated_stadiums": untranslated_stadiums[:80],
+    }
+
     # Suggested next synthetic ID for manual matches (>= 900000000)
     existing_manual_ids = [int(k) for k in ov_manual_dict if k.isdigit()]
     next_manual_id = max(existing_manual_ids, default=899_999_999) + 1
@@ -1049,6 +1232,7 @@ def export_admin_data(
         "clubs": clubs_meta,
         "players": players_meta,
         "active_players_bio": active_players_bio,
+        "data_health": data_health,
         "referees": referees_catalog,
         "staff": staff_catalog,
         "stadiums": stadiums_catalog,

@@ -511,11 +511,22 @@ def render_index_page(ctx: SiteContext) -> str:
         if tabla_cls:
             clasificacion_blocks.append(tabla_cls)
 
+    today_section_html = (
+        '<section id="today-on-this-day" class="today-section" style="display:none;"'
+        f' data-lbl-bday="{escape_html_attr(json_dumps_safe({lg: t_text(ctx, "today_birthdays_title", lg) for lg in ctx.pipe.dictionaries.idiomas_soportados}))}"'
+        f' data-lbl-matches="{escape_html_attr(json_dumps_safe({lg: t_text(ctx, "today_matches_title", lg) for lg in ctx.pipe.dictionaries.idiomas_soportados}))}"'
+        f' data-lbl-age="{escape_html_attr(json_dumps_safe({lg: t_text(ctx, "today_turns_age", lg) for lg in ctx.pipe.dictionaries.idiomas_soportados}))}">'
+        f'<h3 class="main-content-title today-section-title">{t_html(ctx, "today_section_title")}</h3>'
+        '<div id="today-grid" class="today-grid"></div>'
+        "</section>"
+    )
+
     contenido = (
         f'<h3 class="main-content-title">{t_html(ctx, "latest_results_title")}</h3>'
         f'{"".join(resultados_blocks)}'
         f'<h3 class="main-content-title standings-grid-title">{t_html(ctx, "standings_main_title")}</h3>'
         f'<div class="standings-grid-container">{"".join(clasificacion_blocks)}</div>'
+        f"{today_section_html}"
     )
     home_titles = {
         "mk": "@zfudbalmk — Женски фудбал во Македонија · Women's Football in Macedonia",
@@ -841,13 +852,81 @@ def render_teams_page(ctx: SiteContext) -> str:
 
 
 def render_players_page(ctx: SiteContext) -> str:
-    """Render docs/fudbalerki.html."""
+    """Render docs/fudbalerki.html with quick scope/position/club filters."""
     dicts = ctx.pipe.dictionaries
     langs = dicts.idiomas_soportados
+    temp_actual = ctx.temporada_actual
+    continuity = dicts.club_continuity
 
     def _coalesce_nz(val: Any, fallback: str) -> str:
         s = str(val).strip() if val is not None else ""
         return s if s else fallback
+
+    pos_code_map = {
+        "goalkeeper": "gk",
+        "defender": "def",
+        "midfielder": "mid",
+        "forward": "fwd",
+    }
+
+    # Precompute current-season activity & canonical clubs per player
+    active_pids: set[str] = set()
+    active_club_by_pid: dict[str, set[str]] = defaultdict(set)
+    career_clubs_by_pid: dict[str, set[str]] = defaultdict(set)
+    for cr in ctx.stats.career_summary_jugadoras_df:
+        pid_c = str(cr.get("id") or "").strip()
+        eq_c = str(cr.get("equipo") or "").strip()
+        ct_c = str(cr.get("competicion_temporada") or "").strip()
+        if not pid_c or not eq_c or eq_c == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430":
+            continue
+        canon_c = resolver_club_canonico(eq_c, continuity) or eq_c
+        career_clubs_by_pid[pid_c].add(canon_c)
+        if ct_c == temp_actual and int(cr.get("Played") or 0) > 0:
+            active_pids.add(pid_c)
+            active_club_by_pid[pid_c].add(canon_c)
+
+    all_club_mks = sorted(
+        {c for cs in career_clubs_by_pid.values() for c in cs},
+        key=mk_sort_key,
+    )
+    club_idx_map = {cmk: idx for idx, cmk in enumerate(all_club_mks)}
+    club_opt_html: list[str] = [
+        (
+            f'<option value="" data-label-mk="{escape_html_attr(t_text(ctx, "players_filter_club_all", "mk"))}"'
+            f' data-label-sq="{escape_html_attr(t_text(ctx, "players_filter_club_all", "sq"))}"'
+            f' data-label-es="{escape_html_attr(t_text(ctx, "players_filter_club_all", "es"))}"'
+            f' data-label-en="{escape_html_attr(t_text(ctx, "players_filter_club_all", "en"))}">'
+            f'{escape_html_text(t_text(ctx, "players_filter_club_all", "mk"))}</option>'
+        )
+    ]
+    for idx, cmk in enumerate(all_club_mks):
+        c_mk = get_entity_name(ctx, cmk, "mk")
+        c_sq = get_entity_name(ctx, cmk, "sq")
+        c_es = get_entity_name(ctx, cmk, "es")
+        c_en = get_entity_name(ctx, cmk, "en")
+        club_opt_html.append(
+            f'<option value="{idx}" data-label-mk="{escape_html_attr(c_mk)}"'
+            f' data-label-sq="{escape_html_attr(c_sq)}"'
+            f' data-label-es="{escape_html_attr(c_es)}"'
+            f' data-label-en="{escape_html_attr(c_en)}">{escape_html_text(c_mk)}</option>'
+        )
+
+    pos_opts_spec = (
+        ("", "players_filter_pos_all"),
+        ("gk", "position_goalkeeper"),
+        ("def", "position_defender"),
+        ("mid", "position_midfielder"),
+        ("fwd", "position_forward"),
+    )
+    pos_opt_html: list[str] = []
+    for code, tkey in pos_opts_spec:
+        pos_opt_html.append(
+            f'<option value="{code}" data-label-mk="{escape_html_attr(t_text(ctx, tkey, "mk"))}"'
+            f' data-label-sq="{escape_html_attr(t_text(ctx, tkey, "sq"))}"'
+            f' data-label-es="{escape_html_attr(t_text(ctx, tkey, "es"))}"'
+            f' data-label-en="{escape_html_attr(t_text(ctx, tkey, "en"))}">'
+            f'{escape_html_text(t_text(ctx, tkey, "mk"))}</option>'
+        )
 
     items: list[list[Any]] = []
     seen_ids: set[str] = set()
@@ -862,7 +941,11 @@ def render_players_page(ctx: SiteContext) -> str:
         es_n = _coalesce_nz(pr.get("PlayerName_es"), mk_n)
         en_n = _coalesce_nz(pr.get("PlayerName_en"), mk_n)
         lat_v: Any = sq_n if (sq_n == es_n == en_n) else [sq_n, es_n, en_n]
-        items.append([pid, mk_n, lat_v])
+        is_act = 1 if pid in active_pids else 0
+        pos_c = pos_code_map.get(str(pr.get("posicion_final_unificada") or "").strip().lower(), "")
+        c_idxs = sorted(club_idx_map[c] for c in career_clubs_by_pid.get(pid, ()) if c in club_idx_map)
+        act_c_idxs = sorted(club_idx_map[c] for c in active_club_by_pid.get(pid, ()) if c in club_idx_map)
+        items.append([pid, mk_n, lat_v, is_act, pos_c, c_idxs, act_c_idxs])
 
     players_ph_json = json_dumps_safe(
         {lg: dicts.textos.get(lg, {}).get("players_search_placeholder") or "Filter player..." for lg in langs}
@@ -871,7 +954,13 @@ def render_players_page(ctx: SiteContext) -> str:
 
     contenido = (
         f'<h2>{t_html(ctx, "players_list_title")}</h2>'
-        '<div class="directory-toolbar">'
+        '<div class="directory-toolbar players-directory-toolbar">'
+        '<div class="segmented-control" id="players-scope-toggle" role="group">'
+        f'<button type="button" class="seg-btn active" data-players-scope="all">{t_html(ctx, "players_filter_all")}</button>'
+        f'<button type="button" class="seg-btn" data-players-scope="active">{t_html(ctx, "players_filter_active")}</button>'
+        "</div>"
+        f'<select id="players-pos-filter" class="directory-select" aria-label="Position">{"".join(pos_opt_html)}</select>'
+        f'<select id="players-club-filter" class="directory-select" aria-label="Club">{"".join(club_opt_html)}</select>'
         f'<input type="text" id="players-filter-input" class="directory-filter-input" autocomplete="off"'
         f' data-placeholders="{escape_html_attr(players_ph_json)}"'
         f' placeholder="{escape_html_attr(placeholder_mk)}"/>'

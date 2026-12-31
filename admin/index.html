@@ -32,6 +32,7 @@
     <button type="button" class="tab-btn" data-tab="cancelled-comps">Competiciones canceladas</button>
     <button type="button" class="tab-btn" data-tab="dictionaries">Diccionarios y rangos</button>
     <button type="button" class="tab-btn" data-tab="contributions">Aportes jugadoras <span id="contrib-badge" class="tab-badge hidden">0</span></button>
+    <button type="button" class="tab-btn" data-tab="health">Salud de datos <span id="health-badge" class="tab-badge hidden">0</span></button>
   </nav>
 
   <main class="main-wrap">
@@ -527,6 +528,121 @@
                   </tr>
                 </thead>
                 <tbody id="contrib-missing-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. Salud de datos y prioridades -->
+    <section id="tab-health" class="tab-section hidden">
+      <div class="panel">
+        <h2>Salud de datos y prioridades</h2>
+        <p class="muted">
+          Diagnóstico automático sobre el estado efectivo de la base de datos (tras overrides) para priorizar correcciones y fichas pendientes.
+        </p>
+
+        <div id="health-kpi-grid" class="health-kpi-grid"></div>
+
+        <!-- A. Actas con eventos sin minuto -->
+        <div class="section-card">
+          <div class="health-section-head">
+            <h3>Actas con goles o tarjetas sin minuto</h3>
+            <span id="health-anomalies-count" class="muted"></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Temp.</th>
+                  <th>Competición</th>
+                  <th>Fecha</th>
+                  <th>Partido</th>
+                  <th>Incidencias</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="health-anomalies-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- B. Jugadoras activas de Primera con ficha incompleta -->
+        <div class="section-card">
+          <div class="health-section-head">
+            <h3>Jugadoras activas de Прва ЖФЛ con ficha incompleta</h3>
+            <button type="button" id="btn-health-go-contrib" class="btn btn-sm">Ir a Aportes jugadoras</button>
+          </div>
+          <div class="toolbar">
+            <div class="field">
+              <label for="health-pl-missing">Campo faltante</label>
+              <select id="health-pl-missing">
+                <option value="">Cualquiera</option>
+                <option value="dob">Sin fecha de nacimiento</option>
+                <option value="place">Sin lugar de nacimiento</option>
+                <option value="pos">Sin posición</option>
+              </select>
+            </div>
+            <div class="field grow">
+              <label for="health-pl-search">Buscar jugadora o club</label>
+              <input id="health-pl-search" type="search" placeholder="Filtrar por nombre o club...">
+            </div>
+            <span id="health-pl-count" class="muted"></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Jugadora</th>
+                  <th>Club</th>
+                  <th class="num">PJ (Prva)</th>
+                  <th>Falta</th>
+                  <th>Perfil</th>
+                </tr>
+              </thead>
+              <tbody id="health-players-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- C. Clubes sin escudo & Estadios sin traducción -->
+        <div class="split-grid">
+          <div class="section-card">
+            <div class="health-section-head">
+              <h3>Clubes sin escudo en <code>Logos/</code></h3>
+              <span id="health-logos-count" class="muted"></span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Club (MK)</th>
+                    <th>Archivo esperado</th>
+                    <th class="num">Temp.</th>
+                    <th>Última</th>
+                  </tr>
+                </thead>
+                <tbody id="health-logos-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section-card">
+            <div class="health-section-head">
+              <h3>Estadios sin traducción en <code>entity_corrections.txt</code></h3>
+              <button type="button" id="btn-health-go-dict" class="btn btn-sm">Ir a Diccionarios</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Estadio (MK)</th>
+                    <th class="num">Partidos</th>
+                  </tr>
+                </thead>
+                <tbody id="health-stadiums-tbody"></tbody>
               </table>
             </div>
           </div>

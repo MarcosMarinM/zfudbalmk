@@ -9,14 +9,17 @@ from typing import Any
 
 from ..bio_store import is_under_16, parse_iso_date_strict
 from ..dictionaries import resolver_club_canonico
+from .charts import render_player_career_chart
 from .context import ARCHIVOS, CARPETAS, SiteContext
-from .escape import escape_html_attr, escape_html_text
+from .escape import escape_html_attr, escape_html_text, json_dumps_safe
 from .helpers import (
     comp_name_spans,
     crear_migas_pan,
     crear_pagina_html,
     entity_name_spans,
     fmt_int,
+    get_club_logo_path,
+    get_entity_name,
     get_logo_tag,
     get_national_team_iso,
     ordenar_nombres_club_cronologico,
@@ -57,6 +60,8 @@ _STAT_GOALS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" f
 _STAT_GA_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>'
 _STAT_CS_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="stat-icon"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>'
 _CONTRIB_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>'
+_STORY_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="10" y1="18" x2="14" y2="18"/></svg>'
+_LINK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
 
 _COMPARE_SUMMARY_LABELS: dict[str, str] = {
     "mk": "Спореди со друга фудбалерка",
@@ -219,6 +224,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
             id_num = float("-inf")
         curr_cands.append((f_dt, id_num, str(eq)))
 
+    curr_club_mk = ""
     if curr_cands:
         curr_cands.sort(key=lambda t: (_date_desc_key(t[0]), -t[1]))
         curr_club_mk = curr_cands[0][2]
@@ -545,9 +551,22 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
                 )
 
         ths = "".join(f"<th>{c}</th>" for c in hdr_cells)
+        gk_cs_by_season: dict[str, int] = defaultdict(int)
+        if use_gk_metrics:
+            for gkr in gk_player_comp:
+                ct_gk = str(gkr.get("competicion_temporada") or "").strip()
+                if ct_gk and gkr.get("CS") is not None:
+                    gk_cs_by_season[ct_gk] += int(gkr["CS"])
+        player_career_chart_html = render_player_career_chart(
+            ctx,
+            player_career,
+            gk_cs_by_season,
+            use_gk_metrics=use_gk_metrics,
+        )
         career_summary_table_html = (
             '<section class="career-summary-section">'
             f'<h3 class="career-summary-title">{t_html(ctx, "player_career_summary")}</h3>'
+            f"{player_career_chart_html}"
             '<div class="table-scroll-wrapper">'
             '<table class="stats-table-season career-summary-table">'
             f'<thead><tr>{ths}</tr></thead><tbody>{"".join(body_trs)}</tbody>{tfoot_html}'
@@ -905,13 +924,130 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         for lg in langs
     )
     contrib_btn_html = (
-        '<div class="player-contribute-inline">'
+        '<div class="player-contribute-inline player-action-bar">'
+        f'<button type="button" id="player-story-btn" class="player-contribute-btn zf-action-btn">'
+        f'{_STORY_SVG}<span>{t_html(ctx, "share_story_btn")}</span>'
+        "</button>"
+        f'<button type="button" class="player-contribute-btn zf-action-btn zf-copy-link-btn"'
+        f' data-copied-mk="{escape_html_attr(t_text(ctx, "link_copied_msg", "mk"))}"'
+        f' data-copied-sq="{escape_html_attr(t_text(ctx, "link_copied_msg", "sq"))}"'
+        f' data-copied-es="{escape_html_attr(t_text(ctx, "link_copied_msg", "es"))}"'
+        f' data-copied-en="{escape_html_attr(t_text(ctx, "link_copied_msg", "en"))}">'
+        f'{_LINK_SVG}<span>{t_html(ctx, "copy_link_btn")}</span>'
+        "</button>"
         f'<button type="button" id="player-contribute-btn" class="player-contribute-btn"'
         f' data-player-id="{escape_html_attr(id_j)}"'
         f' data-player-name="{escape_html_attr(str(jugadora.get("PlayerName_mk") or ""))}"'
         ' data-assets-base="../assets">'
         f"{_CONTRIB_SVG}<span>{contrib_spans}</span>"
         "</button></div>"
+    )
+    # Compact JSON for 9:16 Player Story PNG snapshot
+    p_career_rows = ctx.career_by_player_id.get(id_j, [])
+    p_meta_apps = sum(int(r.get("Played") or 0) for r in p_career_rows)
+    p_meta_starts = sum(int(r.get("Starter") or 0) for r in p_career_rows)
+    p_meta_mins = sum(float(r.get("Minutes") or 0) for r in p_career_rows)
+    p_meta_goals = sum(int(r.get("Goals") or 0) for r in p_career_rows)
+    p_meta_yellows = sum(int(r.get("Yellows") or 0) for r in p_career_rows)
+    p_meta_reds = sum(int(r.get("Reds") or 0) for r in p_career_rows)
+    p_meta_clubs: list[str] = []
+    for r in p_career_rows:
+        eq = str(r.get("equipo") or "").strip()
+        if eq and eq != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" and eq not in p_meta_clubs:
+            p_meta_clubs.append(eq)
+
+    latest_club_mk = curr_club_mk if curr_club_mk else (club_career_rows[0]["equipo"] if club_career_rows else "")
+    era_logo_urls: list[str] = []
+    seen_canon_story: set[str] = set()
+    for cr in club_career_rows:
+        eq_c = str(cr["equipo"])
+        canon_c = resolver_club_canonico(eq_c, dicts.club_continuity) or eq_c
+        if canon_c in seen_canon_story:
+            continue
+        seen_canon_story.add(canon_c)
+        era_logo_urls.append(get_club_logo_path(ctx, eq_c, size="lg"))
+
+    seasons_sorted_story = sorted(
+        {str(cr["competicion_temporada"]) for cr in club_career_rows if cr.get("competicion_temporada")},
+        key=lambda s: (_season_start_int(s) or 0, s),
+    )
+    seasons_span = (
+        f"{seasons_sorted_story[0]} – {seasons_sorted_story[-1]}"
+        if len(seasons_sorted_story) >= 2
+        else (seasons_sorted_story[0] if seasons_sorted_story else "")
+    )
+    cur_season_rows_s = [
+        r for r in p_career_rows
+        if str(r.get("competicion_temporada") or "") == temp_actual
+        and str(r.get("equipo") or "") != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
+    ]
+    cur_apps_s = sum(int(r.get("Played") or 0) for r in cur_season_rows_s)
+    cur_goals_s = sum(int(r.get("Goals") or 0) for r in cur_season_rows_s)
+    cur_mins_s = round(sum(float(r.get("Minutes") or 0) for r in cur_season_rows_s))
+    cur_cs_s = sum(
+        int(r.get("CS") or 0)
+        for r in gk_player_comp
+        if str(r.get("competicion_temporada") or "") == temp_actual
+    )
+    tot_gk_ga = sum(int(r.get("GA") or 0) for r in gk_player_comp)
+    tot_gk_cs = sum(int(r.get("CS") or 0) for r in gk_player_comp)
+
+    def _tr_map(key: str, fb: str) -> dict[str, str]:
+        return {lg: textos.get(lg, {}).get(key) or fb for lg in langs}
+
+    pos_map_story: dict[str, str] = {}
+    if pos_val is not None and str(pos_val):
+        pk = f"position_{pos_val}"
+        pos_map_story = {lg: textos.get(lg, {}).get(pk) or str(pos_val) for lg in langs}
+
+    player_snap_payload = {
+        "id": id_j,
+        "names": {
+            "mk": str(jugadora.get("PlayerName_mk") or id_j),
+            "sq": str(jugadora.get("PlayerName_sq") or jugadora.get("PlayerName_mk") or id_j),
+            "es": str(jugadora.get("PlayerName_es") or jugadora.get("PlayerName_mk") or id_j),
+            "en": str(jugadora.get("PlayerName_en") or jugadora.get("PlayerName_mk") or id_j),
+        },
+        "club_names": {lg: get_entity_name(ctx, latest_club_mk, lg) for lg in langs} if latest_club_mk else {},
+        "club_logo_url": get_club_logo_path(ctx, latest_club_mk, size="lg") if latest_club_mk else "",
+        "era_logo_urls": era_logo_urls[:6],
+        "position": pos_map_story,
+        "seasons_span": seasons_span,
+        "use_gk": use_gk_metrics,
+        "apps": p_meta_apps,
+        "starts": p_meta_starts,
+        "minutes": round(p_meta_mins),
+        "goals": p_meta_goals,
+        "yellows": p_meta_yellows,
+        "reds": p_meta_reds,
+        "gk_ga": tot_gk_ga,
+        "gk_cs": tot_gk_cs,
+        "cur_season": temp_actual if cur_apps_s > 0 else "",
+        "cur_apps": cur_apps_s,
+        "cur_goals": cur_goals_s,
+        "cur_cs": cur_cs_s,
+        "cur_minutes": cur_mins_s,
+        "translations": {
+            "story_title": _tr_map("story_player_title", "PLAYER PROFILE"),
+            "apps": _tr_map("player_apps", "Matches"),
+            "starts": _tr_map("player_starter", "Starts"),
+            "goals": _tr_map("player_goals", "Goals"),
+            "minutes": _tr_map("player_mins", "Minutes"),
+            "goals90": {
+                "mk": "Голови / 90 мин",
+                "sq": "Gola / 90 min",
+                "es": "Goles / 90 min",
+                "en": "Goals / 90 min",
+            },
+            "cards": _tr_map("match_header_card", "Cards"),
+            "clean_sheets": _tr_map("gk_clean_sheets_short", "Clean sheets"),
+            "goals_conceded": _tr_map("gk_goals_conceded", "Conceded"),
+            "min_unit": {"mk": "мин", "sq": "min", "es": "min", "en": "min"},
+        },
+    }
+    player_snap_script = (
+        f'<script type="application/json" id="player-snapshot-data">'
+        f"{json_dumps_safe(player_snap_payload)}</script>"
     )
     compare_spans = "".join(
         f'<span class="lang-{lg}">{escape_html_text(_COMPARE_SUMMARY_LABELS.get(lg, _COMPARE_SUMMARY_LABELS["en"]))}</span>'
@@ -929,7 +1065,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
     )
     header_cls = "player-profile-header-new has-pitch" if mini_pitch_html else "player-profile-header-new"
     contenido = (
-        f"{migas}"
+        f"{player_snap_script}{migas}"
         f'<div class="{header_cls}">'
         '<div class="player-name-container">'
         f'<h2 class="player-name-new">{p_spans}</h2>'
@@ -945,14 +1081,6 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         f"{career_accordion_html}"
         f"{player_compare_html}"
     )
-    p_career_rows = ctx.career_by_player_id.get(id_j, [])
-    p_meta_apps = sum(int(r.get("Played") or 0) for r in p_career_rows)
-    p_meta_goals = sum(int(r.get("Goals") or 0) for r in p_career_rows)
-    p_meta_clubs: list[str] = []
-    for r in p_career_rows:
-        eq = str(r.get("equipo") or "").strip()
-        if eq and eq not in p_meta_clubs:
-            p_meta_clubs.append(eq)
 
     return crear_pagina_html(
         ctx,

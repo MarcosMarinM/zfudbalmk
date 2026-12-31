@@ -37,6 +37,9 @@ def crear_mapa_claves_ronda_copa(partidos_comp: list[dict[str, Any]]) -> dict[st
 
     result: dict[str, str | None] = {}
     for i, j_name in enumerate(jornadas_ordered):
+        if j_name == "0":
+            result[j_name] = "cup_round_prelim"
+            continue
         if not _RE_NUMERIC_ROUND.match(j_name):
             result[j_name] = None
             continue

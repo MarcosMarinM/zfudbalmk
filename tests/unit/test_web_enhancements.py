@@ -1,0 +1,278 @@
+"""Unit tests for SVG charts, 9:16 story snapshots, On This Day, asset hashing, player filters, and Admin Data Health."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from zfudbalmk.admin.exporter import build_admin_bundle
+from zfudbalmk.bio_store import is_under_16, parse_iso_date_strict
+from zfudbalmk.clock import Clock
+from zfudbalmk.pipeline import run_pipeline
+from zfudbalmk.site.assets import (
+    compute_asset_versions,
+    export_static_assets,
+    write_today_data,
+)
+from zfudbalmk.site.charts import (
+    render_club_trajectory_chart,
+    render_competition_goal_timing,
+    render_player_career_chart,
+    render_standings_bump_chart,
+)
+from zfudbalmk.site.context import SiteContext
+from zfudbalmk.site.pages_players import list_players_to_generate, render_player_page
+from zfudbalmk.site.pages_records import render_records_page
+from zfudbalmk.site.pages_root import render_index_page, render_players_page
+from zfudbalmk.site.pages_teams import build_team_shared_data, render_team_page
+from zfudbalmk.site.seo import render_service_worker_js
+from zfudbalmk.stats import run_stats
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DB_PATH = REPO_ROOT / "data" / "zfudbalmk.sqlite"
+
+
+def test_asset_version_hashing_and_sw_immutability(tmp_path: Path) -> None:
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+
+    slugs, logos64 = export_static_assets(
+        REPO_ROOT,
+        tmp_path,
+        clk,
+        mapa_nombres_latinos=pipe.dictionaries.mapa_nombres_latinos,
+    )
+    vers = compute_asset_versions(tmp_path / "assets")
+    assert len(vers["style.css"]) == 8
+    assert len(vers["script.js"]) == 8
+    assert len(vers["snapshots.js"]) == 8
+
+    # Ensure lazy script hashes were injected into built script.js
+    built_js = (tmp_path / "assets" / "script.js").read_text(encoding="utf-8")
+    assert "__ASSET_VER_SNAPSHOTS__" not in built_js
+    assert vers["snapshots.js"] in built_js
+
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=slugs,
+        logos_64_existentes=logos64,
+        asset_versions=vers,
+    )
+    home_html = render_index_page(ctx)
+    assert f'./assets/style.css?v={vers["style.css"]}' in home_html
+    assert f'./assets/script.js?v={vers["script.js"]}' in home_html
+    assert 'id="today-on-this-day"' in home_html
+
+    sw = render_service_worker_js()
+    assert "IMMUTABLE_VERSIONED_PATHS" in sw
+    assert "pruneOldAssetVersions" in sw
+    assert "/assets/today.json" in sw
+
+
+def test_svg_charts_and_competition_goal_timing() -> None:
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+
+    # Pick Prva ZFL current or latest completed season
+    prva_comps = [
+        c for c in pipe.competiciones_unicas_df
+        if "Прва" in str(c.get("competicion_nombre") or "")
+        and len(ctx.standings_by_comp_id.get(str(c["competicion_id"]), [])) >= 6
+    ]
+    assert prva_comps
+    comp = prva_comps[0]
+    cid = str(comp["competicion_id"])
+
+    bump_html = render_standings_bump_chart(ctx, comp, cid)
+    assert 'class="bump-chart-svg"' in bump_html
+    assert "bump-legend-chip" in bump_html
+    assert "bump-series" in bump_html
+
+    timing_html = render_competition_goal_timing(ctx, comp)
+    assert "comp-goal-timing-card" in timing_html
+    assert "goal-timing-grid" in timing_html
+
+    # Club trajectory SVG
+    shared = build_team_shared_data(ctx)
+    team_html = render_team_page(ctx, "Љуботен", shared)
+    assert "club-traj-card" in team_html
+    assert 'class="traj-chart-svg"' in team_html
+
+    # Player career SVG + Story 9:16 JSON + Copy link
+    multi_season_player = next(
+        pl for pl in list_players_to_generate(ctx)
+        if len({r.get("competicion_temporada") for r in ctx.career_by_player_id.get(str(pl["id"]), [])}) >= 3
+    )
+    pl_html = render_player_page(ctx, multi_season_player)
+    assert "player-career-chart-card" in pl_html
+    assert 'class="player-career-svg"' in pl_html
+    assert 'id="player-story-btn"' in pl_html
+    assert 'id="player-snapshot-data"' in pl_html
+    assert "zf-copy-link-btn" in pl_html
+
+    m_snap = re.search(r'<script type="application/json" id="player-snapshot-data">(.*?)</script>', pl_html, re.DOTALL)
+    assert m_snap is not None
+    snap_data = json.loads(m_snap.group(1))
+    assert snap_data["id"] == str(multi_season_player["id"])
+    assert snap_data["apps"] > 0
+
+    # Records page copy link button
+    rec_html = render_records_page(ctx)
+    assert "zf-copy-link-btn" in rec_html
+
+    # Standalone chart helper sanity with synthetic rows
+    assert render_club_trajectory_chart(ctx, [], is_senior=True) == ""
+    assert render_player_career_chart(ctx, [], {}, use_gk_metrics=False) == ""
+
+
+def test_today_json_privacy_and_players_directory_filters(tmp_path: Path) -> None:
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+
+    summary = write_today_data(ctx, tmp_path)
+    assert summary["birthdays"] > 100
+    assert summary["matches"] > 100
+
+    today_json = json.loads((tmp_path / "assets" / "today.json").read_text(encoding="utf-8"))
+    # Strict under-16 privacy guard: no minor may appear in birthdays
+    emitted_pids = {row[0] for day_rows in today_json["b"].values() for row in day_rows}
+    for pl in stats.jugadoras_stats_df:
+        dob = pl.get("fecha_nacimiento")
+        if dob is None:
+            continue
+        d = parse_iso_date_strict(dob)
+        if d is not None and is_under_16(d, clk.today):
+            assert str(pl["id"]) not in emitted_pids, f"Under-16 player {pl['id']} leaked into today.json!"
+
+    # Players directory quick filters markup & data payload
+    pl_dir_html = render_players_page(ctx)
+    assert 'id="players-scope-toggle"' in pl_dir_html
+    assert 'id="players-pos-filter"' in pl_dir_html
+    assert 'id="players-club-filter"' in pl_dir_html
+    m_data = re.search(r'<script id="players-directory-data" type="application/json">(.*?)</script>', pl_dir_html, re.DOTALL)
+    assert m_data is not None
+    rows = json.loads(m_data.group(1))
+    assert len(rows) > 1000
+    assert len(rows[0]) == 7  # [pid, mk, lat, is_active, pos_code, career_clubs, active_clubs]
+
+
+def test_admin_data_health_export_and_privacy(tmp_path: Path) -> None:
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+
+    build_admin_bundle(
+        REPO_ROOT,
+        tmp_path / "admin",
+        pipe=pipe,
+        stats=stats,
+        db_path=DB_PATH,
+        current_season=clk.current_season(),
+    )
+    meta = json.loads((tmp_path / "admin" / "data" / "meta.json").read_text(encoding="utf-8"))
+    dh = meta["data_health"]
+    s = dh["summary"]
+    assert s["total_matches"] > 3000
+    assert s["total_players"] > 2000
+    assert s["prva_active_total"] > 0
+    assert isinstance(dh["event_anomalies"], list)
+    assert isinstance(dh["prva_incomplete_players"], list)
+    assert isinstance(dh["clubs_without_logo"], list)
+    assert isinstance(dh["untranslated_stadiums"], list)
+
+    # Privacy: incomplete players entries must contain only boolean flags, never raw DOB dates
+    for row in dh["prva_incomplete_players"]:
+        assert "fecha_nacimiento" not in row
+        assert "dob" not in row
+        assert isinstance(row["has_dob"], bool)
+        assert isinstance(row["has_place"], bool)
+        assert isinstance(row["has_pos"], bool)
+
+
+def test_cup_preliminaries_merge_automatically_when_main_cup_exists() -> None:
+    from zfudbalmk.pipeline.matches import merge_cup_preliminaries_into_main_cups
+    from zfudbalmk.site.pages_competitions import render_competition_pages
+    from zfudbalmk.stats.cup_bracket import crear_mapa_claves_ronda_copa
+
+    # 1. Synthetic future-season test: standalone elim before main Cup exists -> untouched;
+    #    once main Cup is added in same season -> merged with jornada "0"
+    elim_future = {
+        "partido_info": {
+            "id_partido": "9990001",
+            "competicion_nombre": "Елиминација за 1/16 КУП на РМ за Жени",
+            "competicion_temporada": "27/28",
+            "jornada": "1",
+        }
+    }
+    standalone = merge_cup_preliminaries_into_main_cups([elim_future])
+    assert standalone[0]["partido_info"]["competicion_nombre"] == "Елиминација за 1/16 КУП на РМ за Жени"
+    assert standalone[0]["partido_info"]["jornada"] == "1"
+
+    main_future = {
+        "partido_info": {
+            "id_partido": "9990002",
+            "competicion_nombre": "КУП на РМ за Жени",
+            "competicion_temporada": "27/28",
+            "jornada": "1",
+        }
+    }
+    merged = merge_cup_preliminaries_into_main_cups([elim_future, main_future])
+    assert merged[0]["partido_info"]["competicion_nombre"] == "КУП на РМ за Жени"
+    assert merged[0]["partido_info"]["jornada"] == "0"
+    assert merged[1]["partido_info"]["jornada"] == "1"
+
+    # 2. Real database verification (21/22, 22/23, 23/24)
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+
+    comp_ids = {str(c["competicion_id"]) for c in pipe.competiciones_unicas_df}
+    assert "kup_na_rm_elim_21_22" not in comp_ids
+    assert "kup_na_rm_elim_22_23" not in comp_ids
+    assert "kup_na_rm_elim_23_24" not in comp_ids
+
+    by_id = {str(p["id_partido"]): p for p in pipe.partidos_df if p.get("id_partido") is not None}
+    for pid in ("4914679", "4914680", "4914681", "4914682", "6019930", "6019931", "7385645", "7385646"):
+        assert by_id[pid]["competicion_nombre"] == "КУП на РМ за Жени"
+        assert str(by_id[pid]["jornada"]) == "0"
+
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+    for season, cid, exp_prelim in (("21/22", "kup_na_rm_21_22", 4), ("22/23", "kup_na_rm_22_23", 2), ("23/24", "kup_na_rm_23_24", 2)):
+        comp = ctx.comp_by_id[cid]
+        m_list = ctx.matches_by_comp_key[("КУП на РМ за Жени", season)]
+        mapa = crear_mapa_claves_ronda_copa(m_list)
+        assert mapa["0"] == "cup_round_prelim"
+        assert mapa["1"] == "cup_round_1_8"
+        assert mapa["4"] == "cup_round_final"
+        assert sum(1 for m in m_list if str(m.get("jornada")) == "0") == exp_prelim
+        pages = render_competition_pages(ctx, comp)
+        assert "bracket-prelim-strip" in pages[f"{cid}.html"]
+        assert "Fase previa" in pages[f"{cid}.html"]
+        assert "Прелиминарна фаза" in pages[f"{cid}_raspored.html"]
+

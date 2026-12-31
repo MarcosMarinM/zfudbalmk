@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import rcssmin
 import rjsmin
 
+from ..bio_store import is_under_16, parse_iso_date_strict
 from ..clock import Clock
 from ..dictionaries import (
     obtener_aliases_club,
@@ -81,6 +82,23 @@ def copiar_logos_compartidos(
     return slugs_indexed, logos_64_existing
 
 
+def compute_asset_versions(assets_dir: Path) -> dict[str, str]:
+    """Return deterministic 8-char SHA-256 content hashes for static assets."""
+    versions: dict[str, str] = {}
+    for fname in (
+        "style.css",
+        "script.js",
+        "snapshots.js",
+        "player-compare.js",
+        "player-contribute.js",
+        "today.json",
+    ):
+        p = assets_dir / fname
+        if p.is_file():
+            versions[fname] = hashlib.sha256(p.read_bytes()).hexdigest()[:8]
+    return versions
+
+
 def export_static_assets(
     root_dir: Path,
     out_dir: Path,
@@ -96,43 +114,52 @@ def export_static_assets(
     assets_out.mkdir(parents=True, exist_ok=True)
 
     css_src = (root_dir / "assets" / "css" / "style.css").read_text(encoding="utf-8")
-    js_src = (root_dir / "assets" / "js" / "script.js").read_text(encoding="utf-8")
-    if cdn_search_url is not None:
-        js_src = js_src.replace("__CDN_SEARCH_DATA_URL__", cdn_search_url)
-
-    if minify:
-        css_out = str(rcssmin.cssmin(css_src)) + "\n"
-        js_out = str(rjsmin.jsmin(js_src)) + "\n"
-    else:
-        css_out = css_src.rstrip("\n") + "\n"
-        js_out = js_src.rstrip("\n") + "\n"
-
+    css_out = (str(rcssmin.cssmin(css_src)) + "\n") if minify else (css_src.rstrip("\n") + "\n")
     (assets_out / "style.css").write_bytes(css_out.encode("utf-8"))
-    (assets_out / "script.js").write_bytes(js_out.encode("utf-8"))
     (assets_out / "build-meta.js").write_bytes(render_build_meta_js(clock).encode("utf-8"))
 
-    # Lazy-loaded Canvas PNG snapshot generator
+    # Lazy-loaded Canvas PNG snapshot generator (written before script.js so we can embed its content hash)
+    snap_ver = ""
     snap_js_src = root_dir / "assets" / "js" / "snapshots.js"
     if snap_js_src.is_file():
         s_raw = snap_js_src.read_text(encoding="utf-8")
         s_out = (str(rjsmin.jsmin(s_raw)) + "\n") if minify else (s_raw.rstrip("\n") + "\n")
-        (assets_out / "snapshots.js").write_bytes(s_out.encode("utf-8"))
+        s_bytes = s_out.encode("utf-8")
+        (assets_out / "snapshots.js").write_bytes(s_bytes)
+        snap_ver = hashlib.sha256(s_bytes).hexdigest()[:8]
 
     # Lazy-loaded player bio contribution widget + Macedonian cities catalog (from gradovi.txt)
+    contrib_ver = ""
     contrib_js_src = root_dir / "assets" / "js" / "player-contribute.js"
     if contrib_js_src.is_file():
         c_raw = contrib_js_src.read_text(encoding="utf-8")
         c_out = (str(rjsmin.jsmin(c_raw)) + "\n") if minify else (c_raw.rstrip("\n") + "\n")
-        (assets_out / "player-contribute.js").write_bytes(c_out.encode("utf-8"))
+        c_bytes = c_out.encode("utf-8")
+        (assets_out / "player-contribute.js").write_bytes(c_bytes)
+        contrib_ver = hashlib.sha256(c_bytes).hexdigest()[:8]
 
     # Lazy-loaded player comparator widget
+    compare_ver = ""
     compare_js_src = root_dir / "assets" / "js" / "player-compare.js"
     if compare_js_src.is_file():
         cmp_raw = compare_js_src.read_text(encoding="utf-8")
         if cdn_cmp_base_url is not None:
             cmp_raw = cmp_raw.replace("__CDN_CMP_BASE_URL__", cdn_cmp_base_url)
         cmp_out = (str(rjsmin.jsmin(cmp_raw)) + "\n") if minify else (cmp_raw.rstrip("\n") + "\n")
-        (assets_out / "player-compare.js").write_bytes(cmp_out.encode("utf-8"))
+        cmp_bytes = cmp_out.encode("utf-8")
+        (assets_out / "player-compare.js").write_bytes(cmp_bytes)
+        compare_ver = hashlib.sha256(cmp_bytes).hexdigest()[:8]
+
+    js_src = (root_dir / "assets" / "js" / "script.js").read_text(encoding="utf-8")
+    if cdn_search_url is not None:
+        js_src = js_src.replace("__CDN_SEARCH_DATA_URL__", cdn_search_url)
+    js_src = (
+        js_src.replace("__ASSET_VER_SNAPSHOTS__", snap_ver)
+        .replace("__ASSET_VER_CONTRIBUTE__", contrib_ver)
+        .replace("__ASSET_VER_COMPARE__", compare_ver)
+    )
+    js_out = (str(rjsmin.jsmin(js_src)) + "\n") if minify else (js_src.rstrip("\n") + "\n")
+    (assets_out / "script.js").write_bytes(js_out.encode("utf-8"))
 
     gradovi_src = root_dir / "gradovi.txt"
     if gradovi_src.is_file():
@@ -719,3 +746,196 @@ def write_player_compare_data(ctx: SiteContext, out_dir: Path) -> dict[str, int]
         "clubs": len(clubs_table),
         "buckets": _COMPARE_BUCKETS,
     }
+
+
+def write_today_data(ctx: SiteContext, out_dir: Path) -> dict[str, int]:
+    """Generate compact ``assets/today.json`` for client-side Birthdays & On This Day in Europe/Skopje.
+
+    Strictly enforces minor privacy: players under 16 are NEVER included in birthdays.
+    """
+    from .helpers import get_club_logo_path
+
+    assets_dir = out_dir / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    dicts = ctx.pipe.dictionaries
+    continuity = dicts.club_continuity
+    temp_actual = ctx.temporada_actual
+    skip_players = set(ctx.stats.player_ids_to_skip)
+
+    clubs_table: list[list[Any]] = []
+    club_idx_by_mk: dict[str, int] = {}
+
+    def _get_club_idx(club_mk: str) -> int:
+        c_s = str_squish(club_mk) or ""
+        if c_s in club_idx_by_mk:
+            return club_idx_by_mk[c_s]
+        ent = ctx.entity_by_mk.get(c_s)
+        fb = cyr_to_lat_diacritics(c_s)
+        sq = _coalesce_nz(ent.get("translated_name_sq") if ent else None, fb)
+        es = _coalesce_nz(ent.get("translated_name_es") if ent else None, fb)
+        en = _coalesce_nz(ent.get("translated_name_en") if ent else None, fb)
+        logo = get_club_logo_path(ctx, c_s, size="sm")
+        idx = len(clubs_table)
+        clubs_table.append([c_s, sq, es, en, logo])
+        club_idx_by_mk[c_s] = idx
+        return idx
+
+    comps_table: list[list[Any]] = []
+    comp_idx_by_key: dict[tuple[str, str], int] = {}
+
+    def _get_comp_idx(cn: str, ct: str) -> int:
+        k = (cn, ct)
+        if k in comp_idx_by_key:
+            return comp_idx_by_key[k]
+        cr = ctx.comp_by_name_season.get(k)
+        mk_c = _coalesce_nz(cr.get("nombre_completo_mk") if cr else None, cn)
+        sq_c = _coalesce_nz(cr.get("nombre_completo_sq") if cr else None, mk_c)
+        es_c = _coalesce_nz(cr.get("nombre_completo_es") if cr else None, mk_c)
+        en_c = _coalesce_nz(cr.get("nombre_completo_en") if cr else None, mk_c)
+        idx = len(comps_table)
+        comps_table.append([mk_c, sq_c, es_c, en_c])
+        comp_idx_by_key[k] = idx
+        return idx
+
+    # Latest club per player (prefer current season, else latest played season)
+    latest_club_by_pid: dict[str, tuple[int, str, str]] = {}
+    for cr in ctx.stats.career_summary_jugadoras_df:
+        pid_s = str(cr.get("id") or "")
+        eq_s = str_squish(cr.get("equipo")) or ""
+        ct_s = str(cr.get("competicion_temporada") or "")
+        if not pid_s or not eq_s or eq_s == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430":
+            continue
+        try:
+            sy = int(ct_s[:2])
+        except ValueError:
+            sy = 0
+        is_cur = 1 if ct_s == temp_actual else 0
+        cand = (is_cur, sy, int(cr.get("Played") or 0))
+        prev = latest_club_by_pid.get(pid_s)
+        if prev is None or (cand[0], cand[1], cand[2]) > (prev[0], int(prev[1][:2]) if prev[1][:2].isdigit() else 0, 0):
+            latest_club_by_pid[pid_s] = (is_cur, ct_s, eq_s)
+
+    # 1. Birthdays keyed by MM-DD (strictly >= 16 years old)
+    birthdays_by_md: dict[str, list[list[Any]]] = defaultdict(list)
+    seen_bday: set[str] = set()
+    bday_count = 0
+    for pl in sorted(ctx.stats.jugadoras_stats_df, key=lambda r: (-(int(r.get("Played") or 0)), str(r.get("id") or ""))):
+        pid_s = str(pl.get("id") or "").strip()
+        if not pid_s or pid_s in seen_bday or pid_s in skip_players:
+            continue
+        dob_raw = pl.get("fecha_nacimiento")
+        if dob_raw is None:
+            continue
+        try:
+            dob_d = parse_iso_date_strict(dob_raw)
+        except ValueError:
+            continue
+        if dob_d is None or is_under_16(dob_d, ctx.clock.today):
+            continue
+        seen_bday.add(pid_s)
+        mk_n = str(pl.get("PlayerName_mk") or "").strip()
+        if not mk_n:
+            continue
+        fb = cyr_to_lat_diacritics(mk_n)
+        sq_n = _coalesce_nz(pl.get("PlayerName_sq"), fb)
+        es_n = _coalesce_nz(pl.get("PlayerName_es"), fb)
+        en_n = _coalesce_nz(pl.get("PlayerName_en"), fb)
+        lat_v: Any = sq_n if (sq_n == es_n == en_n) else [sq_n, es_n, en_n]
+        lc = latest_club_by_pid.get(pid_s)
+        c_idx = _get_club_idx(lc[2]) if lc is not None else None
+        is_active = 1 if (lc is not None and lc[0] == 1) else 0
+        md_key = f"{dob_d.month:02d}-{dob_d.day:02d}"
+        birthdays_by_md[md_key].append([pid_s, mk_n, lat_v, dob_d.year, c_idx, is_active])
+        bday_count += 1
+
+    # 2. Historical matches keyed by MM-DD (top 6 notable played matches per day)
+    def _match_notability(m: dict[str, Any]) -> tuple[int, int, int, str]:
+        cn_l = str(m.get("competicion_nombre") or "").lower()
+        jr_l = str(m.get("jornada") or "").lower()
+        score = 0
+        if "\u043a\u0443\u043f" in cn_l and ("\u0444\u0438\u043d\u0430\u043b" in jr_l or "final" in jr_l):
+            score += 100
+        elif "\u043f\u0440\u0432\u0430" in cn_l:
+            score += 60
+        elif "\u043a\u0443\u043f" in cn_l or "\u0431\u0430\u0440\u0430\u0436" in cn_l:
+            score += 50
+        elif "\u0432\u0442\u043e\u0440\u0430" in cn_l:
+            score += 30
+        else:
+            score += 15
+        if m.get("penales_local") is not None:
+            score += 25
+        gl = int(float(m.get("goles_local") or 0))
+        gv = int(float(m.get("goles_visitante") or 0))
+        tot_g = gl + gv
+        # Prefer close high-scoring games or big finals over routine walkovers
+        if bool(m.get("es_resultado_oficial")):
+            score -= 40
+        return (-score, -tot_g, -abs(gl - gv), str(m.get("id_partido") or ""))
+
+    matches_cand_by_md: dict[str, list[tuple[tuple[int, int, int, str], int, dict[str, Any]]]] = defaultdict(list)
+    for m in ctx.pipe.partidos_df:
+        pid = m.get("id_partido")
+        if pid is None or str(pid) not in ctx.generated_match_ids:
+            continue
+        if bool(m.get("es_programado")) or (bool(m.get("es_cancelado")) and not bool(m.get("es_resultado_oficial"))):
+            continue
+        if m.get("goles_local") is None or m.get("goles_visitante") is None:
+            continue
+        f_s = str(m.get("fecha") or "").strip()
+        if len(f_s) != 10 or f_s[2] != "." or f_s[5] != ".":
+            continue
+        try:
+            dd = int(f_s[0:2])
+            mm = int(f_s[3:5])
+            yy = int(f_s[6:10])
+        except ValueError:
+            continue
+        if not (1 <= mm <= 12 and 1 <= dd <= 31 and yy >= 2000):
+            continue
+        md_key = f"{mm:02d}-{dd:02d}"
+        matches_cand_by_md[md_key].append((_match_notability(m), yy, m))
+
+    matches_by_md: dict[str, list[list[Any]]] = {}
+    match_count = 0
+    for md_key in sorted(matches_cand_by_md.keys()):
+        cands = sorted(matches_cand_by_md[md_key], key=lambda item: (item[0], -item[1]))[:6]
+        rows_out: list[list[Any]] = []
+        for _rank, yy, m in cands:
+            cn = str(m.get("competicion_nombre") or "")
+            ct = str(m.get("competicion_temporada") or "")
+            loc_mk = str(m.get("local") or "")
+            vis_mk = str(m.get("visitante") or "")
+            # Ensure club continuity lookup stays valid if needed
+            _ = resolver_club_canonico(loc_mk, continuity)
+            pl = int(float(m["penales_local"])) if m.get("penales_local") is not None else None
+            pv = int(float(m["penales_visitante"])) if m.get("penales_visitante") is not None else None
+            rows_out.append(
+                [
+                    str(m["id_partido"]),
+                    yy,
+                    _get_comp_idx(cn, ct),
+                    _get_club_idx(loc_mk),
+                    _get_club_idx(vis_mk),
+                    int(float(m["goles_local"])),
+                    int(float(m["goles_visitante"])),
+                    1 if bool(m.get("es_resultado_oficial")) else 0,
+                    pl,
+                    pv,
+                ]
+            )
+        if rows_out:
+            matches_by_md[md_key] = rows_out
+            match_count += len(rows_out)
+
+    today_payload = {
+        "v": 1,
+        "clubs": clubs_table,
+        "comps": comps_table,
+        "b": {k: birthdays_by_md[k] for k in sorted(birthdays_by_md.keys())},
+        "m": matches_by_md,
+    }
+    (assets_dir / "today.json").write_bytes(
+        (json_dumps_safe(today_payload) + "\n").encode("utf-8")
+    )
+    return {"birthdays": bday_count, "matches": match_count, "days": len(set(birthdays_by_md) | set(matches_by_md))}
