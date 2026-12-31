@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id_partido": 9950256,
+  "reason": "After match bookings",
+  "base_payload_hash": "sha256:41158feae514c48ea94a482fcc445c8b40e5c7aa63a44278dbe43d0f06cd3381",
+  "cards": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Хава Мустафа",
+        "tipo": "Roja",
+        "minuto": "AM",
+        "dorsal": 99
+      },
+      {
+        "side": "V",
+        "jugadora": "Драгана Костова",
+        "tipo": "Amarilla",
+        "minuto": "AM",
+        "dorsal": 14
+      },
+      {
+        "side": "V",
+        "jugadora": "Туане Фрагосо",
+        "tipo": "Amarilla",
+        "minuto": "75",
+        "dorsal": 28
+      }
+    ]
+  }
+}
