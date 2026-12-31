@@ -2059,6 +2059,96 @@ function drawPlayerStorySnapshot(ctx, W, H, data) {
     }
 }
 
+function drawPlayerSeasonStorySnapshot(ctx, W, H, data) {
+    var shell = drawStoryShell(ctx, W, H, data.playerName || data.title, data.subtitle, data.theme);
+    var card = shell.card;
+    var ACCENT = shell.ACCENT;
+    var TEXT = shell.TEXT;
+    var MUTED = shell.MUTED;
+    var PANEL = shell.PANEL;
+    var BORDER = shell.BORDER;
+
+    // Season badge pill (e.g. TEMPORADA 26/27)
+    var pillY = data.subtitle ? 344 : 306;
+    var pillW = 360;
+    var pillH = 52;
+    drawStoryPanel(ctx, W / 2 - pillW / 2, pillY - pillH / 2, pillW, pillH, 26, '#fdf2f2', '#f1c4c2');
+    snapshotText(ctx, String(data.seasonBadge || '').toUpperCase(), W / 2, pillY, pillW - 36, 26, '600', ACCENT, 'center', 'middle', 0.02);
+
+    // Season club crest(s)
+    var logos = (data.clubLogos || []).filter(Boolean);
+    var crestY = 482;
+    if (logos.length <= 1) {
+      drawStoryCrestTile(ctx, logos[0] || null, W / 2, crestY, 160, 28, BORDER);
+    } else {
+      var tileS = logos.length >= 4 ? 108 : 128;
+      var tileGap = 20;
+      var totW = logos.length * tileS + (logos.length - 1) * tileGap;
+      var sx = (W - totW) / 2 + tileS / 2;
+      for (var li = 0; li < logos.length; li++) {
+        drawStoryCrestTile(ctx, logos[li], sx + li * (tileS + tileGap), crestY, tileS, 24, BORDER);
+      }
+    }
+
+    var clubY = 598;
+    if (data.clubLine) {
+      snapshotText(ctx, data.clubLine, W / 2, clubY, card.w - 140, 36, '600', TEXT, 'center', 'middle', -0.02);
+    }
+
+    // Subtle divider
+    var divY = 640;
+    ctx.fillStyle = BORDER;
+    ctx.fillRect(card.x + 86, divY, card.w - 172, 2);
+
+    // 2x3 Season KPI grid
+    var kpis = data.kpis || [];
+    var gridX = card.x + 64;
+    var gridW = card.w - 128;
+    var cols = 2;
+    var gapX = 24;
+    var gapY = 20;
+    var boxW = (gridW - gapX) / cols;
+    var boxH = 172;
+    var startY = divY + 32;
+
+    for (var i = 0; i < Math.min(6, kpis.length); i++) {
+      var col = i % cols;
+      var row = Math.floor(i / cols);
+      var bx = gridX + col * (boxW + gapX);
+      var by = startY + row * (boxH + gapY);
+
+      drawStoryPanel(ctx, bx, by, boxW, boxH, 24, PANEL, BORDER);
+
+      var valColor = kpis[i].accent ? ACCENT : TEXT;
+      snapshotText(ctx, String(kpis[i].value), bx + boxW / 2, by + 72, boxW - 40, 68, '600', valColor, 'center', 'middle', -0.02);
+      snapshotText(ctx, String(kpis[i].label || '').toUpperCase(), bx + boxW / 2, by + 130, boxW - 36, 23, '600', MUTED, 'center', 'middle', 0.01);
+    }
+
+    // Competition breakdown list for this season (1-4 rows)
+    var comps = (data.comps || []).slice(0, 4);
+    if (comps.length > 0) {
+      var bandTop = startY + 3 * (boxH + gapY) + 26; // ~1254
+      var bandBottom = 1696;
+      var rowH = 92;
+      var rowGap = 16;
+      var blockH = comps.length * rowH + (comps.length - 1) * rowGap;
+      var ry = bandTop + Math.max(0, Math.floor((bandBottom - bandTop - blockH) / 2));
+
+      for (var ci = 0; ci < comps.length; ci++) {
+        var c = comps[ci];
+        drawStoryPanel(ctx, gridX, ry, gridW, rowH, 20, PANEL, BORDER);
+        var hasRightClub = Boolean(c.clubTag);
+        var nameMaxW = hasRightClub ? gridW - 300 : gridW - 56;
+        snapshotText(ctx, c.name || '', gridX + 28, ry + 32, nameMaxW, 27, '600', TEXT, 'left', 'middle', -0.01);
+        if (hasRightClub) {
+          snapshotText(ctx, c.clubTag, gridX + gridW - 28, ry + 32, 240, 22, '600', MUTED, 'right', 'middle', -0.01);
+        }
+        snapshotText(ctx, c.statsLine || '', gridX + 28, ry + 66, gridW - 56, 24, '400', MUTED, 'left', 'middle', 0);
+        ry += rowH + rowGap;
+      }
+    }
+}
+
 function drawPlayerCompareStorySnapshot(ctx, W, H, data) {
     var shell = drawStoryShell(ctx, W, H, data.title, data.subtitle, data.theme);
     var card = shell.card;
@@ -2345,6 +2435,97 @@ async function sharePlayerStorySnapshot() {
     }
 }
 
+async function sharePlayerSeasonSnapshot(seasonKey, btn) {
+    const dataEl = document.getElementById('player-snapshot-data');
+    if (!dataEl || !seasonKey) return;
+    const snap = JSON.parse(dataEl.textContent);
+    const sData = snap.seasons && snap.seasons[seasonKey];
+    if (!sData) return;
+    const lang = _snapLang();
+    if (btn) {
+      btn.disabled = true;
+      btn.dataset.originalHtml = btn.innerHTML;
+      btn.textContent = '\u23F3';
+    }
+    try {
+      await ensureRubikFont();
+      const W = 1080, H = 1920;
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      const pick = (obj, fb) => (obj && (obj[lang] || obj.mk || obj.en)) || fb || '';
+      const tr = snap.translations || {};
+
+      const clubs = sData.clubs || [];
+      const clubLogos = await Promise.all(
+        clubs.map((c) => (c.logo ? loadRankingSnapshotLogo(c.logo) : Promise.resolve(null)))
+      );
+
+      const playerName = pick(snap.names, snap.id);
+      const posName = pick(snap.position, '');
+      const seasonLbl = pick(tr.season, 'Season');
+      const seasonBadge = `${seasonLbl} ${sData.season || seasonKey}`;
+      const clubLine = clubs.map((c) => pick(c.names, '')).filter(Boolean).join(' / ');
+      const fmtSp = (n) => {
+        const v = Math.round(Number(n) || 0);
+        return Math.abs(v) >= 10000 ? String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : String(v);
+      };
+
+      const kpis = sData.use_gk
+        ? [
+            { value: sData.apps, label: pick(tr.apps, 'Matches'), accent: false },
+            { value: sData.starts, label: pick(tr.starts, 'Starts'), accent: false },
+            { value: sData.gk_cs, label: pick(tr.clean_sheets, 'Clean sheets'), accent: true },
+            { value: sData.gk_ga, label: pick(tr.goals_conceded, 'Conceded'), accent: false },
+            { value: fmtSp(sData.minutes), label: pick(tr.minutes, 'Minutes'), accent: false },
+            { value: `${sData.yellows} / ${sData.reds}`, label: pick(tr.cards, 'Cards'), accent: false }
+          ]
+        : [
+            { value: sData.apps, label: pick(tr.apps, 'Matches'), accent: false },
+            { value: sData.starts, label: pick(tr.starts, 'Starts'), accent: false },
+            { value: sData.goals, label: pick(tr.goals, 'Goals'), accent: true },
+            { value: fmtSp(sData.minutes), label: pick(tr.minutes, 'Minutes'), accent: false },
+            { value: sData.apps > 0 && sData.minutes > 0 ? ((sData.goals / sData.minutes) * 90).toFixed(2) : '0.00', label: pick(tr.goals90, 'Goals / 90'), accent: true },
+            { value: `${sData.yellows} / ${sData.reds}`, label: pick(tr.cards, 'Cards'), accent: false }
+          ];
+
+      const multiClub = clubs.length > 1;
+      const minWord = pick(tr.min_unit, 'min').toLowerCase();
+      const comps = (sData.comps || []).map((c) => {
+        const appsW = (c.played === 1 ? pick(tr.apps_sg, 'match') : pick(tr.apps_pl, 'matches')).toLowerCase();
+        const midMetric = (sData.use_gk && c.gk_cs !== null && c.gk_cs !== undefined)
+          ? `${c.gk_cs} ${(c.gk_cs === 1 ? pick(tr.cs_sg, 'clean sheet') : pick(tr.cs_pl, 'clean sheets')).toLowerCase()}`
+          : `${c.goals} ${(c.goals === 1 ? pick(tr.goals_sg, 'goal') : pick(tr.goals_pl, 'goals')).toLowerCase()}`;
+        return {
+          name: pick(c.names, ''),
+          clubTag: multiClub ? pick(c.club, '') : '',
+          statsLine: `${c.played} ${appsW}  ·  ${midMetric}  ·  ${fmtSp(c.minutes)} ${minWord}`
+        };
+      });
+
+      drawPlayerSeasonStorySnapshot(ctx, W, H, {
+        title: playerName,
+        subtitle: posName,
+        playerName: playerName,
+        seasonBadge: seasonBadge,
+        clubLine: clubLine,
+        clubLogos: clubLogos,
+        kpis: kpis,
+        comps: comps,
+        theme: null
+      });
+      const safeSeason = String(seasonKey).replace(/[^a-zA-Z0-9]+/g, '-');
+      await deliverSnapshotCanvas(canvas, `${snap.id || 'player'}_${safeSeason}_${lang}.png`, `${playerName} (${seasonKey})`);
+    } catch (e) {
+      console.error('Player season snapshot failed:', e);
+    } finally {
+      if (btn && btn.dataset.originalHtml) {
+        btn.innerHTML = btn.dataset.originalHtml;
+        btn.disabled = false;
+      }
+    }
+}
+
 async function sharePlayerCompareStorySnapshot(payload) {
     if (!payload) return;
     const lang = _snapLang();
@@ -2433,6 +2614,7 @@ window.zfSnapshots = {
   shareGoalkeepersSnapshot,
   shareStandingsSnapshot,
   sharePlayerStorySnapshot,
+  sharePlayerSeasonSnapshot,
   sharePlayerCompareStorySnapshot,
   shareClubH2HStorySnapshot,
 };

@@ -104,6 +104,12 @@ document.addEventListener('DOMContentLoaded', function() {
     if (playerStoryBtn) {
       playerStoryBtn.addEventListener('click', () => runSnapshotAction('sharePlayerStorySnapshot', playerStoryBtn));
     }
+    document.querySelectorAll('.season-story-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const seasonKey = btn.dataset.season || '';
+        if (seasonKey) runSnapshotAction('sharePlayerSeasonSnapshot', btn, seasonKey, btn);
+      });
+    });
   }
   if (document.getElementById('match-snapshot-data')) {
     const matchShareBtn = document.getElementById('mp-share-btn');

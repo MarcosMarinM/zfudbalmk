@@ -893,6 +893,9 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
                 '<div class="tab-nav">'
                 f'<button class="tab-button active" data-season-id="{escape_html_attr(season_id_safe)}" data-tab-target="stats">{t_html(ctx, "tab_stats")}</button>'
                 f'<button class="tab-button" data-season-id="{escape_html_attr(season_id_safe)}" data-tab-target="matches">{t_html(ctx, "tab_matches")}</button>'
+                f'<button type="button" class="player-contribute-btn zf-action-btn season-story-btn" data-season="{escape_html_attr(s_name)}">'
+                f'{_STORY_SVG}<span>{t_html(ctx, "share_story_btn")}</span>'
+                "</button>"
                 "</div>"
                 f'<div id="stats-{escape_html_attr(season_id_safe)}" class="tab-panel active">{stats_tab}</div>'
                 f'<div id="matches-{escape_html_attr(season_id_safe)}" class="tab-panel">{matches_tab}</div>'
@@ -991,6 +994,88 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         pk = f"position_{pos_val}"
         pos_map_story = {lg: textos.get(lg, {}).get(pk) or str(pos_val) for lg in langs}
 
+    # Per-season breakdown for season summary image cards
+    gk_by_comp_temp_snap: dict[tuple[str, str], dict[str, Any]] = {}
+    for gkr in gk_player_comp:
+        k_gk = (str(gkr.get("competicion_nombre") or ""), str(gkr.get("competicion_temporada") or ""))
+        if k_gk not in gk_by_comp_temp_snap:
+            gk_by_comp_temp_snap[k_gk] = gkr
+
+    def _strip_season_suffix(full_nm: str, seas_str: str) -> str:
+        s = full_nm.strip()
+        if seas_str:
+            s2 = re.sub(rf"\s+(?:20)?{re.escape(seas_str)}$", "", s).strip()
+            if s2:
+                return s2
+        return s
+
+    seasons_snap: dict[str, dict[str, Any]] = {}
+    season_order_snap: list[str] = []
+    for r in player_career:
+        ct = str(r.get("competicion_temporada") or "")
+        if ct and ct not in seasons_snap:
+            seasons_snap[ct] = {}
+            season_order_snap.append(ct)
+    for ct in season_order_snap:
+        s_rows = [r for r in player_career if str(r.get("competicion_temporada") or "") == ct]
+        s_clubs_list: list[dict[str, Any]] = []
+        seen_s_clubs: set[str] = set()
+        s_comps_list: list[dict[str, Any]] = []
+        s_gk_ga = 0
+        s_gk_cs = 0
+        s_has_gk = False
+        for sr in s_rows:
+            cn = str(sr.get("competicion_nombre") or "")
+            eq = str(sr.get("equipo") or "").strip()
+            if eq and eq != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" and eq not in seen_s_clubs:
+                seen_s_clubs.add(eq)
+                s_clubs_list.append(
+                    {
+                        "names": {lg: get_entity_name(ctx, eq, lg) for lg in langs},
+                        "logo": get_club_logo_path(ctx, eq, size="lg"),
+                    }
+                )
+            comp_ref = ctx.comp_by_name_season.get((cn, ct))
+            gk_m = gk_by_comp_temp_snap.get((cn, ct))
+            ga_val = int(gk_m.get("GA") or 0) if (gk_m is not None and gk_m.get("GA") is not None) else None
+            cs_val = int(gk_m.get("CS") or 0) if (gk_m is not None and gk_m.get("CS") is not None) else None
+            if ga_val is not None or cs_val is not None:
+                s_has_gk = True
+                s_gk_ga += ga_val or 0
+                s_gk_cs += cs_val or 0
+            s_comps_list.append(
+                {
+                    "names": {
+                        lg: _strip_season_suffix(str(comp_ref.get(f"nombre_completo_{lg}") or cn), ct)
+                        if comp_ref is not None
+                        else cn
+                        for lg in langs
+                    },
+                    "club": {lg: get_entity_name(ctx, eq, lg) for lg in langs} if eq else {},
+                    "played": int(sr.get("Played") or 0),
+                    "starter": int(sr.get("Starter") or 0),
+                    "goals": int(sr.get("Goals") or 0),
+                    "minutes": round(float(sr.get("Minutes") or 0)),
+                    "gk_ga": ga_val,
+                    "gk_cs": cs_val,
+                }
+            )
+        s_comps_list.sort(key=lambda c: (-c["played"], -c["minutes"]))
+        seasons_snap[ct] = {
+            "season": ct,
+            "use_gk": bool(use_gk_metrics and s_has_gk),
+            "apps": sum(int(sr.get("Played") or 0) for sr in s_rows),
+            "starts": sum(int(sr.get("Starter") or 0) for sr in s_rows),
+            "minutes": round(sum(float(sr.get("Minutes") or 0) for sr in s_rows)),
+            "goals": sum(int(sr.get("Goals") or 0) for sr in s_rows),
+            "yellows": sum(int(sr.get("Yellows") or 0) for sr in s_rows),
+            "reds": sum(int(sr.get("Reds") or 0) for sr in s_rows),
+            "gk_ga": s_gk_ga,
+            "gk_cs": s_gk_cs,
+            "clubs": s_clubs_list[:4],
+            "comps": s_comps_list[:4],
+        }
+
     player_snap_payload = {
         "id": id_j,
         "names": {
@@ -1018,7 +1103,9 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         "cur_goals": cur_goals_s,
         "cur_cs": cur_cs_s,
         "cur_minutes": cur_mins_s,
+        "seasons": seasons_snap,
         "translations": {
+            "season": _tr_map("player_season", "Season"),
             "apps": _tr_map("player_apps", "Matches"),
             "starts": _tr_map("player_starter", "Starts"),
             "goals": _tr_map("player_goals", "Goals"),

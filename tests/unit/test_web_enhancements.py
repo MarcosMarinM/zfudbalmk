@@ -349,3 +349,43 @@ def test_stadium_coords_minimap_and_pavel_satev_rename(tmp_path: Path) -> None:
     assert any(r["estadio_mk"] == pavel_mk for r in dicts_json["stadium_coords"])
 
 
+def test_player_season_summary_card_button_and_payload() -> None:
+    import re as _re
+
+    from zfudbalmk.site.pages_players import render_player_page
+
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+
+    # Pick a player with multiple club seasons
+    target = next(
+        pl for pl in stats.jugadoras_stats_df
+        if len({str(r.get("competicion_temporada") or "") for r in ctx.career_by_player_id.get(str(pl["id"]), []) if r.get("competicion_temporada")}) >= 2
+    )
+    html = render_player_page(ctx, target)
+    assert 'class="player-contribute-btn zf-action-btn season-story-btn"' in html
+    assert "Imagen resumen" in html
+    assert "Story (9:16)" not in html
+
+    m = _re.search(r'<script type="application/json" id="player-snapshot-data">(.*?)</script>', html, _re.DOTALL)
+    assert m is not None
+    payload = json.loads(m.group(1))
+    assert "seasons" in payload and len(payload["seasons"]) >= 2
+    assert "season" in payload["translations"]
+    sample_season = next(iter(payload["seasons"].values()))
+    assert sample_season["apps"] >= 0
+    assert isinstance(sample_season["clubs"], list)
+    assert isinstance(sample_season["comps"], list) and len(sample_season["comps"]) >= 1
+    assert "mk" in sample_season["comps"][0]["names"]
+    assert "es" in sample_season["comps"][0]["names"]
+
+
+

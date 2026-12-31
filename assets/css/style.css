@@ -787,7 +787,8 @@ html[data-theme="dark"] .pc-pitch-board { background: repeating-linear-gradient(
 .season-arrow::before { content: '\25bc'; font-size: 0.8em; color: var(--text-muted); }
 .season-content { display: none; padding: 15px; border-top: 1px solid var(--border-default); background-color: var(--bg-surface); }
 
-.tab-nav { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--border-default); }
+.tab-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--border-default); }
+.season-story-btn { margin-left: auto; margin-bottom: 6px; padding: 5px 10px; font-size: 0.78rem; }
 .tab-button { background: none; border: none; padding: 10px 16px; cursor: pointer; font-size: 0.95rem; color: var(--text-muted); font-weight: 600; border-bottom: 3px solid transparent; font-family: inherit; transition: color 0.15s ease, border-color 0.15s ease; }
 .tab-button:hover { color: var(--text-primary); }
 .tab-button.active { color: var(--accent-strong); border-bottom-color: var(--accent-strong); }
@@ -4660,6 +4661,7 @@ a.mp-prev-h2h-row:hover {
   .player-contribute-inline,
   .player-compare-box,
   .player-action-bar,
+  .season-story-btn,
   .cal-sub-wrap,
   .h2h-story-btn,
   .directory-toolbar,
