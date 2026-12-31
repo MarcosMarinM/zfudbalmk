@@ -115,6 +115,13 @@ class SanctionEntry:
 
 
 @dataclass(frozen=True)
+class HealthIgnoredEntry:
+    id_partido: str
+    kind: str  # "cards" | "goals" | "all"
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class Dictionaries:
     """Complete bundle of loaded configuration dictionaries from the repository root."""
 

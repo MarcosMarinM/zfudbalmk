@@ -49,7 +49,7 @@ def _card_item_to_dict(mid: str, pi: dict[str, Any], item: CardItem) -> dict[str
         "jugadora": item.jugadora,
         "equipo": item.equipo or _side_team(pi, item.side),
         "dorsal": item.dorsal,
-        "minuto": parse_override_minute(item.minuto),
+        "minuto": parse_override_minute(item.minuto, allow_after_match=True),
         "tipo": item.tipo,
         "motivo": None,
     }
@@ -184,7 +184,7 @@ def _apply_match_override(rec: dict[str, Any], ov: MatchOverride) -> dict[str, A
             cards = list(rec.get("tarjetas") or [])
             for rk in ov.cards.remove:
                 tname = _side_team(pi, rk.side)
-                m_int = parse_override_minute(rk.minuto)
+                m_int = parse_override_minute(rk.minuto, allow_after_match=True)
                 cards = [
                     c
                     for c in cards
@@ -200,7 +200,7 @@ def _apply_match_override(rec: dict[str, Any], ov: MatchOverride) -> dict[str, A
                 ]
             for uk in ov.cards.update:
                 tname = _side_team(pi, uk.side)
-                m_int = parse_override_minute(uk.minuto)
+                m_int = parse_override_minute(uk.minuto, allow_after_match=True)
                 for c in cards:
                     if _matches_event_key(
                         c,
@@ -213,7 +213,7 @@ def _apply_match_override(rec: dict[str, Any], ov: MatchOverride) -> dict[str, A
                         if uk.new_jugadora is not None:
                             c["jugadora"] = uk.new_jugadora
                         if uk.new_minuto is not None:
-                            c["minuto"] = parse_override_minute(uk.new_minuto)
+                            c["minuto"] = parse_override_minute(uk.new_minuto, allow_after_match=True)
                         if uk.new_dorsal is not None:
                             c["dorsal"] = uk.new_dorsal
                         if uk.new_tipo is not None:

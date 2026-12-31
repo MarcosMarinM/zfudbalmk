@@ -31,12 +31,14 @@ from .models import (
     CompetitionDisambRule,
     CountryCodeEntry,
     Dictionaries,
+    HealthIgnoredEntry,
     OfficialResultEntry,
     PenaltyResultEntry,
     RefereeNoteEntry,
     SanctionEntry,
 )
 from .writers import (
+    VALID_HEALTH_IGNORE_KINDS,
     VALID_PERSON_LINK_PAIR_TYPES,
     CancelledCompetitionsFile,
     CancelledMatchesFile,
@@ -45,6 +47,7 @@ from .writers import (
     ConversionsFile,
     EntityCorrectionsFile,
     GradoviFile,
+    HealthIgnoredFile,
     NameCorrectionsFile,
     OfficialResultsFile,
     PenaltyResultsFile,
@@ -56,6 +59,7 @@ from .writers import (
 )
 
 __all__ = [
+    "VALID_HEALTH_IGNORE_KINDS",
     "VALID_PERSON_LINK_PAIR_TYPES",
     "CancelledCompetitionsFile",
     "CancelledMatchRule",
@@ -73,6 +77,8 @@ __all__ = [
     "Dictionaries",
     "EntityCorrectionsFile",
     "GradoviFile",
+    "HealthIgnoredEntry",
+    "HealthIgnoredFile",
     "NameCorrectionsFile",
     "OfficialResultEntry",
     "OfficialResultsFile",

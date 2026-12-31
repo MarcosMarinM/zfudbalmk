@@ -107,13 +107,16 @@
       dorsal: toOptInt(g.dorsal),
       tipo: ["Normal", "Penal", "Autogol"].includes(g.tipo) ? g.tipo : "Normal",
     }));
-    base.cards = (src.cards || []).map((c) => ({
-      side: c.side === "V" ? "V" : "L",
-      jugadora: cleanStr(c.jugadora),
-      minuto: cleanStr(c.minuto),
-      dorsal: toOptInt(c.dorsal),
-      tipo: ["Amarilla", "Roja", "Doble Amarilla"].includes(c.tipo) ? c.tipo : "Amarilla",
-    }));
+    base.cards = (src.cards || []).map((c) => {
+      const mRaw = cleanStr(c.minuto);
+      return {
+        side: c.side === "V" ? "V" : "L",
+        jugadora: cleanStr(c.jugadora),
+        minuto: mRaw.toUpperCase() === "AM" ? "AM" : mRaw,
+        dorsal: toOptInt(c.dorsal),
+        tipo: ["Amarilla", "Roja", "Doble Amarilla"].includes(c.tipo) ? c.tipo : "Amarilla",
+      };
+    });
     base.lineups = (src.lineups || []).map((l) => ({
       side: l.side === "V" ? "V" : "L",
       nombre: cleanStr(l.nombre),
@@ -150,7 +153,8 @@
 
   function _cleanCardItem(c) {
     const out = { side: c.side, jugadora: cleanStr(c.jugadora), tipo: c.tipo || "Amarilla" };
-    if (cleanStr(c.minuto)) out.minuto = cleanStr(c.minuto);
+    const m = cleanStr(c.minuto);
+    if (m) out.minuto = m.toUpperCase() === "AM" ? "AM" : m;
     if (toOptInt(c.dorsal) !== null) out.dorsal = toOptInt(c.dorsal);
     return out;
   }
@@ -593,11 +597,18 @@
         placeholder: "Nombre de la jugadora",
         class: "ed-input-name",
       });
+      const isAm = cleanStr(c.minuto).toUpperCase() === "AM";
       const inpMin = _el("input", {
         type: "text",
-        value: c.minuto || "",
-        placeholder: "55 o 90+1",
+        value: isAm ? "AM" : c.minuto || "",
+        placeholder: "55, 90+1 o AM",
         class: "ed-input-xs",
+      });
+      const btnAm = _el("button", {
+        type: "button",
+        class: `btn btn-sm btn-am${isAm ? " is-active" : ""}`,
+        text: "AM",
+        title: "Después del partido (After Match)",
       });
       const inpDorsal = _el("input", {
         type: "number",
@@ -630,7 +641,16 @@
         onChange();
       });
       inpMin.addEventListener("input", () => {
-        c.minuto = inpMin.value;
+        const val = inpMin.value.trim();
+        c.minuto = val.toUpperCase() === "AM" ? "AM" : inpMin.value;
+        btnAm.classList.toggle("is-active", val.toUpperCase() === "AM");
+        onChange();
+      });
+      btnAm.addEventListener("click", () => {
+        const active = cleanStr(c.minuto).toUpperCase() === "AM";
+        c.minuto = active ? "" : "AM";
+        inpMin.value = c.minuto;
+        btnAm.classList.toggle("is-active", !active);
         onChange();
       });
       inpDorsal.addEventListener("input", () => {
@@ -653,7 +673,7 @@
         _el("tr", null, [
           _el("td", null, [selSide]),
           _el("td", null, [inpPlayer]),
-          _el("td", null, [inpMin]),
+          _el("td", null, [_el("div", { class: "ed-min-wrap" }, [inpMin, btnAm])]),
           _el("td", null, [inpDorsal]),
           _el("td", null, [selTipo]),
           _el("td", null, [btnDel]),

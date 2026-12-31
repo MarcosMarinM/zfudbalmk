@@ -7,7 +7,7 @@ from typing import Any
 
 from ..dictionaries import Dictionaries, aplicar_club_continuity_valor
 from ..text.collation import uca_root_sort_key
-from ..text.minutes import minuto_jugado_descanso
+from ..text.minutes import is_after_match_minute, minuto_jugado_descanso
 from ..text.names import normalize_for_join, reordenar_nombre_idempotente, str_squish
 from ..text.slug import generar_id_seguro
 from ..text.translit import cyr_to_lat_diacritics, is_latin, latin_to_cyrillic_pipeline
@@ -513,7 +513,12 @@ def compute_minutes_and_attach(
 
             red_min_by_match_player: dict[tuple[str, str], float] = {}
             for t in tarjetas_df:
-                if t.get("tipo") == "Roja" and t.get("id") and t.get("minuto") is not None:
+                if (
+                    t.get("tipo") == "Roja"
+                    and t.get("id")
+                    and t.get("minuto") is not None
+                    and not is_after_match_minute(t.get("minuto"))
+                ):
                     red_min_by_match_player[(t["id_partido"], str(t["id"]))] = float(t["minuto"])
 
             for ap in apariciones:

@@ -36,6 +36,7 @@ async function testRoundTripAllSixTxtFiles() {
     ["entity_corrections.txt", S.parseEntityCorrections, S.renderEntityCorrections],
     ["rangos_ids.txt", S.parseRangosIds, S.renderRangosIds],
     ["stadium_coords.txt", S.parseStadiumCoords, S.renderStadiumCoords],
+    ["health_ignored.txt", S.parseHealthIgnored, S.renderHealthIgnored],
   ];
   for (const [fname, parseFn, renderFn] of cases) {
     const raw = fs.readFileSync(path.join(REPO_ROOT, fname), "utf8");
@@ -129,6 +130,31 @@ async function testRoundTripAllSixTxtFiles() {
     id_partido: "200",
   });
   assert.equal(rnDeleted, '100,"Оригинал"\n');
+
+  // health_ignored.txt: create from null, batch upsert, update reason, delete
+  const hiCreated = S.applyIntentToText("health_ignored.txt", null, {
+    op: "upsert",
+    id_partido: "9950256",
+    kind: "cards",
+    reason: "Pos-partido",
+  });
+  assert.equal(hiCreated, 'id_partido,kind,reason\n9950256,cards,"Pos-partido"\n');
+  const hiSecond = S.applyIntentToText("health_ignored.txt", hiCreated, {
+    op: "upsert",
+    id_partido: "8613597",
+    kind: "cards",
+    reason: "Pos-partido",
+  });
+  assert.equal(
+    hiSecond,
+    'id_partido,kind,reason\n9950256,cards,"Pos-partido"\n8613597,cards,"Pos-partido"\n'
+  );
+  const hiRestored = S.applyIntentToText("health_ignored.txt", hiSecond, {
+    op: "delete",
+    id_partido: "9950256",
+    kind: "cards",
+  });
+  assert.equal(hiRestored, 'id_partido,kind,reason\n8613597,cards,"Pos-partido"\n');
 }
 
 async function testValidators() {
@@ -186,6 +212,37 @@ async function testValidators() {
   });
   assert.equal(ovWarn.ok, true);
   assert.equal(ovWarn.warnings.length, 1);
+
+  // After-match ("AM") minute accepted for cards and rejected for goals
+  const ovAmCard = V.validateMatchOverride({
+    schema: 1,
+    id_partido: 9950256,
+    reason: "Post-match card",
+    cards: {
+      mode: "replace",
+      items: [{ side: "L", jugadora: "Хава Мустафа", minuto: "AM", tipo: "Roja" }],
+    },
+  });
+  assert.equal(ovAmCard.ok, true);
+
+  const ovAmGoal = V.validateMatchOverride({
+    schema: 1,
+    id_partido: 9950256,
+    reason: "Invalid AM goal",
+    goals: {
+      mode: "replace",
+      items: [{ side: "L", jugadora: "A", minuto: "AM", tipo: "Normal" }],
+    },
+  });
+  assert.equal(ovAmGoal.ok, false);
+
+  const builtAm = Editor.buildMatchOverridePayload({
+    id_partido: 9950256,
+    reason: "Post-match card",
+    initial: { cards: [{ side: "L", jugadora: "Хава Мустафа", minuto: "", dorsal: 7, tipo: "Roja" }] },
+    current: { cards: [{ side: "L", jugadora: "Хава Мустафа", minuto: "am", dorsal: 7, tipo: "Roja" }] },
+  });
+  assert.equal(builtAm.payload.cards.items[0].minuto, "AM");
 
   // Manual match ID < 900000000 rejected
   const mmBad = V.validateManualMatch({

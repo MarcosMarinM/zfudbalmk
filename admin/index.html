@@ -585,7 +585,10 @@
         <div class="section-card">
           <div class="health-section-head">
             <h3>Actas con goles o tarjetas sin minuto</h3>
-            <span id="health-anomalies-count" class="muted"></span>
+            <div class="row-inline">
+              <button type="button" id="btn-health-ignore-all-cards" class="btn btn-sm hidden">Marcar todas como pos-partido</button>
+              <span id="health-anomalies-count" class="muted"></span>
+            </div>
           </div>
           <div class="table-wrap">
             <table>
@@ -603,6 +606,25 @@
               <tbody id="health-anomalies-tbody"></tbody>
             </table>
           </div>
+          <details id="health-ignored-details" class="note-i18n-details hidden">
+            <summary>Avisos marcados como pos-partido / ignorados (<span id="health-ignored-count">0</span>)</summary>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Temp.</th>
+                    <th>Competición</th>
+                    <th>Partido</th>
+                    <th>Incidencia</th>
+                    <th>Motivo</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="health-ignored-tbody"></tbody>
+              </table>
+            </div>
+          </details>
         </div>
 
         <!-- B. Jugadoras activas de Primera con ficha incompleta -->

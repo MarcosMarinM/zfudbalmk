@@ -986,7 +986,9 @@
       {
         label: "Actas con eventos sin minuto",
         val: String(s.anomaly_matches_count || 0),
-        sub: `${s.missing_minute_goals || 0} goles · ${s.missing_minute_cards || 0} tarjetas`,
+        sub:
+          `${s.missing_minute_goals || 0} goles · ${s.missing_minute_cards || 0} tarjetas` +
+          ((s.ignored_anomalies_count || 0) > 0 ? ` · ${s.ignored_anomalies_count} pos-partido` : ""),
         warn: (s.anomaly_matches_count || 0) > 0,
       },
       {
@@ -1009,12 +1011,18 @@
     // A. Event anomalies table
     const anBody = $("health-anomalies-tbody");
     const anCount = $("health-anomalies-count");
+    const btnIgnoreAllCards = $("btn-health-ignore-all-cards");
     const anomalies = dh.event_anomalies || [];
+    const cardOnlyAnomalies = anomalies.filter((a) => (a.cards_no_min || 0) > 0 && (a.goals_no_min || 0) === 0);
     if (anCount) anCount.textContent = `${anomalies.length} actas`;
+    if (btnIgnoreAllCards) {
+      btnIgnoreAllCards.classList.toggle("hidden", cardOnlyAnomalies.length < 2);
+      btnIgnoreAllCards.textContent = `Marcar las ${cardOnlyAnomalies.length} de tarjetas como pos-partido`;
+    }
     clearNode(anBody);
     if (anomalies.length === 0) {
       anBody.appendChild(
-        el("tr", null, [el("td", { colspan: "7", class: "muted", text: "Sin actas con goles o tarjetas sin minuto." })])
+        el("tr", null, [el("td", { colspan: "7", class: "muted", text: "Sin actas pendientes con goles o tarjetas sin minuto." })])
       );
     } else {
       for (const a of anomalies) {
@@ -1030,9 +1038,44 @@
           const matchSum = idxRows.find((m) => String(m.id_partido) === String(a.id_partido));
           if (matchSum) {
             await openMatchModal(matchSum);
+            if ((a.cards_no_min || 0) > 0 && (a.goals_no_min || 0) === 0) {
+              switchMatchSubtab("cards");
+            } else if ((a.goals_no_min || 0) > 0 && (a.cards_no_min || 0) === 0) {
+              switchMatchSubtab("goals");
+            }
           } else {
             showBanner(`No se encontró el partido #${a.id_partido} en el índice de ${a.season}.`, "warn");
           }
+        });
+        const isCardOnly = (a.cards_no_min || 0) > 0 && (a.goals_no_min || 0) === 0;
+        const ignKind = isCardOnly ? "cards" : (a.cards_no_min || 0) === 0 ? "goals" : "all";
+        const ignReason = isCardOnly ? "Pos-partido" : "Sin minuto en FFM";
+        const btnDismiss = el("button", {
+          type: "button",
+          class: "btn btn-sm",
+          text: isCardOnly ? "Pos-partido" : "Ignorar aviso",
+          title: isCardOnly
+            ? "Marcar como tarjeta pos-partido para ocultar esta notificación"
+            : "Ocultar esta notificación de Salud de datos",
+        });
+        btnDismiss.addEventListener("click", () => {
+          prepareCommit(
+            [
+              {
+                path: "health_ignored.txt",
+                intent: {
+                  op: "upsert",
+                  id_partido: String(a.id_partido),
+                  kind: ignKind,
+                  reason: ignReason,
+                },
+              },
+            ],
+            isCardOnly
+              ? `admin: mark match ${a.id_partido} missing-minute cards as post-match`
+              : `admin: dismiss missing-minute alert for match ${a.id_partido}`,
+            { ok: true, errors: [], warnings: [] }
+          );
         });
         anBody.appendChild(
           el("tr", null, [
@@ -1042,7 +1085,47 @@
             el("td", { text: a.fecha || "-" }),
             el("td", { text: `${a.local} – ${a.visitante}` }),
             el("td", { text: parts.join(" · ") }),
-            el("td", null, [btnEdit]),
+            el("td", { class: "row-inline" }, [btnEdit, btnDismiss]),
+          ])
+        );
+      }
+    }
+
+    // A.bis Ignored / post-match dismissed anomalies
+    const ignDetails = $("health-ignored-details");
+    const ignCount = $("health-ignored-count");
+    const ignBody = $("health-ignored-tbody");
+    const ignored = dh.ignored_anomalies || [];
+    if (ignCount) ignCount.textContent = String(ignored.length);
+    if (ignDetails) ignDetails.classList.toggle("hidden", ignored.length === 0);
+    if (ignBody) {
+      clearNode(ignBody);
+      for (const ig of ignored) {
+        const parts = [];
+        if (ig.goals_no_min > 0) parts.push(`${ig.goals_no_min} gol(es)`);
+        if (ig.cards_no_min > 0) parts.push(`${ig.cards_no_min} tarjeta(s)`);
+        const btnRestore = el("button", { type: "button", class: "btn btn-sm", text: "Restaurar" });
+        btnRestore.addEventListener("click", () => {
+          prepareCommit(
+            [
+              {
+                path: "health_ignored.txt",
+                intent: { op: "delete", id_partido: String(ig.id_partido), kind: ig.kind },
+              },
+            ],
+            `admin: restore data health alert for match ${ig.id_partido}`,
+            { ok: true, errors: [], warnings: [] }
+          );
+        });
+        ignBody.appendChild(
+          el("tr", null, [
+            el("td", { class: "num", text: ig.id_partido }),
+            el("td", { text: ig.season }),
+            el("td", { text: ig.comp }),
+            el("td", { text: `${ig.local} – ${ig.visitante}` }),
+            el("td", { text: parts.join(" · ") }),
+            el("td", null, [el("span", { class: "note-lang-badge", text: ig.reason || "Pos-partido" })]),
+            el("td", null, [btnRestore]),
           ])
         );
       }
@@ -1187,6 +1270,80 @@
     $("modal-commit").classList.remove("hidden");
   }
 
+  function applyHealthIgnoredOptimistically(operations) {
+    const dh = state.meta && state.meta.data_health;
+    if (!dh) return;
+    const hiOps = (operations || []).filter((o) => o.path === "health_ignored.txt");
+    if (!hiOps.length) return;
+    dh.event_anomalies = Array.isArray(dh.event_anomalies) ? dh.event_anomalies : [];
+    dh.ignored_anomalies = Array.isArray(dh.ignored_anomalies) ? dh.ignored_anomalies : [];
+
+    for (const opObj of hiOps) {
+      const it = opObj.intent || {};
+      const mid = String(it.id_partido || "").trim();
+      const kind = String(it.kind || "cards").trim().toLowerCase();
+      if (it.op === "upsert") {
+        const idx = dh.event_anomalies.findIndex((a) => String(a.id_partido) === mid);
+        if (idx !== -1) {
+          const cur = dh.event_anomalies[idx];
+          const ignG = kind === "goals" || kind === "all" ? cur.goals_no_min || 0 : 0;
+          const ignC = kind === "cards" || kind === "all" ? cur.cards_no_min || 0 : 0;
+          const remG = (cur.goals_no_min || 0) - ignG;
+          const remC = (cur.cards_no_min || 0) - ignC;
+          if (remG <= 0 && remC <= 0) {
+            dh.event_anomalies.splice(idx, 1);
+          } else {
+            dh.event_anomalies[idx] = { ...cur, goals_no_min: remG, cards_no_min: remC };
+          }
+          dh.ignored_anomalies = dh.ignored_anomalies.filter(
+            (ig) => !(String(ig.id_partido) === mid && ig.kind === kind)
+          );
+          dh.ignored_anomalies.unshift({
+            ...cur,
+            goals_no_min: ignG,
+            cards_no_min: ignC,
+            kind,
+            reason: it.reason || "Pos-partido",
+          });
+        }
+      } else if (it.op === "delete") {
+        const idx = dh.ignored_anomalies.findIndex(
+          (ig) => String(ig.id_partido) === mid && ig.kind === kind
+        );
+        if (idx !== -1) {
+          const cur = dh.ignored_anomalies.splice(idx, 1)[0];
+          const existingIdx = dh.event_anomalies.findIndex((a) => String(a.id_partido) === mid);
+          if (existingIdx !== -1) {
+            const ex = dh.event_anomalies[existingIdx];
+            dh.event_anomalies[existingIdx] = {
+              ...ex,
+              goals_no_min: (ex.goals_no_min || 0) + (cur.goals_no_min || 0),
+              cards_no_min: (ex.cards_no_min || 0) + (cur.cards_no_min || 0),
+            };
+          } else {
+            dh.event_anomalies.unshift({
+              id_partido: cur.id_partido,
+              season: cur.season,
+              season_slug: cur.season_slug,
+              comp: cur.comp,
+              fecha: cur.fecha,
+              local: cur.local,
+              visitante: cur.visitante,
+              goals_no_min: cur.goals_no_min || 0,
+              cards_no_min: cur.cards_no_min || 0,
+            });
+          }
+        }
+      }
+    }
+    dh.summary = dh.summary || {};
+    dh.summary.missing_minute_goals = dh.event_anomalies.reduce((s, a) => s + (a.goals_no_min || 0), 0);
+    dh.summary.missing_minute_cards = dh.event_anomalies.reduce((s, a) => s + (a.cards_no_min || 0), 0);
+    dh.summary.anomaly_matches_count = dh.event_anomalies.length;
+    dh.summary.ignored_anomalies_count = dh.ignored_anomalies.length;
+    renderDataHealthTab();
+  }
+
   async function executePendingCommit() {
     if (!state.pendingCommit || !state.adapter) return;
     const { operations } = state.pendingCommit;
@@ -1199,6 +1356,7 @@
       $("modal-commit").classList.add("hidden");
       $("modal-match").classList.add("hidden");
       if (res.local) {
+        applyHealthIgnoredOptimistically(operations);
         showBanner(
           `Guardado en local (${res.changedPaths.join(", ")}). Validación Pydantic OK. Pulsa «Build y previsualizar» para ver el resultado.`,
           "ok"
@@ -1206,6 +1364,7 @@
       } else if (res.noop) {
         showBanner("No hubo cambios efectivos respecto a la rama remota.", "warn");
       } else {
+        applyHealthIgnoredOptimistically(operations);
         showBanner(
           `Commit ${res.commitSha.slice(0, 7)} publicado en ${state.branch} (${res.attempts} intento/s).`,
           "ok"
@@ -1286,6 +1445,30 @@
         switchMainTab("dictionaries");
         const entTabBtn = document.querySelector('#dict-subtabs [data-dsub="entities"]');
         if (entTabBtn) entTabBtn.click();
+      });
+    }
+    const btnIgnoreAllCards = $("btn-health-ignore-all-cards");
+    if (btnIgnoreAllCards) {
+      btnIgnoreAllCards.addEventListener("click", () => {
+        const dh = state.meta && state.meta.data_health;
+        const cardOnly = ((dh && dh.event_anomalies) || []).filter(
+          (a) => (a.cards_no_min || 0) > 0 && (a.goals_no_min || 0) === 0
+        );
+        if (!cardOnly.length) return;
+        const ops = cardOnly.map((a) => ({
+          path: "health_ignored.txt",
+          intent: {
+            op: "upsert",
+            id_partido: String(a.id_partido),
+            kind: "cards",
+            reason: "Pos-partido",
+          },
+        }));
+        prepareCommit(
+          ops,
+          `admin: mark ${cardOnly.length} missing-minute card matches as post-match`,
+          { ok: true, errors: [], warnings: [] }
+        );
       });
     }
     for (const hid of ["health-pl-missing", "health-pl-search"]) {

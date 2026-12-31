@@ -30,6 +30,7 @@ from ..dictionaries import (
     ConversionsFile,
     EntityCorrectionsFile,
     GradoviFile,
+    HealthIgnoredFile,
     NameCorrectionsFile,
     OfficialResultsFile,
     PenaltyResultsFile,
@@ -44,7 +45,7 @@ from ..dictionaries.models import CancelledMatchRule
 from ..overrides import export_json_schemas, load_overrides
 from ..pipeline.models import PipelineResult
 from ..stats.models import StatsResult
-from ..text.minutes import formatear_minuto_partido
+from ..text.minutes import formatear_minuto_partido, is_after_match_minute
 from ..text.names import normalize_for_join, reordenar_nombre_idempotente, str_squish
 from ..text.slug import generar_id_seguro
 from ..text.translit import is_latin, latin_to_cyrillic_pipeline
@@ -82,6 +83,8 @@ _REFEREE_FIELD_TO_ROLE: tuple[tuple[str, str], ...] = (
 def _fmt_editor_minute(val: Any) -> str:
     if val is None or val == "":
         return ""
+    if is_after_match_minute(val):
+        return "AM"
     if isinstance(val, str):
         s = val.strip().rstrip("'")
         if not s:
@@ -469,6 +472,7 @@ def _read_current_txt_state(root_dir: Path) -> dict[str, Any]:
     cancelled_m_p = root_dir / "cancelled_matches.txt"
     cancelled_c_p = root_dir / "cancelled_competitions.txt"
     sanctions_p = root_dir / "sanctions.txt"
+    health_ign_p = root_dir / "health_ignored.txt"
 
     officials = (
         [
@@ -557,6 +561,14 @@ def _read_current_txt_state(root_dir: Path) -> dict[str, Any]:
         if sanctions_p.exists()
         else []
     )
+    health_ignored = (
+        [
+            {"id_partido": e.id_partido, "kind": e.kind, "reason": e.reason}
+            for e in HealthIgnoredFile.read(health_ign_p).entries
+        ]
+        if health_ign_p.exists()
+        else []
+    )
     return {
         "official_results": officials,
         "penalty_results": penalties,
@@ -565,6 +577,7 @@ def _read_current_txt_state(root_dir: Path) -> dict[str, Any]:
         "withdrawal_rules": withdrawal_rules,
         "cancelled_competitions": cancelled_comps,
         "sanctions": sanctions,
+        "health_ignored": health_ignored,
     }
 
 
@@ -1131,6 +1144,15 @@ def export_admin_data(
         if mid in played_match_by_id and c_row.get("minuto") is None:
             cards_no_min_by_mid[mid] += 1
 
+    health_ign_path = root_dir / "health_ignored.txt"
+    ignored_entries = HealthIgnoredFile.read(health_ign_path).entries if health_ign_path.is_file() else []
+    ignored_by_mid_kind: dict[tuple[str, str], str] = {
+        (e.id_partido, e.kind): e.reason for e in ignored_entries
+    }
+    ignored_entries_by_mid: dict[str, list[Any]] = defaultdict(list)
+    for e in ignored_entries:
+        ignored_entries_by_mid[e.id_partido].append(e)
+
     anomaly_mids = sorted(
         set(goals_no_min_by_mid.keys()) | set(cards_no_min_by_mid.keys()),
         key=lambda m_id: (
@@ -1140,22 +1162,46 @@ def export_admin_data(
         reverse=True,
     )
     event_anomalies: list[dict[str, Any]] = []
+    ignored_anomalies: list[dict[str, Any]] = []
     for mid in anomaly_mids:
         pm = played_match_by_id[mid]
         seas = str(pm.get("competicion_temporada") or "")
-        event_anomalies.append(
-            {
-                "id_partido": mid,
-                "season": seas,
-                "season_slug": _season_slug(seas),
-                "comp": str(pm.get("competicion_nombre") or ""),
-                "fecha": str(pm.get("fecha") or ""),
-                "local": str(pm.get("local") or ""),
-                "visitante": str(pm.get("visitante") or ""),
-                "goals_no_min": goals_no_min_by_mid.get(mid, 0),
-                "cards_no_min": cards_no_min_by_mid.get(mid, 0),
-            }
-        )
+        raw_g = goals_no_min_by_mid.get(mid, 0)
+        raw_c = cards_no_min_by_mid.get(mid, 0)
+        goals_ign = (mid, "goals") in ignored_by_mid_kind or (mid, "all") in ignored_by_mid_kind
+        cards_ign = (mid, "cards") in ignored_by_mid_kind or (mid, "all") in ignored_by_mid_kind
+        active_g = 0 if goals_ign else raw_g
+        active_c = 0 if cards_ign else raw_c
+        base_row = {
+            "id_partido": mid,
+            "season": seas,
+            "season_slug": _season_slug(seas),
+            "comp": str(pm.get("competicion_nombre") or ""),
+            "fecha": str(pm.get("fecha") or ""),
+            "local": str(pm.get("local") or ""),
+            "visitante": str(pm.get("visitante") or ""),
+        }
+        if active_g > 0 or active_c > 0:
+            event_anomalies.append(
+                {
+                    **base_row,
+                    "goals_no_min": active_g,
+                    "cards_no_min": active_c,
+                }
+            )
+        for ign_e in ignored_entries_by_mid.get(mid, ()):
+            ign_g = raw_g if ign_e.kind in ("goals", "all") else 0
+            ign_c = raw_c if ign_e.kind in ("cards", "all") else 0
+            if ign_g > 0 or ign_c > 0:
+                ignored_anomalies.append(
+                    {
+                        **base_row,
+                        "goals_no_min": ign_g,
+                        "cards_no_min": ign_c,
+                        "kind": ign_e.kind,
+                        "reason": ign_e.reason or "Pos-partido",
+                    }
+                )
 
     # Clubs missing logo files in Logos/
     logos_dir = root_dir / "Logos"
@@ -1224,13 +1270,15 @@ def export_admin_data(
             "prva_active_with_dob": prva_with_dob,
             "prva_active_with_place": prva_with_place,
             "prva_active_with_pos": prva_with_pos,
-            "missing_minute_goals": sum(goals_no_min_by_mid.values()),
-            "missing_minute_cards": sum(cards_no_min_by_mid.values()),
+            "missing_minute_goals": sum(a["goals_no_min"] for a in event_anomalies),
+            "missing_minute_cards": sum(a["cards_no_min"] for a in event_anomalies),
             "anomaly_matches_count": len(event_anomalies),
+            "ignored_anomalies_count": len(ignored_anomalies),
             "missing_logos_count": len(clubs_without_logo),
             "untranslated_stadiums_count": len(untranslated_stadiums),
         },
         "event_anomalies": event_anomalies,
+        "ignored_anomalies": ignored_anomalies,
         "prva_incomplete_players": prva_incomplete_players,
         "clubs_without_logo": clubs_without_logo,
         "untranslated_stadiums": untranslated_stadiums[:80],

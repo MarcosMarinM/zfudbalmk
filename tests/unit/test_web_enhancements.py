@@ -503,5 +503,181 @@ def test_multilingual_referee_notes_roundtrip_fallback_and_admin(tmp_path: Path)
     assert rn_export["6019930"]["note_en"].startswith("After waiting")
 
 
+def test_health_ignored_dismiss_and_restore(tmp_path: Path) -> None:
+    import shutil
+
+    from zfudbalmk.admin.exporter import build_admin_bundle
+    from zfudbalmk.admin.intents import apply_intent, is_allowed_admin_path
+    from zfudbalmk.dictionaries import HealthIgnoredFile
+
+    assert is_allowed_admin_path("health_ignored.txt")
+
+    # 1. File round-trip & intent mutations
+    hi_p = tmp_path / "health_ignored.txt"
+    apply_intent(
+        tmp_path,
+        {
+            "kind": "health_ignored",
+            "op": "upsert",
+            "id_partido": "9950256",
+            "ignore_kind": "cards",
+            "reason": "Pos-partido",
+        },
+    )
+    doc = HealthIgnoredFile.read(hi_p)
+    assert len(doc.entries) == 1
+    assert doc.entries[0].id_partido == "9950256"
+    assert doc.entries[0].kind == "cards"
+    assert doc.entries[0].reason == "Pos-partido"
+    assert doc.render() == hi_p.read_text(encoding="utf-8")
+
+    # 2. Exporter filters dismissed match from event_anomalies into ignored_anomalies
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+
+    # Baseline export
+    build_admin_bundle(
+        REPO_ROOT,
+        tmp_path / "admin_before",
+        pipe=pipe,
+        stats=stats,
+        db_path=DB_PATH,
+        current_season=clk.current_season(),
+    )
+    meta_before = json.loads((tmp_path / "admin_before" / "data" / "meta.json").read_text(encoding="utf-8"))
+    anomalies_before = meta_before["data_health"]["event_anomalies"]
+    assert len(anomalies_before) >= 1
+    target_a = next(a for a in anomalies_before if a["cards_no_min"] > 0 and a["goals_no_min"] == 0)
+    target_mid = target_a["id_partido"]
+
+    # Create a lightweight mirror root with health_ignored.txt dismissing target_mid
+    fake_root = tmp_path / "root_with_ignored"
+    fake_root.mkdir()
+    for fname in (
+        "official_results.txt",
+        "penalty_results.txt",
+        "referee_notes.txt",
+        "cancelled_matches.txt",
+        "cancelled_competitions.txt",
+        "sanctions.txt",
+        "conversions.txt",
+        "name_corrections.txt",
+        "entity_corrections.txt",
+        "rangos_ids.txt",
+        "gradovi.txt",
+        "club_continuity.txt",
+        "classification_styles.txt",
+        "stadium_coords.txt",
+    ):
+        src_f = REPO_ROOT / fname
+        if src_f.is_file():
+            shutil.copy2(src_f, fake_root / fname)
+    shutil.copytree(REPO_ROOT / "admin", fake_root / "admin")
+    apply_intent(
+        fake_root,
+        {
+            "kind": "health_ignored",
+            "op": "upsert",
+            "id_partido": target_mid,
+            "ignore_kind": "cards",
+            "reason": "Pos-partido",
+        },
+    )
+
+    build_admin_bundle(
+        fake_root,
+        tmp_path / "admin_after",
+        pipe=pipe,
+        stats=stats,
+        db_path=DB_PATH,
+        current_season=clk.current_season(),
+    )
+    meta_after = json.loads((tmp_path / "admin_after" / "data" / "meta.json").read_text(encoding="utf-8"))
+    dh_after = meta_after["data_health"]
+    assert dh_after["summary"]["anomaly_matches_count"] == len(anomalies_before) - 1
+    assert dh_after["summary"]["ignored_anomalies_count"] == 1
+    assert all(a["id_partido"] != target_mid for a in dh_after["event_anomalies"])
+    assert dh_after["ignored_anomalies"][0]["id_partido"] == target_mid
+    assert dh_after["ignored_anomalies"][0]["reason"] == "Pos-partido"
+
+    # 3. Deleting entry restores cleanly
+    apply_intent(
+        fake_root,
+        {"kind": "health_ignored", "op": "delete", "id_partido": target_mid, "ignore_kind": "cards"},
+    )
+    assert HealthIgnoredFile.read(fake_root / "health_ignored.txt").entries == []
+
+
+def test_after_match_am_card_override_rendering_and_editor() -> None:
+    import pytest
+
+    from zfudbalmk.admin.exporter import _fmt_editor_minute
+    from zfudbalmk.overrides import CardItem, GoalItem, MatchOverride, parse_override_minute
+    from zfudbalmk.site.pages_matches import render_match_page
+    from zfudbalmk.text.minutes import (
+        AFTER_MATCH_MINUTE,
+        calcular_minuto_sort,
+        formatear_minuto_partido,
+        is_after_match_minute,
+    )
+
+    # 1. Minute helpers & Pydantic validation: AM valid on cards, rejected on goals
+    assert parse_override_minute("AM", allow_after_match=True) == AFTER_MATCH_MINUTE
+    assert parse_override_minute("am", allow_after_match=True) == AFTER_MATCH_MINUTE
+    assert is_after_match_minute(AFTER_MATCH_MINUTE)
+    assert is_after_match_minute("AM")
+    assert formatear_minuto_partido(AFTER_MATCH_MINUTE, after_match_label="After the match") == "After the match"
+    assert calcular_minuto_sort(AFTER_MATCH_MINUTE) == 999.0
+    assert _fmt_editor_minute(AFTER_MATCH_MINUTE) == "AM"
+
+    card_ok = CardItem(side="L", jugadora="Тест", minuto="AM", tipo="Roja")
+    assert card_ok.minuto == "AM"
+    ov = MatchOverride.model_validate(
+        {
+            "schema": 1,
+            "id_partido": 9950256,
+            "reason": "Post-match red card",
+            "cards": {"mode": "replace", "items": [{"side": "L", "jugadora": "Тест", "minuto": "AM", "tipo": "Roja"}]},
+        }
+    )
+    assert ov.cards is not None and ov.cards.items and ov.cards.items[0].minuto == "AM"
+
+    with pytest.raises(ValueError, match="Invalid minute format"):
+        GoalItem(side="L", jugadora="Тест", minuto="AM", tipo="Normal")
+
+    # 2. Rendered match page displays AM card in timeline with divider + localized short badge & in lineup
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+
+    match_row = next(p for p in pipe.partidos_df if str(p.get("id_partido")) == "9950256")
+    cards_for_match = ctx.tarjetas_by_match_id.get("9950256", [])
+    assert cards_for_match
+    orig_mins = [c.get("minuto") for c in cards_for_match]
+    try:
+        for c in cards_for_match:
+            if c.get("minuto") is None:
+                c["minuto"] = AFTER_MATCH_MINUTE
+        html = render_match_page(ctx, match_row)
+        assert 'class="mp-timeline-divider"' in html
+        assert 'class="mp-minute is-after-match"' in html
+        assert '<span class="lang-es" title="Después del partido">DP</span>' in html
+        assert '<span class="lang-en" title="After the match">AM</span>' in html
+        assert "Después del partido" in html
+    finally:
+        for c, om in zip(cards_for_match, orig_mins):
+            c["minuto"] = om
+
+
+
+
 
 

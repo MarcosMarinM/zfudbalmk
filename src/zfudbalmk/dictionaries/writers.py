@@ -13,6 +13,7 @@ from typing import Any
 
 from .models import (
     CancelledMatchRule,
+    HealthIgnoredEntry,
     OfficialResultEntry,
     PenaltyResultEntry,
     RefereeNoteEntry,
@@ -23,6 +24,7 @@ _RE_RANGO_LINE = re.compile(r"^(\d+)\s*,\s*(\d+)$")
 VALID_PERSON_LINK_PAIR_TYPES: frozenset[str] = frozenset(
     {"all", "player_staff", "player_referee", "referee_staff"}
 )
+VALID_HEALTH_IGNORE_KINDS: frozenset[str] = frozenset({"cards", "goals", "all"})
 
 
 def _count_trailing_newlines(text: str) -> int:
@@ -692,6 +694,44 @@ class StadiumCoordsFile:
         lines = ["estadio_mk,lat,lng"]
         for est_mk, lat, lng in self.entries:
             lines.append(f"{_csv_quote_always(est_mk)},{lat:.6f},{lng:.6f}")
+        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 16. health_ignored.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class HealthIgnoredFile:
+    """Format-preserving reader/writer for health_ignored.txt (id_partido,kind,reason)."""
+
+    entries: list[HealthIgnoredEntry] = field(default_factory=list)
+    trailing_newlines: int = 1
+
+    @classmethod
+    def read(cls, path: Path) -> HealthIgnoredFile:
+        raw = path.read_text(encoding="utf-8-sig")
+        tnl = _count_trailing_newlines(raw)
+        lines = raw.splitlines()
+        entries: list[HealthIgnoredEntry] = []
+        for line in lines[1:]:
+            if not line.strip() or line.strip().startswith("#"):
+                continue
+            row = next(csv.reader([line]), [])
+            if len(row) >= 2 and row[0].strip():
+                mid = row[0].strip()
+                kind = row[1].strip().lower()
+                reason = row[2].strip() if len(row) > 2 else ""
+                if kind in VALID_HEALTH_IGNORE_KINDS:
+                    entries.append(HealthIgnoredEntry(id_partido=mid, kind=kind, reason=reason))
+        return cls(entries=entries, trailing_newlines=tnl)
+
+    def render(self) -> str:
+        lines = ["id_partido,kind,reason"]
+        for e in self.entries:
+            lines.append(f"{e.id_partido},{e.kind},{_csv_quote_always(e.reason)}")
         return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
 
     def write(self, path: Path) -> None:

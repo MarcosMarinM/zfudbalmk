@@ -14,7 +14,7 @@ from ..dictionaries import (
     resolver_club_canonico,
 )
 from ..stats.cup_bracket import crear_mapa_claves_ronda_copa
-from ..text.minutes import calcular_minuto_sort, formatear_minuto_partido
+from ..text.minutes import calcular_minuto_sort, formatear_minuto_partido, is_after_match_minute
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
 from .calendars import render_cal_subscribe_widget
@@ -107,7 +107,7 @@ def _safe_val(value: Any, fallback: Any = None) -> str | None:
 
 
 def _fmt_minute_html(ctx: SiteContext, minuto: Any) -> str:
-    if minuto is None or isinstance(minuto, bool):
+    if minuto is None or isinstance(minuto, bool) or is_after_match_minute(minuto):
         return t_html(ctx, "match_timeline_after_match")
     try:
         mf = float(minuto)
@@ -116,6 +116,17 @@ def _fmt_minute_html(ctx: SiteContext, minuto: Any) -> str:
     except (TypeError, ValueError):
         return t_html(ctx, "match_timeline_after_match")
     return formatear_minuto_partido(mf)
+
+
+def _fmt_timeline_minute_html(ctx: SiteContext, minuto: Any) -> str:
+    if is_after_match_minute(minuto):
+        return (
+            '<span class="lang-mk" title="\u041f\u043e \u043d\u0430\u0442\u043f\u0440\u0435\u0432\u0430\u0440\u043e\u0442">\u041f\u041d</span>'
+            '<span class="lang-sq" title="Pas ndeshjes">PN</span>'
+            '<span class="lang-es" title="Despu\u00e9s del partido">DP</span>'
+            '<span class="lang-en" title="After the match">AM</span>'
+        )
+    return _fmt_minute_html(ctx, minuto)
 
 
 def _crear_enlace_equipo_condicional(ctx: SiteContext, team_mk: str, team_spans_html: str) -> str:
@@ -1023,8 +1034,18 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             return f'<p class="mp-timeline-no-events">{t_html(ctx, "match_timeline_no_events")}</p>'
         should_link = not is_nt_match or local_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" or visit_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
         ev_htmls: list[str] = []
+        shown_after_match_divider = False
         for e in cronologia:
-            min_fmt = _fmt_minute_html(ctx, e["minuto"])
+            is_am = is_after_match_minute(e["minuto"])
+            if is_am and not shown_after_match_divider:
+                shown_after_match_divider = True
+                ev_htmls.append(
+                    '<div class="mp-timeline-divider">'
+                    f'<span>{t_html(ctx, "match_timeline_after_match")}</span>'
+                    "</div>"
+                )
+            min_fmt = _fmt_timeline_minute_html(ctx, e["minuto"])
+            min_cls = "mp-minute is-after-match" if is_am else "mp-minute"
             p_name = e["jugadora_nombre"] or ""
             jid = e["jugadora_id"]
             if should_link and jid:
@@ -1051,14 +1072,14 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
                 ev_htmls.append(
                     '<div class="mp-timeline-event home">'
                     f'<div class="mp-event-content">{block}</div>'
-                    f'<div class="mp-minute">{min_fmt}</div>'
+                    f'<div class="{min_cls}">{min_fmt}</div>'
                     '<div class="mp-event-spacer"></div></div>'
                 )
             else:
                 ev_htmls.append(
                     '<div class="mp-timeline-event visitor">'
                     '<div class="mp-event-spacer"></div>'
-                    f'<div class="mp-minute">{min_fmt}</div>'
+                    f'<div class="{min_cls}">{min_fmt}</div>'
                     f'<div class="mp-event-content">{block}</div></div>'
                 )
 

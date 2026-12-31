@@ -929,6 +929,61 @@
     return renderStadiumCoords(doc);
   }
 
+  /* 16. health_ignored.txt */
+  const VALID_HEALTH_IGNORE_KINDS = new Set(["cards", "goals", "all"]);
+
+  function parseHealthIgnored(raw) {
+    const tnl = countTrailingNewlines(raw);
+    const lines = splitLinesPython(raw);
+    const entries = [];
+    for (const ln of lines.slice(1)) {
+      if (!ln.trim() || ln.trim().startsWith("#")) continue;
+      const row = parseCsvRow(ln);
+      if (row.length >= 2 && row[0].trim()) {
+        const kind = row[1].trim().toLowerCase();
+        if (VALID_HEALTH_IGNORE_KINDS.has(kind)) {
+          entries.push({
+            id_partido: row[0].trim(),
+            kind,
+            reason: row.length > 2 ? row[2].trim() : "",
+          });
+        }
+      }
+    }
+    return { entries, trailingNewlines: raw ? tnl : 1 };
+  }
+
+  function renderHealthIgnored(doc) {
+    const lines = ["id_partido,kind,reason"];
+    for (const e of doc.entries) {
+      lines.push(`${e.id_partido},${e.kind},${csvQuoteAlways(e.reason || "")}`);
+    }
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function applyHealthIgnoredIntent(raw, intent) {
+    const doc = parseHealthIgnored(raw || "id_partido,kind,reason\n");
+    const mid = String(intent.id_partido || "").trim();
+    if (!mid) throw new Error("El campo 'id_partido' no puede estar vacío.");
+    const kind = String(intent.kind || intent.ignore_kind || "cards").trim().toLowerCase();
+    if (!VALID_HEALTH_IGNORE_KINDS.has(kind)) {
+      throw new Error(`Tipo de exclusión no válido: ${kind}`);
+    }
+    const op = intent.op || "upsert";
+    const existed = doc.entries.some((e) => e.id_partido === mid && e.kind === kind);
+    if (op === "delete") {
+      if (!existed) throw new Error(`Conflicto: el aviso (${mid}, ${kind}) ya no está en health_ignored.txt.`);
+      doc.entries = doc.entries.filter((e) => !(e.id_partido === mid && e.kind === kind));
+    } else if (op === "upsert") {
+      const reason = String(intent.reason || "").trim() || "Pos-partido";
+      doc.entries = doc.entries.filter((e) => !(e.id_partido === mid && e.kind === kind));
+      doc.entries.push({ id_partido: mid, kind, reason });
+    } else {
+      throw new Error(`Operación no soportada para health_ignored.txt: ${op}`);
+    }
+    return renderHealthIgnored(doc);
+  }
+
   function applyIntentToText(path, currentText, intent) {
     if (path === "official_results.txt") return applyOfficialResultIntent(currentText, intent);
     if (path === "penalty_results.txt") return applyPenaltyResultIntent(currentText, intent);
@@ -945,6 +1000,7 @@
     if (path === "club_continuity.txt") return applyClubContinuityIntent(currentText, intent);
     if (path === "classification_styles.txt") return applyClassificationStylesIntent(currentText, intent);
     if (path === "stadium_coords.txt") return applyStadiumCoordIntent(currentText, intent);
+    if (path === "health_ignored.txt") return applyHealthIgnoredIntent(currentText, intent);
     if (path.startsWith("overrides/matches/") || path.startsWith("overrides/manual_matches/")) {
       if (intent.op === "delete") {
         if (currentText === null) {
@@ -1003,6 +1059,9 @@
     parseStadiumCoords,
     renderStadiumCoords,
     applyStadiumCoordIntent,
+    parseHealthIgnored,
+    renderHealthIgnored,
+    applyHealthIgnoredIntent,
     applyIntentToText,
   };
 });

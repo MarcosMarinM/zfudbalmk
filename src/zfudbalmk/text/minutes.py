@@ -2,6 +2,21 @@
 from __future__ import annotations
 
 import math
+from typing import Any
+
+AFTER_MATCH_MINUTE: int = 999
+
+
+def is_after_match_minute(val: Any) -> bool:
+    """Return True if *val* represents an explicit post-match ('AM' / 999) minute."""
+    if isinstance(val, bool) or val is None:
+        return False
+    if isinstance(val, str):
+        s = val.strip().upper()
+        return s == "AM" or s == str(AFTER_MATCH_MINUTE)
+    if isinstance(val, (int, float)):
+        return not math.isnan(val) and float(val) == float(AFTER_MATCH_MINUTE)
+    return False
 
 
 def _is_missing_num(val: float | None) -> bool:
@@ -34,7 +49,7 @@ def formatear_minuto_partido(
     after_match_label: str = "\u041f\u043e \u043d\u0430\u0442\u043f\u0440\u0435\u0432\u0430\u0440\u043e\u0442",
 ) -> str:
     """Format a match minute, decoding concatenated stoppage time (e.g. 904 -> 90+4, 1202 -> 120+2)."""
-    if _is_missing_num(minuto):
+    if _is_missing_num(minuto) or is_after_match_minute(minuto):
         return after_match_label
     assert minuto is not None
     m_str = _num_str(minuto)
@@ -46,8 +61,8 @@ def formatear_minuto_partido(
 
 def calcular_minuto_sort(minuto: float | None) -> float:
     """Return a chronological sort key for a match minute (e.g. 904 -> 90.004, 1202 -> 120.002)."""
-    if _is_missing_num(minuto):
-        return 999.0
+    if _is_missing_num(minuto) or is_after_match_minute(minuto):
+        return float(AFTER_MATCH_MINUTE)
     assert minuto is not None
     m_str = _num_str(minuto)
     if minuto > 140 and len(m_str) >= 3:

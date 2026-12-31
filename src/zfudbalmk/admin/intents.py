@@ -10,6 +10,7 @@ from typing import Any
 
 from ..db import Database
 from ..dictionaries import (
+    VALID_HEALTH_IGNORE_KINDS,
     VALID_PERSON_LINK_PAIR_TYPES,
     CancelledCompetitionsFile,
     CancelledMatchesFile,
@@ -18,6 +19,7 @@ from ..dictionaries import (
     ConversionsFile,
     EntityCorrectionsFile,
     GradoviFile,
+    HealthIgnoredFile,
     NameCorrectionsFile,
     OfficialResultsFile,
     PenaltyResultsFile,
@@ -30,6 +32,7 @@ from ..dictionaries import (
 )
 from ..dictionaries.models import (
     CancelledMatchRule,
+    HealthIgnoredEntry,
     OfficialResultEntry,
     PenaltyResultEntry,
     RefereeNoteEntry,
@@ -58,6 +61,7 @@ EDITABLE_TXT_FILES: frozenset[str] = frozenset(
         "club_continuity.txt",
         "classification_styles.txt",
         "stadium_coords.txt",
+        "health_ignored.txt",
     }
 )
 
@@ -453,6 +457,25 @@ def apply_intent(root_dir: Path, intent: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"Unsupported stadium_coord op: {op!r}")
         doc.write(p)
         return {"path": "stadium_coords.txt", "op": op, "estadio_mk": est_mk}
+
+    if kind == "health_ignored":
+        p = root / "health_ignored.txt"
+        doc = HealthIgnoredFile.read(p) if p.exists() else HealthIgnoredFile()
+        mid = str(intent["id_partido"]).strip()
+        if not mid:
+            raise ValueError("id_partido cannot be empty")
+        ign_kind = str(intent.get("ignore_kind") or intent.get("anomaly_kind") or "cards").strip().lower()
+        if ign_kind not in VALID_HEALTH_IGNORE_KINDS:
+            raise ValueError(f"Invalid health_ignored kind: {ign_kind!r}")
+        op = str(intent.get("op") or "upsert")
+        doc.entries = [e for e in doc.entries if not (e.id_partido == mid and e.kind == ign_kind)]
+        if op == "upsert":
+            reason = str(intent.get("reason") or "").strip() or "Pos-partido"
+            doc.entries.append(HealthIgnoredEntry(id_partido=mid, kind=ign_kind, reason=reason))
+        elif op != "delete":
+            raise ValueError(f"Unsupported health_ignored op: {op!r}")
+        doc.write(p)
+        return {"path": "health_ignored.txt", "op": op, "id_partido": mid, "kind": ign_kind}
 
     if kind == "match_override":
         mid = str(intent["id_partido"]).strip()

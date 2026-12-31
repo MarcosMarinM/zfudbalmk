@@ -1190,3 +1190,23 @@ html[data-theme="dark"] .adm-pitch-board {
   background: var(--ok-bg);
   color: var(--ok-text);
 }
+
+.ed-min-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-am {
+  padding: 4px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  min-width: 32px;
+}
+
+.btn-am.is-active {
+  background: var(--accent-brand);
+  border-color: var(--accent-brand);
+  color: var(--text-on-accent);
+}

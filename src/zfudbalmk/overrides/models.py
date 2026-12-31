@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..text.minutes import AFTER_MATCH_MINUTE
+
 Side = Literal["L", "V"]
 GoalType = Literal["Normal", "Penal", "Autogol"]
 CardType = Literal["Amarilla", "Roja", "Doble Amarilla"]
@@ -14,8 +16,8 @@ LineupRole = Literal["Titular", "Suplente"]
 _RE_MINUTE_TEXT = re.compile(r"^(\d{1,3})(?:\+(\d{1,2}))?$")
 
 
-def parse_override_minute(value: str | int | None) -> int | None:
-    """Convert override minute ('90+2' or 34) into legacy integer encoding (902 / 34)."""
+def parse_override_minute(value: str | int | None, *, allow_after_match: bool = False) -> int | None:
+    """Convert override minute ('90+2', 34, or 'AM' for cards) into integer encoding (902 / 34 / 999)."""
     if value is None:
         return None
     if isinstance(value, int) and not isinstance(value, bool):
@@ -23,9 +25,12 @@ def parse_override_minute(value: str | int | None) -> int | None:
     s = str(value).strip().rstrip("'")
     if not s:
         return None
+    if allow_after_match and s.upper() == "AM":
+        return AFTER_MATCH_MINUTE
     m = _RE_MINUTE_TEXT.match(s)
     if not m:
-        raise ValueError(f"Invalid minute format: {value!r} (expected e.g. '34' or '90+2')")
+        hint = "'34', '90+2', or 'AM'" if allow_after_match else "'34' or '90+2'"
+        raise ValueError(f"Invalid minute format: {value!r} (expected e.g. {hint})")
     base, added = m.group(1), m.group(2)
     if added is not None:
         return int(f"{base}{added}")
@@ -131,7 +136,7 @@ class CardItem(_StrictModel):
     @model_validator(mode="after")
     def _check_minute(self) -> CardItem:
         if self.minuto is not None:
-            parse_override_minute(self.minuto)
+            parse_override_minute(self.minuto, allow_after_match=True)
         return self
 
 
@@ -145,7 +150,7 @@ class CardKey(_StrictModel):
     @model_validator(mode="after")
     def _check_minute(self) -> CardKey:
         if self.minuto is not None:
-            parse_override_minute(self.minuto)
+            parse_override_minute(self.minuto, allow_after_match=True)
         return self
 
 
@@ -162,9 +167,9 @@ class CardUpdate(_StrictModel):
     @model_validator(mode="after")
     def _check_minutes(self) -> CardUpdate:
         if self.minuto is not None:
-            parse_override_minute(self.minuto)
+            parse_override_minute(self.minuto, allow_after_match=True)
         if self.new_minuto is not None:
-            parse_override_minute(self.new_minuto)
+            parse_override_minute(self.new_minuto, allow_after_match=True)
         return self
 
 
