@@ -8,6 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 from ..dictionaries import resolver_club_canonico
 from ..text.names import str_squish
@@ -15,6 +16,9 @@ from .context import CARPETAS, SiteContext
 from .escape import escape_html_attr
 from .helpers import get_entity_name, pjoin
 from .seo import SITE_BASE_URL
+
+_SKOPJE_TZ = ZoneInfo("Europe/Skopje")
+_UTC_TZ = ZoneInfo("UTC")
 
 _RE_DMY = re.compile(r"^(\d{2})\.(\d{2})\.(\d{4})$")
 _RE_HM = re.compile(r"^(\d{1,2}):(\d{2})")
@@ -200,10 +204,12 @@ def _render_ics_calendar(
             f"SEQUENCE:{seq}",
         ]
         if hm is not None:
-            start_dt = dt.datetime(f_dt.year, f_dt.month, f_dt.day, hm[0], hm[1], 0)
-            end_dt = start_dt + dt.timedelta(hours=2)
-            ev_lines.append(f"DTSTART;TZID=Europe/Skopje:{start_dt.strftime('%Y%m%dT%H%M%S')}")
-            ev_lines.append(f"DTEND;TZID=Europe/Skopje:{end_dt.strftime('%Y%m%dT%H%M%S')}")
+            start_local = dt.datetime(f_dt.year, f_dt.month, f_dt.day, hm[0], hm[1], 0, tzinfo=_SKOPJE_TZ)
+            end_local = start_local + dt.timedelta(hours=2)
+            start_utc = start_local.astimezone(_UTC_TZ)
+            end_utc = end_local.astimezone(_UTC_TZ)
+            ev_lines.append(f"DTSTART:{start_utc.strftime('%Y%m%dT%H%M%SZ')}")
+            ev_lines.append(f"DTEND:{end_utc.strftime('%Y%m%dT%H%M%SZ')}")
         else:
             next_day = f_dt + dt.timedelta(days=1)
             ev_lines.append(f"DTSTART;VALUE=DATE:{f_dt.strftime('%Y%m%d')}")
@@ -310,7 +316,8 @@ def render_cal_subscribe_widget(
     clean_rel = cal_rel_path.lstrip("/")
     https_url = f"{SITE_BASE_URL}/{clean_rel}"
     webcal_url = https_url.replace("https://", "webcal://", 1)
-    gcal_url = f"https://calendar.google.com/calendar/r?cid={quote(https_url, safe='')}"
+    # Google Calendar's ?cid= endpoint requires webcal:// (https:// fails in Google Calendar web)
+    gcal_url = f"https://calendar.google.com/calendar/r?cid={quote(webcal_url, safe='')}"
     local_href = pjoin(path_to_root, clean_rel)
 
     cls = "cal-sub-menu cal-sub-menu--compact" if compact else "cal-sub-menu"
@@ -331,10 +338,10 @@ def render_cal_subscribe_widget(
         '<span class="lang-en">Apple / Outlook (auto-updating)</span>'
         "</a>"
         f'<a class="cal-sub-opt" href="{escape_html_attr(gcal_url)}" target="_blank" rel="noopener noreferrer">'
-        '<span class="lang-mk">Google Calendar (претплата)</span>'
-        '<span class="lang-sq">Google Calendar (abonim)</span>'
-        '<span class="lang-es">Google Calendar (suscripción)</span>'
-        '<span class="lang-en">Google Calendar (subscribe)</span>'
+        '<span class="lang-mk">Google Calendar (веб)</span>'
+        '<span class="lang-sq">Google Calendar (ueb)</span>'
+        '<span class="lang-es">Google Calendar (web)</span>'
+        '<span class="lang-en">Google Calendar (web)</span>'
         "</a>"
         f'<button type="button" class="cal-sub-opt cal-sub-copy" data-cal-url="{escape_html_attr(https_url)}">'
         '<span class="lang-mk">Копирај URL за претплата</span>'
@@ -349,10 +356,10 @@ def render_cal_subscribe_widget(
         '<span class="lang-en">Download .ics file</span>'
         "</a>"
         '<p class="cal-sub-hint">'
-        '<span class="lang-mk">Со претплата преку URL термините се ажурираат автоматски.</span>'
-        '<span class="lang-sq">Duke u abonuar me URL, oraret përditësohen automatikisht.</span>'
-        '<span class="lang-es">Suscribiéndote por URL, las horas y resultados se actualizan solos.</span>'
-        '<span class="lang-en">Subscribing via URL keeps kick-off times and results updated automatically.</span>'
+        '<span class="lang-mk">Со претплата преку URL термините се ажурираат автоматски. За Google Calendar на Android, додај го од веб-прелистувач (компјутер или „Десктоп верзија“) и ќе се синхронизира на телефонот.</span>'
+        '<span class="lang-sq">Duke u abonuar me URL, oraret përditësohen automatikisht. Për Google Calendar në Android, shtoje nga shfletuesi në kompjuter (ose Desktop site) dhe sinkronizohet në telefon.</span>'
+        '<span class="lang-es">Suscribiéndote por URL las horas y resultados se actualizan solos. En Android, Google Calendar solo permite suscribirse desde la web (PC o «Sitio para ordenadores») y luego se sincroniza en el móvil.</span>'
+        '<span class="lang-en">Subscribing via URL keeps times and scores updated automatically. On Android, Google Calendar requires adding the URL from web (desktop or Desktop site), then syncs to your phone.</span>'
         "</p>"
         "</div></details>"
     )

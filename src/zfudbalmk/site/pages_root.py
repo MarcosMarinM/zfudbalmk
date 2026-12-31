@@ -511,10 +511,7 @@ def render_index_page(ctx: SiteContext) -> str:
         if tabla_cls:
             clasificacion_blocks.append(tabla_cls)
 
-    agenda_strip_html = _render_home_agenda_strip(ctx)
-
     contenido = (
-        f"{agenda_strip_html}"
         f'<h3 class="main-content-title">{t_html(ctx, "latest_results_title")}</h3>'
         f'{"".join(resultados_blocks)}'
         f'<h3 class="main-content-title standings-grid-title">{t_html(ctx, "standings_main_title")}</h3>'
@@ -994,54 +991,6 @@ def _render_agenda_match_card(ctx: SiteContext, p: dict[str, Any], *, path_to_ro
         "</span>"
         "</div>"
         f"</{tag}>"
-    )
-
-
-def _render_home_agenda_strip(ctx: SiteContext) -> str:
-    """Render a compact upcoming-fixtures strip at the top of index.html."""
-    upcoming = _collect_upcoming_season_matches(ctx)
-    dated = [p for p in upcoming if _parse_dmy(p.get("fecha")) is not None]
-    sched_href = f"{ARCHIVOS['partidos']}.html"
-    cal_widget = render_cal_subscribe_widget("assets/cal/all.ics", path_to_root=".", compact=True)
-
-    title_spans = (
-        '<span class="lang-mk">Претстојни натпревари</span>'
-        '<span class="lang-sq">Ndeshjet e ardhshme</span>'
-        '<span class="lang-es">Próximos partidos</span>'
-        '<span class="lang-en">Upcoming fixtures</span>'
-    )
-    all_link_spans = (
-        '<span class="lang-mk">Целосен распоред</span>'
-        '<span class="lang-sq">Orari i plotë</span>'
-        '<span class="lang-es">Agenda completa</span>'
-        '<span class="lang-en">Full schedule</span>'
-    )
-
-    if not dated:
-        if not upcoming:
-            return ""
-        return (
-            '<section class="home-agenda-strip home-agenda-strip--compact">'
-            '<div class="home-agenda-head">'
-            f'<h3 class="home-agenda-title">{title_spans}</h3>'
-            '<div class="home-agenda-actions">'
-            f"{cal_widget}"
-            f'<a class="results-link" href="{escape_html_attr(sched_href)}">{all_link_spans} &gt;</a>'
-            "</div></div></section>"
-        )
-
-    # Emit dated upcoming matches (max 24 in DOM; JS highlights current week/next matchday window!)
-    cards = "".join(_render_agenda_match_card(ctx, p, path_to_root=".") for p in dated[:24])
-    return (
-        '<section class="home-agenda-strip" id="home-agenda-strip">'
-        '<div class="home-agenda-head">'
-        f'<h3 class="home-agenda-title">{title_spans}</h3>'
-        '<div class="home-agenda-actions">'
-        f"{cal_widget}"
-        f'<a class="results-link" href="{escape_html_attr(sched_href)}">{all_link_spans} &gt;</a>'
-        "</div></div>"
-        f'<div class="home-agenda-list" id="home-agenda-list">{cards}</div>'
-        "</section>"
     )
 
 

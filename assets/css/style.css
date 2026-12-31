@@ -3856,7 +3856,7 @@ input:focus-visible {
 }
 .agenda-day-matches {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 8px;
 }
 .agenda-match-row {
@@ -3901,7 +3901,7 @@ input:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 210px;
+  max-width: 100%;
 }
 .agenda-row-teams {
   display: grid;
@@ -3936,6 +3936,9 @@ input:focus-visible {
 /* ==========================================================================
  * Scheduled Match Preview (natprevari/<id>.html)
  * ========================================================================== */
+.mp-scoreboard--preview {
+  margin-bottom: 14px;
+}
 .mp-score--vs {
   font-size: 1.7rem;
   letter-spacing: 0.04em;
@@ -3949,9 +3952,22 @@ input:focus-visible {
 .mp-prev-meta-strip {
   display: flex;
   justify-content: center;
-  margin: -6px 0 12px;
+  margin: 0 0 14px;
   font-size: 0.86rem;
   color: var(--text-secondary);
+}
+.mp-share-section--preview {
+  margin: 0 0 22px;
+}
+.mp-prev-form-dots {
+  justify-content: flex-start;
+  margin-top: 2px;
+}
+.mp-prev-h2h-trio > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
 }
 .mp-prev-grid {
   display: grid;

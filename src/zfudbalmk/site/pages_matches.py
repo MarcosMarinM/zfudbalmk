@@ -474,18 +474,33 @@ def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, An
             )
         f_list = sorted(forma_by_team.get(team_mk, []), key=lambda r: int(r.get("pos_in_form") or 0))[:5]
         if f_list:
+            t_key_map = {"W": "form_w", "D": "form_d", "L": "form_l"}
+            round_pref_mk = t_text(ctx, "round_prefix_short", "mk")
             dots: list[str] = []
             for fr in f_list:
                 res_code = str(fr.get("result") or "").upper()
-                cls = "form-w" if res_code == "W" else ("form-d" if res_code == "D" else "form-l")
-                lbl_key = "form_win" if res_code == "W" else ("form_draw" if res_code == "D" else "form_loss")
+                res_low = res_code.lower() if res_code in ("W", "D", "L") else "d"
+                lbl_key = t_key_map.get(res_code, "form_d")
+                chip_cls = f"form-chip form-chip--{res_low}"
                 f_mid = str(fr.get("id_partido") or "")
-                badge = f'<span class="form-badge {cls}">{t_html(ctx, lbl_key)}</span>'
+                loc_d = get_entity_name(ctx, fr.get("local_team"), "mk")
+                vis_d = get_entity_name(ctx, fr.get("away_team"), "mk")
+                sc_s = f"{fmt_int(fr.get('gl_calc'))}-{fmt_int(fr.get('gv_calc'))}{'*' if bool(fr.get('es_resultado_oficial')) else ''}"
+                tip_parts = []
+                if fr.get("fecha"):
+                    tip_parts.append(str(fr["fecha"]))
+                if fr.get("jornada"):
+                    tip_parts.append(f"{round_pref_mk} {fr['jornada']}")
+                if loc_d and vis_d:
+                    tip_parts.append(f"{loc_d} {sc_s} {vis_d}")
+                tip_esc = escape_html_attr(" \u00b7 ".join(tip_parts))
                 if f_mid and f_mid in ctx.generated_match_ids:
-                    dots.append(f'<a href="{escape_html_attr(f_mid + ".html")}" class="form-badge-link">{badge}</a>')
+                    dots.append(
+                        f'<a class="{chip_cls}" href="{escape_html_attr(f_mid + ".html")}" title="{tip_esc}" aria-label="{tip_esc}">{t_html(ctx, lbl_key)}</a>'
+                    )
                 else:
-                    dots.append(badge)
-            form_html = f'<div class="mp-prev-form-dots">{"".join(dots)}</div>'
+                    dots.append(f'<span class="{chip_cls}" title="{tip_esc}">{t_html(ctx, lbl_key)}</span>')
+            form_html = f'<div class="form-chips mp-prev-form-dots">{"".join(dots)}</div>'
         else:
             form_html = '<div class="mp-prev-form-dots muted">—</div>'
 
@@ -552,7 +567,7 @@ def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, An
             f'<h3 class="mp-prev-box-title">{t_html(ctx, "team_tab_h2h")} ({tot_h2h})</h3>'
             '<div class="mp-prev-h2h-trio">'
             f'<div><span class="pcmp-trio-num pcmp-trio-num--w">{w_loc}</span><span class="pcmp-trio-lbl">{entity_name_spans(ctx, local_mk)}</span></div>'
-            f'<div><span class="pcmp-trio-num pcmp-trio-num--d">{d_h2h}</span><span class="pcmp-trio-lbl">{t_html(ctx, "form_draw")}</span></div>'
+            f'<div><span class="pcmp-trio-num pcmp-trio-num--d">{d_h2h}</span><span class="pcmp-trio-lbl">{t_html(ctx, "h2h_draws")}</span></div>'
             f'<div><span class="pcmp-trio-num pcmp-trio-num--l">{w_vis}</span><span class="pcmp-trio-lbl">{entity_name_spans(ctx, visit_mk)}</span></div>'
             "</div>"
             '<div class="h2h-tug-bar">'
@@ -578,14 +593,21 @@ def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, An
     # 3. Top 3 scorers per side in current competition
     scorers_comp = ctx.scorers_by_comp_id.get(comp_id, [])
 
-    def _top_scorers_for(team_mk: str) -> str:
-        cands = [
-            s
-            for s in scorers_comp
-            if str(s.get("LastTeam") or "") == team_mk or team_mk in str(s.get("TeamNames") or "").split("/")
-        ]
-        cands.sort(key=lambda s: (-float(s.get("Goals") or 0), float(s.get("Mins") or 999999)))
-        top3 = cands[:3]
+    def _top_scorers_list_for(team_mk: str) -> list[dict[str, Any]]:
+        team_canon = resolver_club_canonico(team_mk, continuity) or team_mk
+        cands: list[dict[str, Any]] = []
+        for s in scorers_comp:
+            last_t = str(s.get("LastTeam_mk") or s.get("LastTeam") or "").strip()
+            t_names_raw = str(s.get("TeamNames_mk") or s.get("TeamNames") or "")
+            t_parts = [p.strip() for p in re.split(r"\s*[/;]\s*", t_names_raw) if p.strip()]
+            all_t = {last_t, *t_parts} - {""}
+            all_canon = {resolver_club_canonico(t, continuity) or t for t in all_t}
+            if team_mk in all_t or team_canon in all_canon:
+                cands.append(s)
+        cands.sort(key=lambda s: (int(s.get("Pos") or 999999), -float(s.get("Goals") or 0)))
+        return cands[:3]
+
+    def _render_top_scorers(top3: list[dict[str, Any]]) -> str:
         if not top3:
             return '<p class="muted">—</p>'
         lis: list[str] = []
@@ -600,14 +622,18 @@ def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, An
             )
         return f'<ul class="mp-prev-scorers-list">{"".join(lis)}</ul>'
 
-    scorers_box_html = (
-        '<div class="mp-info-box mp-prev-box">'
-        f'<h3 class="mp-prev-box-title">{t_html(ctx, "scorers_title")} ({escape_html_text(ctemp)})</h3>'
-        '<div class="mp-prev-two-col">'
-        f'<div><h4 class="mp-prev-subhead">{entity_name_spans(ctx, local_mk)}</h4>{_top_scorers_for(local_mk)}</div>'
-        f'<div><h4 class="mp-prev-subhead">{entity_name_spans(ctx, visit_mk)}</h4>{_top_scorers_for(visit_mk)}</div>'
-        "</div></div>"
-    )
+    loc_top3 = _top_scorers_list_for(local_mk)
+    vis_top3 = _top_scorers_list_for(visit_mk)
+    scorers_box_html = ""
+    if loc_top3 or vis_top3:
+        scorers_box_html = (
+            '<div class="mp-info-box mp-prev-box">'
+            f'<h3 class="mp-prev-box-title">{t_html(ctx, "scorers_title")} ({escape_html_text(ctemp)})</h3>'
+            '<div class="mp-prev-two-col">'
+            f'<div><h4 class="mp-prev-subhead">{entity_name_spans(ctx, local_mk)}</h4>{_render_top_scorers(loc_top3)}</div>'
+            f'<div><h4 class="mp-prev-subhead">{entity_name_spans(ctx, visit_mk)}</h4>{_render_top_scorers(vis_top3)}</div>'
+            "</div></div>"
+        )
 
     stad_row_html = (
         f'<div class="mp-prev-meta-strip"><span class="mp-detail-with-icon">{_PIN_SVG}{est_el}</span></div>'
@@ -631,10 +657,10 @@ def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, An
         "</section>"
         f"{scoreboard_html}"
         f"{stad_row_html}"
-        f'<section class="mp-share-section">{h2h_btn}{cal_btn}</section>'
+        f'<section class="mp-share-section mp-share-section--preview">{h2h_btn}{cal_btn}</section>'
         '<section class="mp-prev-grid">'
         '<div class="mp-info-box mp-prev-box">'
-        f'<h3 class="mp-prev-box-title">{t_html(ctx, "standings_title")} &amp; {t_html(ctx, "team_form_title")}</h3>'
+        f'<h3 class="mp-prev-box-title">{t_html(ctx, "standings_title")} &amp; {t_html(ctx, "standings_form")}</h3>'
         f'<div class="mp-prev-two-col">{_render_team_form_card(local_mk)}{_render_team_form_card(visit_mk)}</div>'
         "</div>"
         f"{h2h_block_html}"

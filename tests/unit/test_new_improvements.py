@@ -75,10 +75,15 @@ def test_ics_calendars_deterministic_and_rfc5545_valid(tmp_path: Path) -> None:
     ics2 = (out2 / "assets" / "cal" / "all.ics").read_text(encoding="utf-8")
     assert ics1 == ics2
     assert "BEGIN:VCALENDAR" in ics1
-    assert "TZID:Europe/Skopje" in ics1
+    assert "X-WR-TIMEZONE:Europe/Skopje" in ics1
     assert "REFRESH-INTERVAL;VALUE=DURATION:PT6H" in ics1
     assert "BEGIN:VEVENT" in ics1
     assert "UID:match-" in ics1
+    assert "DTSTART:202" in ics1
+
+    from zfudbalmk.site.calendars import render_cal_subscribe_widget
+    widget_html = render_cal_subscribe_widget("assets/cal/all.ics")
+    assert "calendar.google.com/calendar/r?cid=webcal%3A%2F%2F" in widget_html
 
 
 def test_cmp_cdn_placeholder_injection_and_sw_v2(tmp_path: Path) -> None:
