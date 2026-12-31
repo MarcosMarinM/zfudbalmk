@@ -512,6 +512,18 @@ def write_player_compare_data(ctx: SiteContext, out_dir: Path) -> dict[str, int]
     buckets: list[dict[str, list[list[Any]]]] = [{} for _ in range(_COMPARE_BUCKETS)]
     clubs_used_by_p: dict[str, Counter[str]] = defaultdict(Counter)
     era_names_by_p_canon: dict[tuple[str, str], set[str]] = defaultdict(set)
+    curr_club_cand_by_p: dict[str, tuple[int, float, str]] = {}
+    temp_actual = ctx.temporada_actual
+    skip_teams = set(ctx.stats.team_names_to_skip_mk)
+
+    def _dmy_ord(val: Any) -> int:
+        s = str(val or "").strip()
+        if len(s) == 10 and s[2] == "." and s[5] == ".":
+            try:
+                return int(s[6:10]) * 10000 + int(s[3:5]) * 100 + int(s[0:2])
+            except ValueError:
+                return 0
+        return 0
 
     seen_pm: set[tuple[str, str]] = set()
     for ap in ctx.pipe.apariciones_df:
@@ -521,7 +533,28 @@ def write_player_compare_data(ctx: SiteContext, out_dir: Path) -> dict[str, int]
             continue
         pid_s = str(pid)
         mid_s = str(mid)
-        if pid_s in skip_players or mid_s not in match_idx_by_id:
+        if pid_s in skip_players:
+            continue
+
+        # Track current-season club identically to player profile header (including bench appearances)
+        eq_curr = str_squish(ap.get("equipo")) or ""
+        if eq_curr and eq_curr != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" and eq_curr not in skip_teams:
+            p_ref = ctx.partidos_by_id.get(mid_s)
+            temp_eff = str(
+                (p_ref.get("competicion_temporada") if p_ref and p_ref.get("competicion_temporada") is not None else ap.get("competicion_temporada"))
+                or ""
+            )
+            if temp_eff == temp_actual and not (p_ref is not None and bool(p_ref.get("es_partido_seleccion"))):
+                d_ord = _dmy_ord(p_ref.get("fecha") if p_ref else None)
+                try:
+                    id_num = float(mid_s)
+                except ValueError:
+                    id_num = float("-inf")
+                prev_c = curr_club_cand_by_p.get(pid_s)
+                if prev_c is None or (d_ord, id_num) > (prev_c[0], prev_c[1]):
+                    curr_club_cand_by_p[pid_s] = (d_ord, id_num, eq_curr)
+
+        if mid_s not in match_idx_by_id:
             continue
         mins_raw = ap.get("minutos_jugados")
         if mins_raw is None:
@@ -641,8 +674,23 @@ def write_player_compare_data(ctx: SiteContext, out_dir: Path) -> dict[str, int]
             )[:8]
         ]
 
+        curr_cand = curr_club_cand_by_p.get(pid_s)
+        curr_club_idx: int | None = _get_club_idx(curr_cand[2]) if curr_cand is not None else None
+
         players_index.append(
-            [pid_s, b_id, mk, lat_val, norm, pos_code, apps_tot, goals_tot, era_club_idxs[:6], top_peers_list]
+            [
+                pid_s,
+                b_id,
+                mk,
+                lat_val,
+                norm,
+                pos_code,
+                apps_tot,
+                goals_tot,
+                era_club_idxs[:6],
+                top_peers_list,
+                curr_club_idx,
+            ]
         )
 
     # 7. Write index.json, matches.json, and b00..b31.json deterministically

@@ -884,9 +884,10 @@
           chunks.push(`<div class="pcmp-opt-group-hdr">${esc(t.topPlayersHdr)}</div>`);
         }
         const nm = playerLabel(r, lang);
-        const firstClub = r[8] && r[8].length ? idx.clubs[r[8][0]] : null;
-        const crest = firstClub
-          ? `<img class="mini-logo" src="${esc(firstClub[5])}" width="16" height="16" loading="lazy" alt="">`
+        const currClubIdx = r.length > 10 ? r[10] : null;
+        const currClub = currClubIdx !== null && currClubIdx !== undefined ? idx.clubs[currClubIdx] : null;
+        const crest = currClub
+          ? `<img class="mini-logo" src="${esc(currClub[5])}" width="16" height="16" loading="lazy" alt="">`
           : "";
         const pos = r[5] ? `<span class="pcmp-opt-pos">${esc(r[5])}</span>` : "";
         const pm = peerMetaById.get(r[0]);
