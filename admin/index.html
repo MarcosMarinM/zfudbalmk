@@ -667,6 +667,7 @@
           <button type="button" class="subtab-btn" data-dsub="cities">Ciudades (<span id="dict-cnt-cities">0</span>)</button>
           <button type="button" class="subtab-btn" data-dsub="continuity">Continuidad (<span id="dict-cnt-cc">0</span>)</button>
           <button type="button" class="subtab-btn" data-dsub="styles">Zonas tabla (<span id="dict-cnt-cs">0</span>)</button>
+          <button type="button" class="subtab-btn" data-dsub="stcoords">Mapa estadios (<span id="dict-cnt-stcoords">0</span>)</button>
         </div>
 
         <!-- 9.1 conversions.txt -->
@@ -1030,6 +1031,61 @@
                 </tr>
               </thead>
               <tbody id="dcs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 9.9 stadium_coords.txt -->
+        <div id="dsub-stcoords" class="hidden">
+          <form id="form-dict-stcoord" class="section-card">
+            <h3>Añadir o actualizar ubicación de estadio (<code>stadium_coords.txt</code>)</h3>
+            <p class="muted">
+              En Google Maps haz clic derecho sobre el campo, copia las coordenadas (ej. <code>41.020283, 21.337786</code>) y pégalas directamente en Latitud: se separan solas.
+            </p>
+            <div class="form-grid">
+              <div class="field grow">
+                <label for="dsc-stadium">Estadio (MK)</label>
+                <input id="dsc-stadium" type="text" list="dl-stadiums" required placeholder="Ej. Игралиште „Павел Шатев“ во Ќумурно (Битола)">
+              </div>
+              <div class="field small">
+                <label for="dsc-lat">Latitud (o «lat, lng»)</label>
+                <input id="dsc-lat" type="text" inputmode="decimal" required placeholder="41.020283">
+              </div>
+              <div class="field small">
+                <label for="dsc-lng">Longitud</label>
+                <input id="dsc-lng" type="text" inputmode="decimal" required placeholder="21.337786">
+              </div>
+            </div>
+            <div class="row-inline">
+              <button type="submit" class="btn btn-primary">Guardar coordenadas</button>
+              <a id="dsc-preview-link" class="btn btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer">Comprobar pin en Google Maps ↗</a>
+            </div>
+          </form>
+
+          <div class="section-card" id="dsc-missing-card">
+            <h3>Estadios sin coordenadas (<span id="dsc-missing-count">0</span>)</h3>
+            <p class="muted">Pulsa cualquier estadio pendiente para cargarlo en el formulario de arriba.</p>
+            <div id="dsc-missing-chips" class="row-inline"></div>
+          </div>
+
+          <div class="toolbar">
+            <div class="field grow">
+              <label for="dsc-search">Filtrar estadios con coordenadas</label>
+              <input id="dsc-search" type="search" placeholder="Buscar estadio...">
+            </div>
+          </div>
+          <p id="dsc-count" class="muted"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Estadio (MK)</th>
+                  <th class="num">Latitud</th>
+                  <th class="num">Longitud</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="dsc-tbody"></tbody>
             </table>
           </div>
         </div>

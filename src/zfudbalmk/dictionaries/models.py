@@ -140,3 +140,4 @@ class Dictionaries:
     cancelled_matches_rules: list[CancelledMatchRule]
     sanciones_clubes: list[SanctionEntry]
     rangos_ids: list[tuple[int, int]]
+    stadium_coords: dict[str, tuple[float, float]] = field(default_factory=dict)

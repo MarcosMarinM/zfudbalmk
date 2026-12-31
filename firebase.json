@@ -53,6 +53,11 @@
         "type": 301
       },
       {
+        "source": "/stadioni/igraliste_pavel_satev_bitola.html",
+        "destination": "/stadioni/igraliste_pavel_satev_vo_kjumurno_bitola.html",
+        "type": 301
+      },
+      {
         "source": "/igracki/aleyna_yldz.html",
         "destination": "/igracki/aleyna_yildiz.html",
         "type": 301

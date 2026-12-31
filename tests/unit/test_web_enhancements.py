@@ -276,3 +276,76 @@ def test_cup_preliminaries_merge_automatically_when_main_cup_exists() -> None:
         assert "Fase previa" in pages[f"{cid}.html"]
         assert "Прелиминарна фаза" in pages[f"{cid}_raspored.html"]
 
+
+def test_stadium_coords_minimap_and_pavel_satev_rename(tmp_path: Path) -> None:
+    from zfudbalmk.admin.exporter import build_admin_bundle
+    from zfudbalmk.admin.intents import apply_intent, is_allowed_admin_path
+    from zfudbalmk.dictionaries import StadiumCoordsFile
+    from zfudbalmk.site.pages_profiles import render_stadium_page
+    from zfudbalmk.text.slug import generar_id_seguro
+
+    # 1. Byte-identical round-trip of stadium_coords.txt + admin whitelist & intent mutation
+    sc_path = REPO_ROOT / "stadium_coords.txt"
+    raw = sc_path.read_text(encoding="utf-8")
+    doc = StadiumCoordsFile.read(sc_path)
+    assert len(doc.entries) >= 34
+    assert doc.render() == raw
+    assert is_allowed_admin_path("stadium_coords.txt")
+
+    tmp_root = tmp_path / "repo"
+    tmp_root.mkdir()
+    (tmp_root / "stadium_coords.txt").write_text(raw, encoding="utf-8")
+    apply_intent(
+        tmp_root,
+        {"kind": "stadium_coord", "op": "upsert", "estadio_mk": "Тест стадион", "lat": 41.5, "lng": 21.5},
+    )
+    after_add = StadiumCoordsFile.read(tmp_root / "stadium_coords.txt")
+    assert any(e[0] == "Тест стадион" and abs(e[1] - 41.5) < 1e-6 for e in after_add.entries)
+    apply_intent(
+        tmp_root,
+        {"kind": "stadium_coord", "op": "delete", "estadio_mk": "Тест стадион"},
+    )
+    assert (tmp_root / "stadium_coords.txt").read_text(encoding="utf-8") == raw
+
+    # 2. Pipeline rename + minimap rendering on mapped vs unmapped stadium + admin dictionaries export
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+
+    pavel_mk = "Игралиште „Павел Шатев“ во Ќумурно (Битола)"
+    assert pavel_mk in ctx.estadios_by_name
+    assert "Игралиште „Павел Шатев“ (Битола)" not in ctx.estadios_by_name
+    pavel_slug = generar_id_seguro(pavel_mk, pipe.dictionaries.mapa_nombres_latinos)
+    assert pavel_slug == "igraliste_pavel_satev_vo_kjumurno_bitola"
+
+    html_mapped = render_stadium_page(ctx, pavel_mk, pavel_slug)
+    assert "sp-map-iframe" in html_mapped
+    assert "maps.google.com/maps?q=41.020283,21.337786" in html_mapped
+    assert "Abrir en Google Maps" in html_mapped
+    assert "Kjumurno" in html_mapped
+
+    unmapped_mk = next(st for st in ctx.estadios_by_name if st not in pipe.dictionaries.stadium_coords)
+    unmapped_slug = generar_id_seguro(unmapped_mk, pipe.dictionaries.mapa_nombres_latinos) or "unmapped"
+    html_unmapped = render_stadium_page(ctx, unmapped_mk, unmapped_slug)
+    assert "sp-map-iframe" not in html_unmapped
+
+    build_admin_bundle(
+        REPO_ROOT,
+        tmp_path / "admin",
+        pipe=pipe,
+        stats=stats,
+        db_path=DB_PATH,
+        current_season=clk.current_season(),
+    )
+    dicts_json = json.loads((tmp_path / "admin" / "data" / "dictionaries.json").read_text(encoding="utf-8"))
+    assert len(dicts_json["stadium_coords"]) == len(doc.entries)
+    assert any(r["estadio_mk"] == pavel_mk for r in dicts_json["stadium_coords"])
+
+

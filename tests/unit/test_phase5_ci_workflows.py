@@ -38,10 +38,22 @@ def test_firebase_json_headers_and_redirects() -> None:
     assert hosting["site"] == "zfudbalmk"
     assert hosting["public"] == "docs"
     club_redirects = [r for r in hosting["redirects"] if r["source"].startswith("/timovi/")]
-    assert len(club_redirects) == 7
+    assert len(club_redirects) >= 8
     for redir in club_redirects:
         assert redir["type"] == 301
         assert redir["destination"].startswith("/timovi/")
+    assert any(
+        r["source"] == "/timovi/kul-zdravje.html"
+        and r["destination"] == "/timovi/cool-zdravje.html"
+        and r["type"] == 301
+        for r in club_redirects
+    )
+    assert any(
+        r["source"] == "/stadioni/igraliste_pavel_satev_bitola.html"
+        and r["destination"] == "/stadioni/igraliste_pavel_satev_vo_kjumurno_bitola.html"
+        and r["type"] == 301
+        for r in hosting["redirects"]
+    )
 
     player_redirects = [r for r in hosting["redirects"] if r["source"].startswith("/igracki/")]
     assert any(

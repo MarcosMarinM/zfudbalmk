@@ -51,6 +51,7 @@ from .writers import (
     RangosIdsFile,
     RefereeNotesFile,
     SanctionsFile,
+    StadiumCoordsFile,
 )
 
 __all__ = [
@@ -81,6 +82,7 @@ __all__ = [
     "RefereeNotesFile",
     "SanctionEntry",
     "SanctionsFile",
+    "StadiumCoordsFile",
     "ajustar_temporada_baraz",
     "aplicar_club_continuity_rows",
     "aplicar_club_continuity_valor",

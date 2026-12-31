@@ -421,6 +421,8 @@ players_filter_pos_all,Сите позиции,Të gjitha poz.,Todas las pos.,Al
 players_filter_club_all,Сите клубови,Të gjitha klubet,Todos los clubes,All clubs
 search_recent_title,Последно прегледани,Të shikuara së fundmi,Visitados recientemente,Recently viewed
 search_recent_clear,Исчисти,Pastro,Borrar,Clear
+stadium_map_title,Локација,Vendndodhja,Ubicación,Location
+stadium_open_maps,Отвори во Google Maps,Hap në Google Maps,Abrir en Google Maps,Open in Google Maps
 
 
 

@@ -634,3 +634,43 @@ class ClassificationStylesFile:
 
     def write(self, path: Path) -> None:
         path.write_text(self.render(), encoding="utf-8", newline="")
+
+
+# ---------------------------------------------------------------------------
+# 15. stadium_coords.txt
+# ---------------------------------------------------------------------------
+@dataclass
+class StadiumCoordsFile:
+    """Format-preserving reader/writer for stadium_coords.txt (estadio_mk,lat,lng)."""
+
+    entries: list[tuple[str, float, float]] = field(default_factory=list)
+    trailing_newlines: int = 1
+
+    @classmethod
+    def read(cls, path: Path) -> StadiumCoordsFile:
+        raw = path.read_text(encoding="utf-8-sig")
+        tnl = _count_trailing_newlines(raw)
+        lines = raw.splitlines()
+        entries: list[tuple[str, float, float]] = []
+        for line in lines[1:]:
+            if not line.strip() or line.strip().startswith("#"):
+                continue
+            row = next(csv.reader([line]), [])
+            if len(row) >= 3 and row[0].strip():
+                try:
+                    lat = float(row[1].strip())
+                    lng = float(row[2].strip())
+                except ValueError:
+                    continue
+                if -90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0:
+                    entries.append((row[0].strip(), lat, lng))
+        return cls(entries=entries, trailing_newlines=tnl)
+
+    def render(self) -> str:
+        lines = ["estadio_mk,lat,lng"]
+        for est_mk, lat, lng in self.entries:
+            lines.append(f"{_csv_quote_always(est_mk)},{lat:.6f},{lng:.6f}")
+        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
+
+    def write(self, path: Path) -> None:
+        path.write_text(self.render(), encoding="utf-8", newline="")

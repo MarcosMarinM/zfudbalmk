@@ -67,6 +67,7 @@
           gradovi: Array.isArray(data.gradovi) ? data.gradovi : [],
           club_continuity: Array.isArray(data.club_continuity) ? data.club_continuity : [],
           classification_styles: Array.isArray(data.classification_styles) ? data.classification_styles : [],
+          stadium_coords: Array.isArray(data.stadium_coords) ? data.stadium_coords : [],
         };
         updateCounts();
         renderActiveSubtab();
@@ -93,6 +94,7 @@
       ["dict-cnt-cities", dictData.gradovi.length],
       ["dict-cnt-cc", dictData.club_continuity.length],
       ["dict-cnt-cs", dictData.classification_styles.length],
+      ["dict-cnt-stcoords", dictData.stadium_coords.length],
     ];
     for (const [id, cnt] of map) {
       const node = $(id);
@@ -108,7 +110,7 @@
         btn.classList.toggle("active", btn.getAttribute("data-dsub") === name);
       }
     }
-    for (const key of ["conversions", "names", "entities", "ranges", "ple", "cities", "continuity", "styles"]) {
+    for (const key of ["conversions", "names", "entities", "ranges", "ple", "cities", "continuity", "styles", "stcoords"]) {
       const sec = $(`dsub-${key}`);
       if (sec) sec.classList.toggle("hidden", key !== name);
     }
@@ -125,6 +127,7 @@
     else if (activeSubtab === "cities") renderCitiesTable();
     else if (activeSubtab === "continuity") renderContinuityTable();
     else if (activeSubtab === "styles") renderStylesTable();
+    else if (activeSubtab === "stcoords") renderStadiumCoordsTable();
   }
 
   function renderConversionsTable() {
@@ -442,6 +445,90 @@
     }
   }
 
+  function updateStadiumCoordPreviewLink() {
+    const link = $("dsc-preview-link");
+    if (!link) return;
+    const lat = Number($("dsc-lat").value.trim());
+    const lng = Number($("dsc-lng").value.trim());
+    if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      link.href = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+      link.classList.remove("hidden");
+    } else {
+      link.classList.add("hidden");
+    }
+  }
+
+  function renderStadiumCoordsTable() {
+    const q = ($("dsc-search").value || "").trim().toLowerCase();
+    const all = dictData.stadium_coords;
+    const mappedSet = new Set(all.map((r) => r.estadio_mk));
+
+    const meta = deps && typeof deps.getMeta === "function" ? deps.getMeta() : null;
+    const allCatalog = meta && Array.isArray(meta.stadiums) ? meta.stadiums : [];
+    const missing = allCatalog.filter((st) => !mappedSet.has(st));
+    const missCountEl = $("dsc-missing-count");
+    const missChipsEl = $("dsc-missing-chips");
+    const missCard = $("dsc-missing-card");
+    if (missCountEl) missCountEl.textContent = String(missing.length);
+    if (missCard) missCard.classList.toggle("hidden", missing.length === 0);
+    if (missChipsEl) {
+      clearNode(missChipsEl);
+      for (const st of missing) {
+        const chip = el("button", { type: "button", class: "btn btn-sm", text: st });
+        chip.addEventListener("click", () => {
+          $("dsc-stadium").value = st;
+          $("dsc-lat").value = "";
+          $("dsc-lng").value = "";
+          updateStadiumCoordPreviewLink();
+          $("dsc-lat").focus();
+        });
+        missChipsEl.appendChild(chip);
+      }
+    }
+
+    const filtered = q
+      ? all.filter((r) => String(r.estadio_mk || "").toLowerCase().includes(q))
+      : all;
+    $("dsc-count").textContent = `${filtered.length} de ${all.length} estadios con mapa`;
+    const tbody = $("dsc-tbody");
+    clearNode(tbody);
+    for (const row of filtered) {
+      const latStr = Number(row.lat).toFixed(6);
+      const lngStr = Number(row.lng).toFixed(6);
+      const linkMap = el("a", {
+        class: "btn btn-sm",
+        href: `https://www.google.com/maps/search/?api=1&query=${latStr},${lngStr}`,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        text: "Maps ↗",
+      });
+      const btnEdit = el("button", { type: "button", class: "btn btn-sm", text: "Editar" });
+      btnEdit.addEventListener("click", () => {
+        $("dsc-stadium").value = row.estadio_mk;
+        $("dsc-lat").value = latStr;
+        $("dsc-lng").value = lngStr;
+        updateStadiumCoordPreviewLink();
+        $("dsc-lat").focus();
+      });
+      const btnDel = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        deps.prepareCommit(
+          [{ path: "stadium_coords.txt", intent: { op: "delete", estadio_mk: row.estadio_mk } }],
+          `admin: remove stadium coords "${row.estadio_mk}"`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { text: row.estadio_mk }),
+          el("td", { class: "num", text: latStr }),
+          el("td", { class: "num", text: lngStr }),
+          el("td", { class: "row-inline" }, [linkMap, btnEdit, btnDel]),
+        ])
+      );
+    }
+  }
+
   function bindEventsOnce() {
     if (bound) return;
     bound = true;
@@ -459,6 +546,19 @@
     $("dr-search").addEventListener("input", renderRangesTable);
     $("dg-search").addEventListener("input", renderCitiesTable);
     $("dcs-search").addEventListener("input", renderStylesTable);
+    $("dsc-search").addEventListener("input", renderStadiumCoordsTable);
+
+    // Smart paste/split: pasting "41.020283, 21.337786" into lat auto-fills lat + lng
+    $("dsc-lat").addEventListener("input", () => {
+      const raw = $("dsc-lat").value.trim();
+      const m = /^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/.exec(raw);
+      if (m) {
+        $("dsc-lat").value = m[1];
+        $("dsc-lng").value = m[2];
+      }
+      updateStadiumCoordPreviewLink();
+    });
+    $("dsc-lng").addEventListener("input", updateStadiumCoordPreviewLink);
 
     $("btn-dn-copy-sq").addEventListener("click", () => {
       const sq = $("dn-sq").value.trim();
@@ -587,6 +687,23 @@
       deps.prepareCommit(
         [{ path: "classification_styles.txt", intent: { op: "upsert", ...data } }],
         `admin: set table zone ${data.competicion} pos ${data.puesto}`,
+        val
+      );
+    });
+
+    $("form-dict-stcoord").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const latRaw = $("dsc-lat").value.trim();
+      const lngRaw = $("dsc-lng").value.trim();
+      const data = {
+        estadio_mk: $("dsc-stadium").value.trim(),
+        lat: latRaw === "" ? "" : Number(latRaw),
+        lng: lngRaw === "" ? "" : Number(lngRaw),
+      };
+      const val = Validators.validateStadiumCoord(data);
+      deps.prepareCommit(
+        [{ path: "stadium_coords.txt", intent: { op: "upsert", ...data } }],
+        `admin: set stadium coords "${data.estadio_mk}"`,
         val
       );
     });

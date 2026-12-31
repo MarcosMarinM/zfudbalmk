@@ -4561,6 +4561,52 @@ a.mp-prev-h2h-row:hover {
   gap: 10px;
 }
 
+/* Minimap de ubicación en fichas de estadios */
+.sp-map-card {
+  margin: 0 0 26px;
+}
+.sp-map-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.sp-map-title {
+  margin: 0 !important;
+}
+.sp-map-link {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--accent-strong);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sp-map-link:hover {
+  text-decoration: underline;
+}
+.sp-map-frame-wrap {
+  position: relative;
+  width: 100%;
+  height: 280px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-surface-raised);
+}
+.sp-map-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+@media (max-width: 640px) {
+  .sp-map-frame-wrap {
+    height: 220px;
+  }
+}
+
 /* ==========================================================================
  * Reduced Motion & Clean Print Styles
  * ========================================================================== */
@@ -4620,6 +4666,7 @@ a.mp-prev-h2h-row:hover {
   .letter-nav,
   .standings-split-bar,
   .sp-history-filters,
+  .sp-map-card,
   .footer-social-links,
   .bump-chart-hint {
     display: none !important;

@@ -595,6 +595,31 @@ def render_stadium_page(ctx: SiteContext, est_mk: str, id_e: str) -> str:
             "</div>"
         )
 
+    map_block = ""
+    coords = ctx.pipe.dictionaries.stadium_coords.get(est_mk)
+    if coords is not None:
+        lat, lng = coords
+        lat_s = f"{lat:.6f}"
+        lng_s = f"{lng:.6f}"
+        embed_url = f"https://maps.google.com/maps?q={lat_s},{lng_s}&z=15&output=embed&hl=mk"
+        maps_url = f"https://www.google.com/maps/search/?api=1&query={lat_s},{lng_s}"
+        map_block = (
+            '<section class="sp-map-card">'
+            '<div class="sp-map-header">'
+            f'<h3 class="sp-section-title sp-map-title">{t_html(ctx, "stadium_map_title")}</h3>'
+            f'<a class="sp-map-link" href="{escape_html_attr(maps_url)}" target="_blank" rel="noopener noreferrer">'
+            f'{t_html(ctx, "stadium_open_maps")} \u2197</a>'
+            "</div>"
+            '<div class="sp-map-frame-wrap">'
+            f'<iframe class="sp-map-iframe" title="{escape_html_attr(est_mk)}" '
+            f'src="{escape_html_attr(embed_url)}" '
+            f'data-map-lat="{lat_s}" data-map-lng="{lng_s}" '
+            'loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen>'
+            "</iframe>"
+            "</div>"
+            "</section>"
+        )
+
     migas = crear_migas_pan(
         [(t_html(ctx, "stadium_type"), None), (est_name_spans, None)]
     )
@@ -603,6 +628,7 @@ def render_stadium_page(ctx: SiteContext, est_mk: str, id_e: str) -> str:
         '<div class="sp-container">'
         f'<div class="sp-header"><h2>{est_name_spans}</h2></div>'
         f"{summary_strip}"
+        f"{map_block}"
         '<section class="sp-history-section">'
         f'<h3 class="sp-section-title">{t_html(ctx, "stadium_match_history")}</h3>'
         '<div class="table-scroll-wrapper"><table class="sp-table">'

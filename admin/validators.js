@@ -426,6 +426,26 @@
     return { ok: errors.length === 0, errors, warnings };
   }
 
+  function validateStadiumCoord(data) {
+    const errors = [];
+    const warnings = [];
+    if (!String(data.estadio_mk || "").trim()) {
+      errors.push("Indica el nombre canónico del estadio en macedonio (estadio_mk).");
+    }
+    const lat = Number(data.lat);
+    const lng = Number(data.lng);
+    if (data.lat === "" || data.lat === null || data.lat === undefined || !Number.isFinite(lat) || lat < -90 || lat > 90) {
+      errors.push("La latitud debe ser un número válido entre -90 y 90 (ej. 41.020283).");
+    }
+    if (data.lng === "" || data.lng === null || data.lng === undefined || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      errors.push("La longitud debe ser un número válido entre -180 y 180 (ej. 21.337786).");
+    }
+    if (Number.isFinite(lat) && Number.isFinite(lng) && (lat < 40.5 || lat > 42.6 || lng < 20.2 || lng > 23.2)) {
+      warnings.push("Las coordenadas quedan fuera del rectángulo habitual de Macedonia; comprueba latitud y longitud.");
+    }
+    return { ok: errors.length === 0, errors, warnings };
+  }
+
   return {
     RE_DATE,
     RE_TIME,
@@ -445,5 +465,6 @@
     validateCity,
     validateClubContinuity,
     validateClassificationStyle,
+    validateStadiumCoord,
   };
 });

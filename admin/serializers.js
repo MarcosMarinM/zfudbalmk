@@ -849,6 +849,69 @@
     return renderClassificationStyles(doc);
   }
 
+  /* 15. stadium_coords.txt */
+  function parseStadiumCoords(raw) {
+    const tnl = countTrailingNewlines(raw);
+    const lines = splitLinesPython(raw);
+    const entries = [];
+    for (let i = 1; i < lines.length; i += 1) {
+      const trimmed = lines[i].trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const row = parseCsvRow(lines[i]);
+      if (row.length >= 3 && row[0].trim()) {
+        const lat = Number(row[1].trim());
+        const lng = Number(row[2].trim());
+        if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+          entries.push({ estadio_mk: row[0].trim(), lat, lng });
+        }
+      }
+    }
+    return { entries, trailingNewlines: raw ? tnl : 1 };
+  }
+
+  function renderStadiumCoords(doc) {
+    const lines = ["estadio_mk,lat,lng"];
+    for (const e of doc.entries) {
+      lines.push(`${csvQuoteAlways(e.estadio_mk)},${Number(e.lat).toFixed(6)},${Number(e.lng).toFixed(6)}`);
+    }
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function applyStadiumCoordIntent(raw, intent) {
+    const doc = parseStadiumCoords(raw || "estadio_mk,lat,lng\n");
+    const estMk = String(intent.estadio_mk || "").trim();
+    if (!estMk) throw new Error("El campo 'estadio_mk' no puede estar vacío.");
+    const op = intent.op || "upsert";
+    const existed = doc.entries.some((e) => e.estadio_mk === estMk);
+    if (op === "delete") {
+      if (!existed) throw new Error(`Conflicto: '${estMk}' ya no existe en stadium_coords.txt.`);
+      doc.entries = doc.entries.filter((e) => e.estadio_mk !== estMk);
+    } else if (op === "upsert") {
+      const lat = Number(intent.lat);
+      const lng = Number(intent.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        throw new Error("Coordenadas fuera de rango (latitud -90..90, longitud -180..180).");
+      }
+      let updated = false;
+      const next = [];
+      for (const e of doc.entries) {
+        if (e.estadio_mk === estMk) {
+          if (!updated) {
+            next.push({ estadio_mk: estMk, lat, lng });
+            updated = true;
+          }
+        } else {
+          next.push(e);
+        }
+      }
+      if (!updated) next.push({ estadio_mk: estMk, lat, lng });
+      doc.entries = next;
+    } else {
+      throw new Error(`Operación no soportada para stadium_coords.txt: ${op}`);
+    }
+    return renderStadiumCoords(doc);
+  }
+
   function applyIntentToText(path, currentText, intent) {
     if (path === "official_results.txt") return applyOfficialResultIntent(currentText, intent);
     if (path === "penalty_results.txt") return applyPenaltyResultIntent(currentText, intent);
@@ -864,6 +927,7 @@
     if (path === "gradovi.txt") return applyGradoviIntent(currentText, intent);
     if (path === "club_continuity.txt") return applyClubContinuityIntent(currentText, intent);
     if (path === "classification_styles.txt") return applyClassificationStylesIntent(currentText, intent);
+    if (path === "stadium_coords.txt") return applyStadiumCoordIntent(currentText, intent);
     if (path.startsWith("overrides/matches/") || path.startsWith("overrides/manual_matches/")) {
       if (intent.op === "delete") {
         if (currentText === null) {
@@ -919,6 +983,9 @@
     parseClassificationStyles,
     renderClassificationStyles,
     applyClassificationStylesIntent,
+    parseStadiumCoords,
+    renderStadiumCoords,
+    applyStadiumCoordIntent,
     applyIntentToText,
   };
 });

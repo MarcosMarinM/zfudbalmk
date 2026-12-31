@@ -37,6 +37,7 @@ from ..dictionaries import (
     RangosIdsFile,
     RefereeNotesFile,
     SanctionsFile,
+    StadiumCoordsFile,
     resolver_club_canonico,
 )
 from ..dictionaries.models import CancelledMatchRule
@@ -611,6 +612,15 @@ def _read_dictionaries_state(root_dir: Path) -> dict[str, Any]:
     classification_styles = (
         ClassificationStylesFile.read(cs_p).flat_entries() if cs_p.exists() else []
     )
+    sc_p = root_dir / "stadium_coords.txt"
+    stadium_coords = (
+        [
+            {"estadio_mk": est, "lat": round(lat, 6), "lng": round(lng, 6)}
+            for est, lat, lng in StadiumCoordsFile.read(sc_p).entries
+        ]
+        if sc_p.exists()
+        else []
+    )
     return {
         "conversions": conversions,
         "name_corrections": name_corrections,
@@ -620,6 +630,7 @@ def _read_dictionaries_state(root_dir: Path) -> dict[str, Any]:
         "gradovi": gradovi,
         "club_continuity": club_continuity,
         "classification_styles": classification_styles,
+        "stadium_coords": stadium_coords,
     }
 
 

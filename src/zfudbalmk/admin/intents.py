@@ -25,6 +25,7 @@ from ..dictionaries import (
     RangosIdsFile,
     RefereeNotesFile,
     SanctionsFile,
+    StadiumCoordsFile,
     load_dictionaries,
 )
 from ..dictionaries.models import (
@@ -55,6 +56,7 @@ EDITABLE_TXT_FILES: frozenset[str] = frozenset(
         "gradovi.txt",
         "club_continuity.txt",
         "classification_styles.txt",
+        "stadium_coords.txt",
     }
 )
 
@@ -411,6 +413,37 @@ def apply_intent(root_dir: Path, intent: dict[str, Any]) -> dict[str, Any]:
         doc.sections = new_secs
         doc.write(p)
         return {"path": "classification_styles.txt", "op": op, "competicion": comp_key, "puesto": pos}
+
+    if kind == "stadium_coord":
+        p = root / "stadium_coords.txt"
+        doc = StadiumCoordsFile.read(p) if p.exists() else StadiumCoordsFile()
+        est_mk = str(intent["estadio_mk"]).strip()
+        if not est_mk:
+            raise ValueError("estadio_mk cannot be empty")
+        op = str(intent.get("op") or "upsert")
+        if op == "delete":
+            doc.entries = [r for r in doc.entries if r[0] != est_mk]
+        elif op == "upsert":
+            lat = float(intent["lat"])
+            lng = float(intent["lng"])
+            if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+                raise ValueError("Coordinates out of range (lat in [-90, 90], lng in [-180, 180])")
+            updated = False
+            new_rows_sc: list[tuple[str, float, float]] = []
+            for r in doc.entries:
+                if r[0] == est_mk:
+                    if not updated:
+                        new_rows_sc.append((est_mk, lat, lng))
+                        updated = True
+                else:
+                    new_rows_sc.append(r)
+            if not updated:
+                new_rows_sc.append((est_mk, lat, lng))
+            doc.entries = new_rows_sc
+        else:
+            raise ValueError(f"Unsupported stadium_coord op: {op!r}")
+        doc.write(p)
+        return {"path": "stadium_coords.txt", "op": op, "estadio_mk": est_mk}
 
     if kind == "match_override":
         mid = str(intent["id_partido"]).strip()

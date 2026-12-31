@@ -745,6 +745,18 @@ def load_dictionaries(root: Path) -> Dictionaries:
 
     rangos_ids = load_rangos_ids(root)
 
+    # 10.Y stadium_coords.txt
+    stadium_coords: dict[str, tuple[float, float]] = {}
+    p_sc = _resolve_file(root, "stadium_coords.txt")
+    if p_sc is not None:
+        _, rows = _read_r_csv(p_sc, header=True)
+        for r in rows:
+            est = (r.get("estadio_mk") or "").strip()
+            lat = _parse_float(r.get("lat"))
+            lng = _parse_float(r.get("lng"))
+            if est and lat is not None and lng is not None and -90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0:
+                stadium_coords[est] = (lat, lng)
+
     return Dictionaries(
         idiomas_soportados=idiomas_soportados,
         textos=textos,
@@ -781,4 +793,5 @@ def load_dictionaries(root: Path) -> Dictionaries:
         cancelled_matches_rules=cancelled_matches_rules,
         sanciones_clubes=sanciones_clubes,
         rangos_ids=rangos_ids,
+        stadium_coords=stadium_coords,
     )

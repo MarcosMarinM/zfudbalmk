@@ -320,6 +320,15 @@ function switchLanguage(langCode, save = true) {
   if (typeof window.zfRefreshTodayWidget === 'function') {
     window.zfRefreshTodayWidget();
   }
+  document.querySelectorAll('.sp-map-iframe[data-map-lat][data-map-lng]').forEach(frame => {
+    const lat = frame.dataset.mapLat;
+    const lng = frame.dataset.mapLng;
+    if (!lat || !lng) return;
+    const targetSrc = `https://maps.google.com/maps?q=${encodeURIComponent(lat)},${encodeURIComponent(lng)}&z=15&output=embed&hl=${encodeURIComponent(langCode)}`;
+    if (frame.getAttribute('src') !== targetSrc) {
+      frame.setAttribute('src', targetSrc);
+    }
+  });
 }
 
 function updateAlphabetBlocksForLanguage(langCode) {

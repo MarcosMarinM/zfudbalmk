@@ -35,6 +35,7 @@ async function testRoundTripAllSixTxtFiles() {
     ["name_corrections.txt", S.parseNameCorrections, S.renderNameCorrections],
     ["entity_corrections.txt", S.parseEntityCorrections, S.renderEntityCorrections],
     ["rangos_ids.txt", S.parseRangosIds, S.renderRangosIds],
+    ["stadium_coords.txt", S.parseStadiumCoords, S.renderStadiumCoords],
   ];
   for (const [fname, parseFn, renderFn] of cases) {
     const raw = fs.readFileSync(path.join(REPO_ROOT, fname), "utf8");
@@ -70,6 +71,25 @@ async function testRoundTripAllSixTxtFiles() {
     comment: "Copa 26/27",
   });
   assert.equal(rngAdded, "# 26/27\n100,110\n# Copa 26/27\n200,210\n");
+
+  const scAdded = S.applyIntentToText("stadium_coords.txt", 'estadio_mk,lat,lng\n"Тест",41.000000,21.000000\n', {
+    op: "upsert",
+    estadio_mk: "Игралиште „Павел Шатев“ во Ќумурно (Битола)",
+    lat: 41.020283,
+    lng: 21.337786,
+  });
+  assert.equal(
+    scAdded,
+    'estadio_mk,lat,lng\n"Тест",41.000000,21.000000\n"Игралиште „Павел Шатев“ во Ќумурно (Битола)",41.020283,21.337786\n'
+  );
+  const scDeleted = S.applyIntentToText("stadium_coords.txt", scAdded, {
+    op: "delete",
+    estadio_mk: "Тест",
+  });
+  assert.equal(
+    scDeleted,
+    'estadio_mk,lat,lng\n"Игралиште „Павел Шатев“ во Ќумурно (Битола)",41.020283,21.337786\n'
+  );
 }
 
 async function testValidators() {
@@ -154,6 +174,8 @@ async function testValidators() {
   assert.equal(V.validateIdRange({ start: 500, end: 520 }).ok, true);
   assert.equal(V.validatePersonLinkExclude({ nombre_mk: "Тест", pair_type: "referee_staff" }).ok, true);
   assert.equal(V.validatePersonLinkExclude({ nombre_mk: "Тест", pair_type: "invalid" }).ok, false);
+  assert.equal(V.validateStadiumCoord({ estadio_mk: "Стадион", lat: 41.020283, lng: 21.337786 }).ok, true);
+  assert.equal(V.validateStadiumCoord({ estadio_mk: "Стадион", lat: 120, lng: 21.33 }).ok, false);
 }
 
 async function testWebCryptoAesGcm() {
