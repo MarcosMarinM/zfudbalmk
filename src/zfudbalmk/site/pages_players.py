@@ -9,7 +9,6 @@ from typing import Any
 
 from ..bio_store import is_under_16, parse_iso_date_strict
 from ..dictionaries import resolver_club_canonico
-from ..text.collation import uca_root_sort_key
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import escape_html_attr, escape_html_text
 from .helpers import (
@@ -669,26 +668,17 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
                 }
             )
 
-        nt_career = ctx.nt_career_by_player_id.get(id_j, [])
-
         # Distinct club seasons preserving order from player_career
         seasons_list: list[tuple[str, str, int]] = []
-        if nt_career:
-            seasons_list.append((t_html(ctx, "competition_reprezentacija"), "national", 999))
         seen_club_s: set[str] = set()
         for r in player_career:
-            eq = str(r.get("equipo") or "")
             ct = str(r.get("competicion_temporada") or "")
-            if eq != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" and ct and ct not in seen_club_s:
+            if ct and ct not in seen_club_s:
                 seen_club_s.add(ct)
                 seasons_list.append((ct, "club", _season_start_int(ct) or 0))
         seasons_list.sort(key=lambda t: -t[2])
 
         default_open_idx = 1
-        for idx_s, (_, stype, _) in enumerate(seasons_list, start=1):
-            if stype == "club":
-                default_open_idx = idx_s
-                break
 
         def _render_match_row(row_m: dict[str, Any], *, is_nt: bool) -> str:
             mid_s = row_m["id_partido"]
@@ -762,177 +752,121 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
                 gk_by_comp_temp[k_gk] = gkr
 
         acc_items: list[str] = []
-        for s_idx, (s_name, s_type, _) in enumerate(seasons_list, start=1):
+        for s_idx, (s_name, _s_type, _) in enumerate(seasons_list, start=1):
             is_open = s_idx == default_open_idx
             season_id_safe = f"{_RE_NON_ALNUM.sub('-', s_name.lower())}-{s_idx}"
 
-            if s_type == "national":
-                nt_trs = "".join(
-                    "<tr>"
-                    f'<td>{escape_html_text(str(st.get("categoria") or ""))}</td>'
-                    f'<td>{fmt_int(st.get("Played"))}</td>'
-                    f'<td>{fmt_int(st.get("Starter"))}</td>'
-                    f'<td>{fmt_int(st.get("Goals"))}</td>'
-                    f'<td>{fmt_int(st.get("Yellows"))}</td>'
-                    f'<td>{fmt_int(st.get("Reds"))}</td>'
-                    f'<td>{fmt_int(st.get("Minutes"))}</td>'
-                    "</tr>"
-                    for st in nt_career
-                )
+            st_season_rows = [
+                r for r in player_career if str(r.get("competicion_temporada") or "") == s_name
+            ]
+            if use_gk_metrics:
+                trs_s: list[str] = []
+                for st in st_season_rows:
+                    cn = str(st.get("competicion_nombre") or "")
+                    eq = str(st.get("equipo") or "")
+                    comp_ref = ctx.comp_by_name_season.get((cn, s_name))
+                    cid = str(comp_ref["competicion_id"]) if comp_ref else ""
+                    comp_url = pjoin("..", CARPETAS["competiciones"], f"{cid}.html")
+                    team_url = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(eq)}.html")
+                    gk_m = gk_by_comp_temp.get((cn, s_name))
+                    ga_s = "-" if (gk_m is None or gk_m.get("GA") is None) else fmt_int(gk_m.get("GA"))
+                    cs_s = "-" if (gk_m is None or gk_m.get("CS") is None) else fmt_int(gk_m.get("CS"))
+                    comp_lbl = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(cn)
+                    trs_s.append(
+                        "<tr>"
+                        f'<td><a href="{escape_html_attr(comp_url)}">{comp_lbl}</a></td>'
+                        f'<td class="team-cell-with-logo">{_small_logo(eq)}<a href="{escape_html_attr(team_url)}">{entity_name_spans(ctx, eq)}</a></td>'
+                        f'<td>{fmt_int(st.get("Played"))}</td><td>{fmt_int(st.get("Starter"))}</td>'
+                        f"<td>{ga_s}</td><td>{cs_s}</td>"
+                        f'<td>{fmt_int(st.get("Yellows"))}</td><td>{fmt_int(st.get("Reds"))}</td>'
+                        f'<td>{fmt_int(st.get("Minutes"))}</td></tr>'
+                    )
                 stats_tab = (
                     '<div class="table-scroll-wrapper"><table class="stats-table-season">'
                     "<thead><tr>"
-                    f'<th>{t_html(ctx, "category_header")}</th><th>{t_html(ctx, "player_apps")}</th>'
-                    f'<th>{t_html(ctx, "player_starter")}</th><th>{t_html(ctx, "player_goals")}</th>'
+                    f'<th>{t_html(ctx, "player_competition")}</th><th>{t_html(ctx, "team_type")}</th>'
+                    f'<th>{t_html(ctx, "player_apps")}</th><th>{t_html(ctx, "player_starter")}</th>'
+                    f'<th>{t_html(ctx, "gk_ga")}</th><th>{t_html(ctx, "gk_cs")}</th>'
                     '<th><span class="card-icon-header yellow"></span></th>'
                     '<th><span class="card-icon-header red"></span></th>'
                     f'<th>{t_html(ctx, "player_mins")}</th>'
-                    f"</tr></thead><tbody>{nt_trs}</tbody></table></div>"
+                    f'</tr></thead><tbody>{"".join(trs_s)}</tbody></table></div>'
+                )
+            else:
+                trs_s = []
+                for st in st_season_rows:
+                    cn = str(st.get("competicion_nombre") or "")
+                    eq = str(st.get("equipo") or "")
+                    comp_ref = ctx.comp_by_name_season.get((cn, s_name))
+                    cid = str(comp_ref["competicion_id"]) if comp_ref else ""
+                    comp_url = pjoin("..", CARPETAS["competiciones"], f"{cid}.html")
+                    team_url = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(eq)}.html")
+                    comp_lbl = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(cn)
+                    trs_s.append(
+                        "<tr>"
+                        f'<td><a href="{escape_html_attr(comp_url)}">{comp_lbl}</a></td>'
+                        f'<td class="team-cell-with-logo">{_small_logo(eq)}<a href="{escape_html_attr(team_url)}">{entity_name_spans(ctx, eq)}</a></td>'
+                        f'<td>{fmt_int(st.get("Played"))}</td><td>{fmt_int(st.get("Starter"))}</td>'
+                        f'<td>{fmt_int(st.get("Goals"))}</td>'
+                        f'<td>{fmt_int(st.get("Yellows"))}</td><td>{fmt_int(st.get("Reds"))}</td>'
+                        f'<td>{fmt_int(st.get("Minutes"))}</td></tr>'
+                    )
+                stats_tab = (
+                    '<div class="table-scroll-wrapper"><table class="stats-table-season">'
+                    "<thead><tr>"
+                    f'<th>{t_html(ctx, "player_competition")}</th><th>{t_html(ctx, "team_type")}</th>'
+                    f'<th>{t_html(ctx, "player_apps")}</th><th>{t_html(ctx, "player_starter")}</th>'
+                    f'<th>{t_html(ctx, "player_goals")}</th>'
+                    '<th><span class="card-icon-header yellow"></span></th>'
+                    '<th><span class="card-icon-header red"></span></th>'
+                    f'<th>{t_html(ctx, "player_mins")}</th>'
+                    f'</tr></thead><tbody>{"".join(trs_s)}</tbody></table></div>'
                 )
 
-                nt_matches = [
-                    m for m in partidos_det
-                    if m["es_partido_seleccion"] and m["equipo"] == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
-                ]
-                nt_matches.sort(key=lambda m: _date_desc_key(m["fecha_date"]))
-                cats_in_s = sorted(
-                    {str(m["categoria"]) for m in nt_matches if m["categoria"] is not None},
-                    key=uca_root_sort_key,
-                )
+            m_season = [m for m in partidos_det if m["competicion_temporada"] == s_name]
+            comps_in_s: list[tuple[str, dict[str, Any]]] = []
+            seen_cid: set[str] = set()
+            for m in m_season:
+                cr = m["comp_ref"]
+                if cr is None:
+                    continue
+                cid = str(cr["competicion_id"])
+                if cid and cid not in seen_cid:
+                    seen_cid.add(cid)
+                    comps_in_s.append((cid, cr))
+
+            if comps_in_s:
                 sub_btns = "".join(
                     f'<button class="{"sub-tab-button active" if ci == 1 else "sub-tab-button"}"'
                     f' data-season-id="{escape_html_attr(season_id_safe)}"'
-                    f' data-subtab-target="{escape_html_attr(cat)}">{escape_html_text(cat)}</button>'
-                    for ci, cat in enumerate(cats_in_s, start=1)
+                    f' data-subtab-target="{escape_html_attr(cid)}">{comp_name_spans(ctx, cr)}</button>'
+                    for ci, (cid, cr) in enumerate(comps_in_s, start=1)
                 )
-                sub_panels: list[str] = []
-                for ci, cat in enumerate(cats_in_s, start=1):
-                    m_cat = [m for m in nt_matches if m["categoria"] == cat]
-                    rows_html = "".join(_render_match_row(m, is_nt=True) for m in m_cat)
+                sub_panels = []
+                for ci, (cid, _) in enumerate(comps_in_s, start=1):
+                    m_c = [
+                        m for m in m_season
+                        if m["comp_ref"] is not None and str(m["comp_ref"]["competicion_id"]) == cid
+                    ]
+                    m_c.sort(key=lambda m: _date_desc_key(m["fecha_date"]))
+                    rows_html = "".join(_render_match_row(m, is_nt=False) for m in m_c)
                     p_cls = "sub-tab-panel active" if ci == 1 else "sub-tab-panel"
                     sub_panels.append(
-                        f'<div id="matches-{escape_html_attr(season_id_safe)}-{escape_html_attr(cat)}" class="{p_cls}">'
-                        '<div class="match-list-container match-list--national">'
+                        f'<div id="matches-{escape_html_attr(season_id_safe)}-{escape_html_attr(cid)}" class="{p_cls}">'
+                        '<div class="match-list-container match-list--club">'
                         '<div class="match-list-header">'
                         f'<div>{t_html(ctx, "team_header_date")}</div><div>{t_html(ctx, "match_header_match")}</div>'
-                        f'<div>{t_html(ctx, "category_header")}</div><div>{t_html(ctx, "player_goals")}</div>'
-                        f'<div>{t_html(ctx, "match_header_card")}</div><div>{t_html(ctx, "player_mins")}</div>'
+                        f'<div>{t_html(ctx, "player_goals")}</div><div>{t_html(ctx, "match_header_card")}</div>'
+                        f'<div>{t_html(ctx, "player_mins")}</div>'
                         f"</div>{rows_html}</div></div>"
                     )
                 matches_tab = f'<div class="sub-tab-nav">{sub_btns}</div>{"".join(sub_panels)}'
             else:
-                st_season_rows = [
-                    r for r in player_career if str(r.get("competicion_temporada") or "") == s_name
-                ]
-                if use_gk_metrics:
-                    trs_s: list[str] = []
-                    for st in st_season_rows:
-                        cn = str(st.get("competicion_nombre") or "")
-                        eq = str(st.get("equipo") or "")
-                        comp_ref = ctx.comp_by_name_season.get((cn, s_name))
-                        cid = str(comp_ref["competicion_id"]) if comp_ref else ""
-                        comp_url = pjoin("..", CARPETAS["competiciones"], f"{cid}.html")
-                        team_url = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(eq)}.html")
-                        gk_m = gk_by_comp_temp.get((cn, s_name))
-                        ga_s = "-" if (gk_m is None or gk_m.get("GA") is None) else fmt_int(gk_m.get("GA"))
-                        cs_s = "-" if (gk_m is None or gk_m.get("CS") is None) else fmt_int(gk_m.get("CS"))
-                        comp_lbl = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(cn)
-                        trs_s.append(
-                            "<tr>"
-                            f'<td><a href="{escape_html_attr(comp_url)}">{comp_lbl}</a></td>'
-                            f'<td class="team-cell-with-logo">{_small_logo(eq)}<a href="{escape_html_attr(team_url)}">{entity_name_spans(ctx, eq)}</a></td>'
-                            f'<td>{fmt_int(st.get("Played"))}</td><td>{fmt_int(st.get("Starter"))}</td>'
-                            f"<td>{ga_s}</td><td>{cs_s}</td>"
-                            f'<td>{fmt_int(st.get("Yellows"))}</td><td>{fmt_int(st.get("Reds"))}</td>'
-                            f'<td>{fmt_int(st.get("Minutes"))}</td></tr>'
-                        )
-                    stats_tab = (
-                        '<div class="table-scroll-wrapper"><table class="stats-table-season">'
-                        "<thead><tr>"
-                        f'<th>{t_html(ctx, "player_competition")}</th><th>{t_html(ctx, "team_type")}</th>'
-                        f'<th>{t_html(ctx, "player_apps")}</th><th>{t_html(ctx, "player_starter")}</th>'
-                        f'<th>{t_html(ctx, "gk_ga")}</th><th>{t_html(ctx, "gk_cs")}</th>'
-                        '<th><span class="card-icon-header yellow"></span></th>'
-                        '<th><span class="card-icon-header red"></span></th>'
-                        f'<th>{t_html(ctx, "player_mins")}</th>'
-                        f'</tr></thead><tbody>{"".join(trs_s)}</tbody></table></div>'
-                    )
-                else:
-                    trs_s = []
-                    for st in st_season_rows:
-                        cn = str(st.get("competicion_nombre") or "")
-                        eq = str(st.get("equipo") or "")
-                        comp_ref = ctx.comp_by_name_season.get((cn, s_name))
-                        cid = str(comp_ref["competicion_id"]) if comp_ref else ""
-                        comp_url = pjoin("..", CARPETAS["competiciones"], f"{cid}.html")
-                        team_url = pjoin("..", CARPETAS["timovi"], f"{ctx.club_slug(eq)}.html")
-                        comp_lbl = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(cn)
-                        trs_s.append(
-                            "<tr>"
-                            f'<td><a href="{escape_html_attr(comp_url)}">{comp_lbl}</a></td>'
-                            f'<td class="team-cell-with-logo">{_small_logo(eq)}<a href="{escape_html_attr(team_url)}">{entity_name_spans(ctx, eq)}</a></td>'
-                            f'<td>{fmt_int(st.get("Played"))}</td><td>{fmt_int(st.get("Starter"))}</td>'
-                            f'<td>{fmt_int(st.get("Goals"))}</td>'
-                            f'<td>{fmt_int(st.get("Yellows"))}</td><td>{fmt_int(st.get("Reds"))}</td>'
-                            f'<td>{fmt_int(st.get("Minutes"))}</td></tr>'
-                        )
-                    stats_tab = (
-                        '<div class="table-scroll-wrapper"><table class="stats-table-season">'
-                        "<thead><tr>"
-                        f'<th>{t_html(ctx, "player_competition")}</th><th>{t_html(ctx, "team_type")}</th>'
-                        f'<th>{t_html(ctx, "player_apps")}</th><th>{t_html(ctx, "player_starter")}</th>'
-                        f'<th>{t_html(ctx, "player_goals")}</th>'
-                        '<th><span class="card-icon-header yellow"></span></th>'
-                        '<th><span class="card-icon-header red"></span></th>'
-                        f'<th>{t_html(ctx, "player_mins")}</th>'
-                        f'</tr></thead><tbody>{"".join(trs_s)}</tbody></table></div>'
-                    )
-
-                m_season = [m for m in partidos_det if m["competicion_temporada"] == s_name]
-                comps_in_s: list[tuple[str, dict[str, Any]]] = []
-                seen_cid: set[str] = set()
-                for m in m_season:
-                    cr = m["comp_ref"]
-                    if cr is None:
-                        continue
-                    cid = str(cr["competicion_id"])
-                    if cid and cid not in seen_cid:
-                        seen_cid.add(cid)
-                        comps_in_s.append((cid, cr))
-
-                if comps_in_s:
-                    sub_btns = "".join(
-                        f'<button class="{"sub-tab-button active" if ci == 1 else "sub-tab-button"}"'
-                        f' data-season-id="{escape_html_attr(season_id_safe)}"'
-                        f' data-subtab-target="{escape_html_attr(cid)}">{comp_name_spans(ctx, cr)}</button>'
-                        for ci, (cid, cr) in enumerate(comps_in_s, start=1)
-                    )
-                    sub_panels = []
-                    for ci, (cid, _) in enumerate(comps_in_s, start=1):
-                        m_c = [
-                            m for m in m_season
-                            if m["comp_ref"] is not None and str(m["comp_ref"]["competicion_id"]) == cid
-                        ]
-                        m_c.sort(key=lambda m: _date_desc_key(m["fecha_date"]))
-                        rows_html = "".join(_render_match_row(m, is_nt=False) for m in m_c)
-                        p_cls = "sub-tab-panel active" if ci == 1 else "sub-tab-panel"
-                        sub_panels.append(
-                            f'<div id="matches-{escape_html_attr(season_id_safe)}-{escape_html_attr(cid)}" class="{p_cls}">'
-                            '<div class="match-list-container match-list--club">'
-                            '<div class="match-list-header">'
-                            f'<div>{t_html(ctx, "team_header_date")}</div><div>{t_html(ctx, "match_header_match")}</div>'
-                            f'<div>{t_html(ctx, "player_goals")}</div><div>{t_html(ctx, "match_header_card")}</div>'
-                            f'<div>{t_html(ctx, "player_mins")}</div>'
-                            f"</div>{rows_html}</div></div>"
-                        )
-                    matches_tab = f'<div class="sub-tab-nav">{sub_btns}</div>{"".join(sub_panels)}'
-                else:
-                    matches_tab = f'<p style="text-align:center;">{t_html(ctx, "player_no_matches")}</p>'
+                matches_tab = f'<p style="text-align:center;">{t_html(ctx, "player_no_matches")}</p>'
 
             acc_cls = "season-accordion active" if is_open else "season-accordion"
             c_style = "display: block;" if is_open else "display: none;"
-            # Notice: for national team s_name is HTML (from t_html), for club it's plain season string
-            s_title_html = s_name if s_type == "national" else escape_html_text(s_name)
+            s_title_html = escape_html_text(s_name)
             acc_items.append(
                 f'<div class="{acc_cls}">'
                 f'<div class="season-header"><span class="season-header-title">{s_title_html}</span><span class="season-arrow"></span></div>'

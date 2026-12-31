@@ -47,7 +47,7 @@ from .helpers import (
     tema_tarjeta_proxima,
     title_map_for_comp,
 )
-from .seo import meta_competition, meta_reprezentacija
+from .seo import meta_competition
 
 _RE_SERIES_SEASON = re.compile(r"\s+(?:\d{4}/\d{4}|\d{4}/\d{2}|\d{2}/\d{2})\s*$")
 _RE_SHORT_SEASON = re.compile(r"^([0-9]{2})/([0-9]{2})$")
@@ -170,8 +170,6 @@ def _series_key(comp_row: dict[str, Any]) -> str:
 def _build_comp_editions_index(ctx: SiteContext) -> dict[str, list[dict[str, Any]]]:
     groups: dict[str, list[tuple[int | None, str, dict[str, Any]]]] = defaultdict(list)
     for c in ctx.pipe.competiciones_unicas_df:
-        if c.get("competicion_id") == "reprezentacija":
-            continue
         sk = _series_key(c)
         temp = str(c.get("competicion_temporada") or "")
         try:
@@ -848,88 +846,6 @@ def _enrich_stat_rows_for_comp(
     return out
 
 
-def _render_reprezentacija_pages(ctx: SiteContext, comp_info: dict[str, Any]) -> dict[str, str]:
-    """Generate reprezentacija.html + reprezentacija_<cat>.html pages."""
-    out: dict[str, str] = {}
-    cid = str(comp_info["competicion_id"])
-    mapa_lat = ctx.pipe.dictionaries.mapa_nombres_latinos
-
-    nt_matches = [p for p in ctx.pipe.partidos_df if bool(p.get("es_partido_seleccion"))]
-    cats = sorted({str(p["categoria"]) for p in nt_matches if p.get("categoria") is not None})
-
-    buttons = "".join(
-        f'<a href="{escape_html_attr(f"{cid}_{generar_id_seguro(cat, mapa_lat) or ""}.html")}" class="menu-button">{escape_html_text(cat)}</a>'
-        for cat in cats
-    )
-    menu_html = f'<h2>{comp_name_spans(ctx, comp_info)}</h2><div class="menu-container">{buttons}</div>'
-    out[f"{cid}.html"] = crear_pagina_html(
-        ctx,
-        menu_html,
-        t_text(ctx, "site_title", "mk"),
-        path_to_assets="..",
-        current_page_id="national_team",
-        page_meta=meta_reprezentacija(
-            ctx,
-            filename=f"{cid}.html",
-            title_mk=str(comp_info.get("nombre_completo_mk") or comp_info.get("competicion_nombre") or ""),
-            title_en=str(comp_info.get("nombre_completo_en") or ""),
-        ),
-    )
-
-    for cat in cats:
-        cat_matches = [p for p in nt_matches if p.get("categoria") == cat]
-        cat_matches.sort(
-            key=lambda p: (
-                (1, 0) if _parse_dmy(p.get("fecha")) is None else (0, -_parse_dmy(p.get("fecha")).toordinal())  # type: ignore[union-attr]
-            )
-        )
-        items_html: list[str] = []
-        for p in cat_matches:
-            pid = p.get("id_partido")
-            is_ph = pid is None
-            is_canc = bool(p.get("es_cancelado")) and not bool(p.get("es_resultado_oficial"))
-            if is_canc:
-                res_html = t_html(ctx, "match_cancelled")
-            elif is_ph:
-                res_html = "<span> - </span>"
-            else:
-                rb = f"{fmt_int(p.get('goles_local'))}-{fmt_int(p.get('goles_visitante'))}"
-                if p.get("penales_local") is not None:
-                    rb = f"{rb} ({fmt_int(p.get('penales_local'))}-{fmt_int(p.get('penales_visitante'))})"
-                if bool(p.get("es_resultado_oficial")):
-                    rb = f"{rb}*"
-                res_html = f"<span>{escape_html_text(rb)}</span>"
-            common = (
-                f'<span class="equipo equipo-local">{get_logo_tag(ctx, p.get("local"))}{entity_name_spans(ctx, p.get("local"))}</span>'
-                f'<span class="resultado">{res_html}</span>'
-                f'<span class="equipo equipo-visitante">{entity_name_spans(ctx, p.get("visitante"))}{get_logo_tag(ctx, p.get("visitante"))}</span>'
-            )
-            date_p = f'<p class="nat-match-date">{escape_html_text(str(p.get("fecha") or ""))}</p>'
-            if is_ph or is_canc:
-                cls = "partido-link-cancelled" if is_canc else "partido-link-placeholder"
-                items_html.append(f'{date_p}<div class="{cls}">{common}</div>')
-            else:
-                href = pjoin("..", CARPETAS["partidos"], f"{pid}.html")
-                items_html.append(f'{date_p}<a class="partido-link" href="{escape_html_attr(href)}">{common}</a>')
-
-        cat_body = f'<h2>{comp_name_spans(ctx, comp_info)} - {escape_html_text(cat)}</h2>{"".join(items_html)}'
-        cat_file = f"{cid}_{generar_id_seguro(cat, mapa_lat) or ''}.html"
-        out[cat_file] = crear_pagina_html(
-            ctx,
-            cat_body,
-            t_text(ctx, "site_title", "mk"),
-            path_to_assets="..",
-            current_page_id="national_team",
-            page_meta=meta_reprezentacija(
-                ctx,
-                filename=cat_file,
-                title_mk=f"{comp_info.get('nombre_completo_mk') or comp_info.get('competicion_nombre') or ''} - {cat}",
-                title_en=f"{comp_info.get('nombre_completo_en') or ''} - {cat}" if comp_info.get("nombre_completo_en") else None,
-            ),
-        )
-    return out
-
-
 def render_competition_pages(
     ctx: SiteContext,
     comp_info: dict[str, Any],
@@ -940,8 +856,6 @@ def render_competition_pages(
     Returns ``{filename.html: html_content}`` relative to ``docs/natprevaruvanja/``.
     """
     comp_id = str(comp_info["competicion_id"])
-    if comp_id == "reprezentacija":
-        return _render_reprezentacija_pages(ctx, comp_info)
 
     if editions_by_series is None:
         editions_by_series = _build_comp_editions_index(ctx)

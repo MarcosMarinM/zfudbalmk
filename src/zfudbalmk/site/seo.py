@@ -288,25 +288,6 @@ def meta_competition(
     )
 
 
-def meta_reprezentacija(
-    ctx: SiteContext,
-    *,
-    filename: str,
-    title_mk: str,
-    title_en: str | None = None,
-) -> PageMeta:
-    label = bilingual_label(title_mk, title_en)
-    desc = truncate_description(
-        f"{label} — Macedonia women's national football team matches, caps & goals (@zfudbalmk)."
-    )
-    cpath = f"{CARPETAS['competiciones']}/{filename}"
-    return PageMeta(
-        canonical_path=cpath,
-        description=desc,
-        json_ld=_breadcrumb_ld([("Натпреварувања", f"{ARCHIVOS['archive']}.html"), (title_mk, cpath)]),
-    )
-
-
 def meta_team(
     ctx: SiteContext,
     team_mk: str,
