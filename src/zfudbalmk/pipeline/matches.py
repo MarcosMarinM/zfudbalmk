@@ -6,10 +6,15 @@ from datetime import date
 from typing import Any
 
 from ..dictionaries import (
+    REPREZENTACIJA_MK,
     Dictionaries,
     ajustar_temporada_baraz,
     aplicar_club_continuity_rows,
+    format_nt_tournament_names,
+    is_macedonia_team,
     normalizar_categoria_competicion,
+    nt_category_dob_bounds,
+    nt_match_duration,
     resolver_club_canonico,
 )
 from ..text.names import str_squish
@@ -462,20 +467,72 @@ def build_partidos_df(
         )
 
     # Step 10.2: duracion_partido and es_partido_seleccion
+    int_matches_by_id = dicts.int_matches
+    int_comps = dicts.int_comps
     for row in partidos:
-        cat_norm = normalizar_categoria_competicion(row.get("categoria"), row.get("competicion_nombre"))
-        if cat_norm in ("\u041a\u0430\u0434\u0435\u0442\u0438", "\u041a\u0430\u0434\u0435\u0442\u0441\u043a\u0430"):
-            dur = 60.0
-        elif cat_norm in (
-            "\u041c\u043b\u0430\u0434\u0438\u043d\u0446\u0438",
-            "\u041c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0430",
-            "\u041f\u0435\u0442\u043b\u0438\u045a\u0430",
-            "\u041f\u043e\u043c\u0430\u043b\u0438 \u043f\u0435\u0442\u043b\u0438\u045a\u0430",
-        ):
-            dur = 80.0
+        mid_s = str(row.get("id_partido") or "")
+        int_entry = int_matches_by_id.get(mid_s)
+        is_nt = (
+            int_entry is not None
+            or str(row.get("competicion_nombre") or "").strip() == REPREZENTACIJA_MK
+            or is_macedonia_team(row.get("local"))
+            or is_macedonia_team(row.get("visitante"))
+        )
+        if is_nt:
+            row["es_partido_seleccion"] = True
+            fecha_s = str(row.get("fecha") or "").strip()
+            match_year: int | None = None
+            if len(fecha_s) == 10 and fecha_s[2] == "." and fecha_s[5] == ".":
+                try:
+                    match_year = int(fecha_s[6:10])
+                except ValueError:
+                    match_year = None
+            if int_entry is not None:
+                nt_cat = int_entry.categoria
+                nt_tipo = int_entry.tipo
+                nt_raw = int_entry.comp_name or str(row.get("competicion_nombre") or "")
+                c_ent = int_comps.get(int_entry.comp_comet_id) if int_entry.comp_comet_id else None
+                season_yr = c_ent.season if (c_ent and c_ent.season) else (str(match_year) if match_year else None)
+            else:
+                # Manual NT match created via /admin/
+                raw_cat = str(row.get("jornada") or row.get("categoria") or "A").strip()
+                nt_cat = raw_cat if raw_cat in ("A", "U-19", "U-17", "U-16", "U-15") else "A"
+                nt_raw = str(row.get("competicion_temporada") or row.get("competicion_nombre") or "")
+                nt_tipo = "friendly" if ("пријат" in nt_raw.lower() or "friend" in nt_raw.lower()) else "official"
+                season_yr = str(match_year) if match_year else None
+
+            t_names = format_nt_tournament_names(
+                nt_raw, categoria=nt_cat, tipo=nt_tipo, season_year=season_yr
+            )
+            dob_f, dob_t = nt_category_dob_bounds(nt_cat, match_year)
+            row["categoria"] = nt_cat
+            row["nt_tipo"] = nt_tipo
+            row["nt_comp_raw"] = nt_raw
+            row["nt_comp_mk"] = t_names["mk"]
+            row["nt_comp_sq"] = t_names["sq"]
+            row["nt_comp_es"] = t_names["es"]
+            row["nt_comp_en"] = t_names["en"]
+            row["nt_year"] = match_year
+            row["competicion_nombre"] = REPREZENTACIJA_MK
+            row["competicion_temporada"] = str(match_year) if match_year else "All"
+            row["temporada_display"] = row["competicion_temporada"]
+            row["duracion_partido"] = nt_match_duration(nt_cat, match_year)
+            row["dob_from"] = dob_f
+            row["dob_to"] = dob_t
         else:
-            dur = 90.0
-        row["duracion_partido"] = dur
-        row["es_partido_seleccion"] = False
+            cat_norm = normalizar_categoria_competicion(row.get("categoria"), row.get("competicion_nombre"))
+            if cat_norm in ("\u041a\u0430\u0434\u0435\u0442\u0438", "\u041a\u0430\u0434\u0435\u0442\u0441\u043a\u0430"):
+                dur = 60.0
+            elif cat_norm in (
+                "\u041c\u043b\u0430\u0434\u0438\u043d\u0446\u0438",
+                "\u041c\u043b\u0430\u0434\u0438\u043d\u0441\u043a\u0430",
+                "\u041f\u0435\u0442\u043b\u0438\u045a\u0430",
+                "\u041f\u043e\u043c\u0430\u043b\u0438 \u043f\u0435\u0442\u043b\u0438\u045a\u0430",
+            ):
+                dur = 80.0
+            else:
+                dur = 90.0
+            row["duracion_partido"] = dur
+            row["es_partido_seleccion"] = False
 
     return partidos

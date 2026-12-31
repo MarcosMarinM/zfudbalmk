@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id_partido": 900000004,
+  "reason": "Amistoso U-17 Italia 2-0 Macedonia (11.09.2025, Gradisca d'Isonzo, Comet ID 10579828 sin acta pública en ffm.mk)",
+  "source": "owner",
+  "competicion_nombre": "Friendly",
+  "competicion_temporada": "2025",
+  "jornada": "Friendly",
+  "fecha": "11.09.2025",
+  "hora": "15:00",
+  "estadio": "Stadio Gino Colaussi, Gradisca d'Isonzo",
+  "local": "Италија",
+  "visitante": "Македонија",
+  "goles_local": 2,
+  "goles_visitante": 0,
+  "goals": [
+    {
+      "side": "L",
+      "jugadora": "Marta Grigolo",
+      "minuto": 34,
+      "tipo": "Normal"
+    },
+    {
+      "side": "L",
+      "jugadora": "Lavinia Poggi",
+      "minuto": 73,
+      "tipo": "Normal"
+    }
+  ]
+}

@@ -8,8 +8,7 @@ from collections import defaultdict
 from typing import Any
 
 from ..bio_store import is_under_16, parse_iso_date_strict
-from ..dictionaries import resolver_club_canonico
-from ..text.collation import uca_root_sort_key
+from ..dictionaries import MAKEDONIJA_MK, nt_category_sort_rank, resolver_club_canonico
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import escape_html_attr, escape_html_text
 from .helpers import (
@@ -20,6 +19,8 @@ from .helpers import (
     fmt_int,
     get_logo_tag,
     get_national_team_iso,
+    nt_category_spans,
+    nt_tournament_spans,
     ordenar_nombres_club_cronologico,
     pjoin,
     player_name_spans,
@@ -332,13 +333,58 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
             "</div></div>"
         )
 
-    # --- 2. CURRENT SEASON SUMMARY CARD ---
+    # --- 2. CURRENT SEASON SUMMARY CARD (or NT summary for NT-only players) ---
     player_career = ctx.career_by_player_id.get(id_j, [])
+    nt_career = ctx.nt_career_by_player_id.get(id_j, [])
     gk_player_comp = ctx.gk_stats_by_player_id.get(id_j, [])
     use_gk_metrics = str(pos_val or "") == "goalkeeper" and len(gk_player_comp) > 0
+    is_nt_only = bool(jugadora.get("is_nt_only")) and not player_career
+
+    # Discreet NT header badge for players with national team appearances
+    nt_header_chip_html = ""
+    if nt_career:
+        nt_parts: list[str] = []
+        for row_nt in nt_career:
+            cat_nt = str(row_nt.get("categoria") or "A")
+            pl_nt = int(row_nt.get("Played") or 0)
+            gl_nt = int(row_nt.get("Goals") or 0)
+            if pl_nt <= 0 and int(row_nt.get("CalledUp") or 0) <= 0:
+                continue
+            stat_s = f"{pl_nt}" if gl_nt <= 0 else f"{pl_nt} ({gl_nt} ⚽)"
+            nt_parts.append(f'<span class="nt-chip-cat"><strong>{escape_html_text(cat_nt)}</strong> {escape_html_text(stat_s)}</span>')
+        if nt_parts:
+            nt_hub_href = pjoin("..", CARPETAS["competiciones"], "reprezentacija.html")
+            nt_header_chip_html = (
+                f'<a href="{escape_html_attr(nt_hub_href)}" class="player-nt-chip">'
+                f'{get_logo_tag(ctx, MAKEDONIJA_MK, css_class="mini-logo", width=16, height=16)}'
+                f'<span class="player-nt-chip-lbl">{t_html(ctx, "player_nt_summary_label")}:</span>'
+                f'{" · ".join(nt_parts)}'
+                "</a>"
+            )
 
     stats_summary_card_html = ""
-    if player_career:
+    if is_nt_only and nt_career:
+        nt_p = sum(int(r.get("Played") or 0) for r in nt_career)
+        nt_st = sum(int(r.get("Starter") or 0) for r in nt_career)
+        nt_g = sum(int(r.get("Goals") or 0) for r in nt_career)
+        nt_y = sum(int(r.get("Yellows") or 0) for r in nt_career)
+        nt_r = sum(int(r.get("Reds") or 0) for r in nt_career)
+        nt_sub = max(0, max(nt_p, nt_st) - nt_st)
+        stats_summary_card_html = (
+            '<div class="stats-summary-card stats-summary-card--nt">'
+            f'<div class="season-tag">{get_logo_tag(ctx, MAKEDONIJA_MK, css_class="mini-logo", width=16, height=16)} {t_html(ctx, "competition_reprezentacija")}</div>'
+            '<div class="stats-grid">'
+            f'<div class="stat-item">{_STAT_APPS_SVG}<span class="stat-value">{nt_p}</span><span class="stat-label">{t_html(ctx, "player_apps")}</span></div>'
+            f'<div class="stat-item">{_STAT_STARTER_SVG}<span class="stat-value">{nt_st}</span><span class="stat-label">{t_html(ctx, "player_starter")}</span></div>'
+            f'<div class="stat-item">{_STAT_SUBON_SVG}<span class="stat-value">{nt_sub}</span><span class="stat-label">{t_html(ctx, "player_sub_on")}</span></div>'
+            f'<div class="stat-item">{_STAT_GOALS_SVG}<span class="stat-value">{nt_g}</span><span class="stat-label">{t_html(ctx, "player_goals")}</span></div>'
+            f'<div class="stat-item"><div class="stat-icon card-icon yellow"></div><span class="stat-value">{nt_y}</span><span class="stat-label">{t_html(ctx, "player_yellow_cards_short")}</span></div>'
+            f'<div class="stat-item"><div class="stat-icon card-icon red"></div><span class="stat-value">{nt_r}</span><span class="stat-label">{t_html(ctx, "player_red_cards_short")}</span></div>'
+            "</div>"
+            f'<p class="player-nt-only-note">{t_html(ctx, "player_nt_only_note")}</p>'
+            "</div>"
+        )
+    elif player_career:
         cur_rows = [
             r
             for r in player_career
@@ -636,7 +682,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
 
     # --- 3. SEASON ACCORDION ---
     career_accordion_html = ""
-    if player_career:
+    if player_career or nt_career:
         # Enrich apariciones with match details
         partidos_det: list[dict[str, Any]] = []
         for ap in ap_rows:
@@ -666,10 +712,9 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
                     "competicion_nombre": str(cn or ""),
                     "competicion_temporada": str(ct or ""),
                     "comp_ref": comp_ref,
+                    "partido": p,
                 }
             )
-
-        nt_career = ctx.nt_career_by_player_id.get(id_j, [])
 
         # Distinct club seasons preserving order from player_career
         seasons_list: list[tuple[str, str, int]] = []
@@ -733,7 +778,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
                 cards_html = "".join(c_parts)
 
             cat_cell = (
-                f'<div class="cell-competition">{t_html(ctx, str(row_m["categoria"] or ""))}</div>'
+                f'<div class="cell-competition">{nt_tournament_spans(ctx, row_m["partido"]) if row_m.get("partido") else escape_html_text(str(row_m["categoria"] or ""))}</div>'
                 if is_nt
                 else ""
             )
@@ -769,7 +814,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
             if s_type == "national":
                 nt_trs = "".join(
                     "<tr>"
-                    f'<td>{escape_html_text(str(st.get("categoria") or ""))}</td>'
+                    f'<td>{nt_category_spans(ctx, str(st.get("categoria") or ""))}</td>'
                     f'<td>{fmt_int(st.get("Played"))}</td>'
                     f'<td>{fmt_int(st.get("Starter"))}</td>'
                     f'<td>{fmt_int(st.get("Goals"))}</td>'
@@ -797,12 +842,12 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
                 nt_matches.sort(key=lambda m: _date_desc_key(m["fecha_date"]))
                 cats_in_s = sorted(
                     {str(m["categoria"]) for m in nt_matches if m["categoria"] is not None},
-                    key=uca_root_sort_key,
+                    key=nt_category_sort_rank,
                 )
                 sub_btns = "".join(
                     f'<button class="{"sub-tab-button active" if ci == 1 else "sub-tab-button"}"'
                     f' data-season-id="{escape_html_attr(season_id_safe)}"'
-                    f' data-subtab-target="{escape_html_attr(cat)}">{escape_html_text(cat)}</button>'
+                    f' data-subtab-target="{escape_html_attr(cat)}">{nt_category_spans(ctx, cat)}</button>'
                     for ci, cat in enumerate(cats_in_s, start=1)
                 )
                 sub_panels: list[str] = []
@@ -815,7 +860,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
                         '<div class="match-list-container match-list--national">'
                         '<div class="match-list-header">'
                         f'<div>{t_html(ctx, "team_header_date")}</div><div>{t_html(ctx, "match_header_match")}</div>'
-                        f'<div>{t_html(ctx, "category_header")}</div><div>{t_html(ctx, "player_goals")}</div>'
+                        f'<div>{t_html(ctx, "nt_col_tournament")}</div><div>{t_html(ctx, "player_goals")}</div>'
                         f'<div>{t_html(ctx, "match_header_card")}</div><div>{t_html(ctx, "player_mins")}</div>'
                         f"</div>{rows_html}</div></div>"
                     )
@@ -983,16 +1028,18 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         f'<span class="lang-{lg}">{escape_html_text(_COMPARE_SUMMARY_LABELS.get(lg, _COMPARE_SUMMARY_LABELS["en"]))}</span>'
         for lg in langs
     )
-    player_compare_html = (
-        f'<details class="player-compare-box" id="player-compare-box"'
-        f' data-player-id="{escape_html_attr(id_j)}" data-assets-base="../assets">'
-        '<summary class="player-compare-summary">'
-        f'<span class="player-compare-summary-left">{_COMPARE_ICON_SVG}<span>{compare_spans}</span></span>'
-        f"{_COMPARE_CHEVRON_SVG}"
-        "</summary>"
-        '<div class="player-compare-body" id="player-compare-body"></div>'
-        "</details>"
-    )
+    player_compare_html = ""
+    if int(jugadora.get("Played") or 0) > 0:
+        player_compare_html = (
+            f'<details class="player-compare-box" id="player-compare-box"'
+            f' data-player-id="{escape_html_attr(id_j)}" data-assets-base="../assets">'
+            '<summary class="player-compare-summary">'
+            f'<span class="player-compare-summary-left">{_COMPARE_ICON_SVG}<span>{compare_spans}</span></span>'
+            f"{_COMPARE_CHEVRON_SVG}"
+            "</summary>"
+            '<div class="player-compare-body" id="player-compare-body"></div>'
+            "</details>"
+        )
     header_cls = "player-profile-header-new has-pitch" if mini_pitch_html else "player-profile-header-new"
     contenido = (
         f"{migas}"
@@ -1000,6 +1047,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         '<div class="player-name-container">'
         f'<h2 class="player-name-new">{p_spans}</h2>'
         f'{render_person_role_links(ctx, jugadora.get("PlayerName_mk"), "player", "..", current_slug=str(jugadora["id"]))}'
+        f"{nt_header_chip_html}"
         f"{contrib_btn_html}"
         "</div>"
         f"{bio_html}"
@@ -1014,6 +1062,9 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
     p_career_rows = ctx.career_by_player_id.get(id_j, [])
     p_meta_apps = sum(int(r.get("Played") or 0) for r in p_career_rows)
     p_meta_goals = sum(int(r.get("Goals") or 0) for r in p_career_rows)
+    if p_meta_apps == 0 and nt_career:
+        p_meta_apps = sum(int(r.get("Played") or 0) for r in nt_career)
+        p_meta_goals = sum(int(r.get("Goals") or 0) for r in nt_career)
     p_meta_clubs: list[str] = []
     for r in p_career_rows:
         eq = str(r.get("equipo") or "").strip()

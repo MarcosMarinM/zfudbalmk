@@ -44,7 +44,9 @@ def test_jsonl_roundtrip_and_snapshot_restore(tmp_path: Path) -> None:
     migrate_from_jsonl(exp_dir / "matches.jsonl", exp_dir / "tracking.jsonl", db2_path)
 
     with Database(DB_PATH, read_only=True) as db1, Database(db2_path, read_only=True) as db2:
-        assert db1.counts() == db2.counts()
+        c1 = {k: v for k, v in db1.counts().items() if k != "db_generation"}
+        c2 = {k: v for k, v in db2.counts().items() if k != "db_generation"}
+        assert c1 == c2
         m1 = list(db1.iter_matches(order_by_cache_ord=True))
         m2 = list(db2.iter_matches(order_by_cache_ord=True))
         assert len(m1) == len(m2) >= 3947

@@ -8,7 +8,9 @@ from functools import lru_cache
 from typing import Any
 
 from ..dictionaries import (
+    MAKEDONIJA_MK,
     es_competicion_copa,
+    nt_category_sort_rank,
     obtener_clave_categoria_partido,
     resolver_club_canonico,
 )
@@ -66,6 +68,8 @@ def build_rec_partidos_base(pipe: PipelineResult) -> list[dict[str, Any]]:
 
     out: list[dict[str, Any]] = []
     for p in pipe.partidos_df:
+        if p.get("es_partido_seleccion") is True:
+            continue
         mid = p.get("id_partido")
         if mid is None or not str(mid).strip():
             continue
@@ -247,8 +251,118 @@ def rec_compute_streaks(
     return runs[:top_n]
 
 
+def build_rec_nt_partidos_base(pipe: PipelineResult) -> list[dict[str, Any]]:
+    """Build base match records table for Macedonia national teams (all played NT matches)."""
+    out: list[dict[str, Any]] = []
+    for p in pipe.partidos_df:
+        if p.get("es_partido_seleccion") is not True:
+            continue
+        mid = p.get("id_partido")
+        if mid is None or not str(mid).strip():
+            continue
+        if p.get("es_programado") is True:
+            continue
+        if p.get("goles_local") is None or p.get("goles_visitante") is None:
+            continue
+        es_canc_eff = bool(p.get("es_cancelado"))
+        es_ofic_eff = bool(p.get("es_resultado_oficial"))
+        if es_canc_eff and not es_ofic_eff:
+            continue
+
+        loc = str(p.get("local") or "")
+        vis = str(p.get("visitante") or "")
+        gl = float(p["goles_local"])
+        gv = float(p["goles_visitante"])
+        mk_is_home = loc == MAKEDONIJA_MK
+        mk_gf = gl if mk_is_home else gv
+        mk_ga = gv if mk_is_home else gl
+        opp = vis if mk_is_home else loc
+        cat = str(p.get("categoria") or "A")
+
+        rec = dict(p)
+        rec.update(
+            {
+                "es_canc_eff": es_canc_eff,
+                "es_ofic_eff": es_ofic_eff,
+                "is_official_played": True,
+                "is_clean_played": (not es_canc_eff) and (not es_ofic_eff),
+                "fecha_date": _parse_ddmmyyyy(p.get("fecha")),
+                "mk_is_home": mk_is_home,
+                "mk_gf": mk_gf,
+                "mk_ga": mk_ga,
+                "mk_opponent": opp,
+                "cat_rank": nt_category_sort_rank(cat),
+                "is_nt_official": str(p.get("nt_tipo") or "official") != "friendly",
+            }
+        )
+        out.append(rec)
+    return out
+
+
+def compute_nt_streaks(
+    nt_matches: list[dict[str, Any]],
+    mode: str = "win",
+    top_n: int = 8,
+) -> list[dict[str, Any]]:
+    """Compute Macedonia national team winning/unbeaten streaks per category."""
+    by_cat: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for p in nt_matches:
+        cat = str(p.get("categoria") or "A")
+        by_cat[cat].append(p)
+
+    runs: list[dict[str, Any]] = []
+    for cat, rows in by_cat.items():
+        rows_sorted = sorted(
+            rows,
+            key=lambda r: (
+                1 if r.get("fecha_date") is None else 0,
+                r.get("fecha_date") or date.max,
+                str(r.get("id_partido") or ""),
+            ),
+        )
+        n = len(rows_sorted)
+        i = 0
+        while i < n:
+            ok_i = (rows_sorted[i]["mk_gf"] > rows_sorted[i]["mk_ga"]) if mode == "win" else (rows_sorted[i]["mk_gf"] >= rows_sorted[i]["mk_ga"])
+            j = i + 1
+            while j < n:
+                ok_j = (rows_sorted[j]["mk_gf"] > rows_sorted[j]["mk_ga"]) if mode == "win" else (rows_sorted[j]["mk_gf"] >= rows_sorted[j]["mk_ga"])
+                if ok_j != ok_i:
+                    break
+                j += 1
+            length = j - i
+            if ok_i and length >= 2:
+                d_start = rows_sorted[i].get("fecha_date")
+                d_end = rows_sorted[j - 1].get("fecha_date")
+                y_start = str(d_start.year) if d_start else str(rows_sorted[i].get("nt_year") or "")
+                y_end = str(d_end.year) if d_end else str(rows_sorted[j - 1].get("nt_year") or "")
+                runs.append(
+                    {
+                        "club": MAKEDONIJA_MK,
+                        "categoria": cat,
+                        "streak": length,
+                        "s_start": y_start,
+                        "s_end": y_end,
+                        "d_end": d_end,
+                        "period": y_start if y_start == y_end else f"{y_start}\u2013{y_end}",
+                    }
+                )
+            i = j
+
+    runs.sort(
+        key=lambda r: (
+            -r["streak"],
+            nt_category_sort_rank(r["categoria"]),
+            1 if r["d_end"] is None else 0,
+            r["d_end"].toordinal() if r["d_end"] is not None else 0,
+        )
+    )
+    return runs[:top_n]
+
+
 def compute_all_records_streaks(
     rec_partidos_base: list[dict[str, Any]],
+    rec_nt_partidos_base: list[dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, list[dict[str, Any]]]]:
     scopes = {
         "prva": [p for p in rec_partidos_base if p.get("is_prva")],
@@ -256,10 +370,16 @@ def compute_all_records_streaks(
         "youth": [p for p in rec_partidos_base if p.get("cat_key") == "category_youth"],
         "cadet": [p for p in rec_partidos_base if p.get("cat_key") == "category_cadet"],
     }
-    return {
+    res = {
         sc: {
             "win": rec_compute_streaks(rows, mode="win", top_n=8),
             "unbeaten": rec_compute_streaks(rows, mode="unbeaten", top_n=8),
         }
         for sc, rows in scopes.items()
     }
+    if rec_nt_partidos_base:
+        res["national"] = {
+            "win": compute_nt_streaks(rec_nt_partidos_base, mode="win", top_n=8),
+            "unbeaten": compute_nt_streaks(rec_nt_partidos_base, mode="unbeaten", top_n=8),
+        }
+    return res

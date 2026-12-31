@@ -159,8 +159,15 @@ def _render_ics_calendar(
         vis_mk = str_squish(p.get("visitante")) or ""
         cn = str(p.get("competicion_nombre") or "")
         ct = str(p.get("competicion_temporada") or "")
-        c_ref = ctx.comp_by_name_season.get((cn, ct))
-        comp_lbl = str(c_ref.get("nombre_completo_mk") or f"{cn} {ct}") if c_ref else f"{cn} {ct}"
+        is_nt = bool(p.get("es_partido_seleccion"))
+        if is_nt:
+            c_ref = ctx.comp_by_id.get("reprezentacija")
+            nt_cat = str(p.get("categoria") or "A")
+            nt_comp = str(p.get("nt_comp_mk") or cn)
+            comp_lbl = f"{nt_comp} ({nt_cat})"
+        else:
+            c_ref = ctx.comp_by_name_season.get((cn, ct))
+            comp_lbl = str(c_ref.get("nombre_completo_mk") or f"{cn} {ct}") if c_ref else f"{cn} {ct}"
         jornada = str(p.get("jornada") or "").strip()
 
         is_sched = bool(p.get("es_programado"))
@@ -303,7 +310,20 @@ def write_ics_calendars(ctx: SiteContext, out_dir: Path) -> dict[str, int]:
         )
         club_count += 1
 
-    return {"all": 1, "competitions": comp_count, "clubs": club_count}
+    # 4. National teams calendar (all dated Macedonia NT matches, including upcoming)
+    nt_matches = [p for p in ctx.pipe.partidos_df if bool(p.get("es_partido_seleccion"))]
+    nt_count = 0
+    if nt_matches:
+        (cal_dir / "reprezentacija.ics").write_bytes(
+            _render_ics_calendar(
+                ctx,
+                cal_name="Репрезентација · @zfudbalmk",
+                matches=nt_matches,
+            ).encode("utf-8")
+        )
+        nt_count = 1
+
+    return {"all": 1, "competitions": comp_count, "clubs": club_count, "national_team": nt_count}
 
 
 def render_cal_subscribe_widget(

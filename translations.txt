@@ -401,5 +401,37 @@ records_col_period,Период,Periudha,Periodo,Period
 records_col_matches,Натп.,Nd.,PJ,MP
 records_col_goals,Гол.,G.,G,G
 records_no_data,Нема доволно податоци.,Nuk ka të dhëna të mjaftueshme.,No hay datos suficientes.,Not enough data.
+records_scope_national,Репрезентација,Kombëtarja,Selección,National team
+records_nt_senior_caps,Најмногу настапи (А-селекција),Më së shumti paraqitje (A),Más internacionalidades (Absoluta),Most caps (Senior A)
+records_nt_senior_scorers,Најдобри стрелци (А-селекција),Golashënueset më të mira (A),Máximas goleadoras (Absoluta),Top scorers (Senior A)
+records_nt_all_caps,Најмногу настапи (сите категории),Më së shumti paraqitje (të gjitha),Más partidos (todas las categorías),Most caps (all categories)
+records_nt_all_scorers,Најдобри стрелци (сите категории),Golashënueset më të mira (të gjitha),Máximas goleadoras (todas las categorías),Top scorers (all categories)
+records_nt_coaches,Селектори со најмногу натпревари,Përzgjedhësit me më së shumti ndeshje,Seleccionadores con más partidos,Head coaches with most matches
+nt_hub_subtitle,"Сите натпревари, статистики и рекорди на женските репрезентации на Македонија","Të gjitha ndeshjet, statistikat dhe rekordet e kombëtareve të femrave të Maqedonisë","Todos los partidos, estadísticas y récords de las selecciones femeninas de Macedonia","All matches, statistics and records of Macedonia women's national teams"
+nt_cat_A,Сениорки (А),Seniorë (A),Absoluta (A),Senior (A)
+nt_cat_U19,У-19,U-19,Sub-19,U-19
+nt_cat_U17,У-17,U-17,Sub-17,U-17
+nt_cat_U16,У-16,U-16,Sub-16,U-16
+nt_cat_U15,У-15,U-15,Sub-15,U-15
+nt_filter_all,Сите,Të gjitha,Todos,All
+nt_filter_official,Официјални,Zyrtare,Oficiales,Official
+nt_filter_friendly,Пријателски,Miqësore,Amistosos,Friendlies
+nt_tab_matches,Натпревари,Ndeshjet,Partidos,Matches
+nt_tab_players,Настапи и стрелци,Paraqitjet dhe golat,Internacionales y goles,Caps & scorers
+nt_tab_h2h,Биланс по земји,Bilanci sipas shteteve,Rivales,Head-to-head
+nt_upcoming_title,Претстојни натпревари,Ndeshjet e ardhshme,Próximos partidos,Upcoming matches
+nt_top_caps,Најмногу настапи,Më së shumti paraqitje,Más internacionalidades,Most caps
+nt_top_scorers,Најдобри стрелци,Golashënueset më të mira,Máximas goleadoras,Top scorers
+nt_col_country,Репрезентација,Kombëtarja,Selección,Nation
+nt_col_official,Офиц.,Zyrt.,Ofic.,Off.
+nt_col_friendly,Приј.,Miq.,Amist.,Fr.
+nt_col_tournament,Натпреварување,Gara,Torneo,Tournament
+nt_match_events_note,"Индивидуалните настани (голови, картони и измени) одговараат на официјалната евиденција на ФФМ за македонските фудбалерки.","Ngjarjet individuale (golat, kartonët dhe zëvendësimet) pasqyrojnë të dhënat zyrtare të FFM-së për futbollistet maqedonase.","Los eventos individuales (goles, tarjetas y cambios) proceden del registro oficial de la FFM para las futbolistas macedonias.","Individual match events (goals, cards and substitutions) reflect FFM's official records for Macedonian players."
+nt_badge_official,Официјален,Zyrtar,Oficial,Official
+nt_badge_friendly,Пријателски,Miqësor,Amistoso,Friendly
+nt_staff_section_title,Репрезентација на Македонија,Kombëtarja e Maqedonisë,Selección de Macedonia,Macedonia national team
+nt_no_matches_filter,Нема натпревари за избраниот филтер.,Nuk ka ndeshje për filtrin e zgjedhur.,No hay partidos para el filtro seleccionado.,No matches for the selected filter.
+player_nt_summary_label,Репрезентација,Kombëtarja,Selección,National team
+player_nt_only_note,Меѓународни настапи со репрезентацијата на Македонија,Paraqitje ndërkombëtare me Kombëtaren e Maqedonisë,Participación internacional con la selección de Macedonia,International appearances with Macedonia
 
 

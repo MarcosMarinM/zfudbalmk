@@ -252,12 +252,13 @@ def build_search_data_payload(ctx: SiteContext) -> dict[str, Any]:
             )
         return out
 
-    # 2. Teams (canonical clubs, with historical alias terms appended)
+    # 2. Teams (canonical domestic clubs, with historical alias terms appended)
     raw_teams: list[str] = []
     for m in pipe.partidos_df:
+        if bool(m.get("es_partido_seleccion")):
+            continue
         if m.get("local") is not None:
             raw_teams.append(str(m["local"]))
-    for m in pipe.partidos_df:
         if m.get("visitante") is not None:
             raw_teams.append(str(m["visitante"]))
     for rule in continuity:

@@ -187,4 +187,7 @@ def test_load_overrides_repo() -> None:
     assert bundle.match_overrides["4426319"].match.estadio == "Игралиште „Филип Лазаревски“ (Струмица)"
     assert bundle.match_overrides["12755"].match is not None
     assert bundle.match_overrides["12755"].match.estadio == "Стадион „АС Јунајтед“ (Струга)"
-    assert bundle.manual_matches == {}
+    assert "9838062" in bundle.match_overrides
+    assert "9838086" in bundle.match_overrides
+    for mid in ("900000001", "900000002", "900000003", "900000004"):
+        assert mid in bundle.manual_matches

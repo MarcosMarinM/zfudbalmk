@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id_partido": 900000001,
+  "reason": "Amistoso internacional Albania 3-1 Macedonia (13.06.2019, Comet ID 1943247 sin acta pública en ffm.mk)",
+  "source": "owner",
+  "competicion_nombre": "Friendly",
+  "competicion_temporada": "2019",
+  "jornada": "Friendly",
+  "fecha": "13.06.2019",
+  "hora": "17:00",
+  "local": "Албанија",
+  "visitante": "Македонија",
+  "goles_local": 3,
+  "goles_visitante": 1
+}

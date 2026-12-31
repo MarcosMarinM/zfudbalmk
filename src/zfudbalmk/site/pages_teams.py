@@ -190,8 +190,12 @@ def build_team_shared_data(ctx: SiteContext) -> TeamSharedData:
     continuity = dicts.club_continuity
     cancelled_ids = set(dicts.cancelled_competition_ids)
 
-    # Valid matches (id_partido not None)
-    valid_partidos = [p for p in ctx.pipe.partidos_df if p.get("id_partido") is not None]
+    # Valid domestic club matches (id_partido not None, excluding national teams)
+    valid_partidos = [
+        p
+        for p in ctx.pipe.partidos_df
+        if p.get("id_partido") is not None and not bool(p.get("es_partido_seleccion"))
+    ]
 
     # Seasons sorted desc by start_year
     seen_s: list[str] = []
@@ -553,6 +557,8 @@ def list_teams_to_generate(ctx: SiteContext) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
     for p in ctx.pipe.partidos_df:
+        if bool(p.get("es_partido_seleccion")):
+            continue
         for side in ("local", "visitante"):
             raw = p.get(side)
             if not raw:

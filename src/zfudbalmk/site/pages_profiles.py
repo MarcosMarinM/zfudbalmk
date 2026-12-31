@@ -7,7 +7,12 @@ import re
 from collections import Counter, defaultdict
 from typing import Any
 
-from ..dictionaries import obtener_clave_categoria_partido, resolver_club_canonico
+from ..dictionaries import (
+    MAKEDONIJA_MK,
+    nt_category_sort_rank,
+    obtener_clave_categoria_partido,
+    resolver_club_canonico,
+)
 from ..text.collation import uca_root_sort_key
 from ..text.slug import generar_id_seguro
 from .context import CARPETAS, SiteContext
@@ -20,6 +25,8 @@ from .helpers import (
     fmt_int,
     get_logo_tag,
     get_national_team_iso,
+    nt_category_spans,
+    nt_tournament_spans,
     ordenar_nombres_club_cronologico,
     pjoin,
     render_club_spans_unificados,
@@ -214,18 +221,21 @@ def render_referee_page(ctx: SiteContext, arb_mk: str, id_a: str) -> str:
             st_temp = str(stage.get("competicion_temporada") or "")
             st_comp = str(stage.get("competicion_nombre") or "")
             details_id = f"details-arbitro-{id_a}-{j}"
+            stage_rows = list(by_comp.get((st_temp, st_comp), []))
+            stage_rows.sort(key=lambda pair: _date_desc_key(_parse_dmy(pair[1].get("fecha"))))
             comp_ref = ctx.comp_by_name_season.get((st_comp, st_temp))
-            nombre_comp_html = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(st_comp)
-            cat_key = obtener_clave_categoria_partido(
-                comp_ref.get("categoria") if comp_ref else None, st_comp
-            )
+            if stage_rows and bool(stage_rows[0][1].get("es_partido_seleccion")):
+                nombre_comp_html = nt_tournament_spans(ctx, stage_rows[0][1])
+                cat_key = "category_other"
+            else:
+                nombre_comp_html = comp_name_spans(ctx, comp_ref) if comp_ref else escape_html_text(st_comp)
+                cat_key = obtener_clave_categoria_partido(
+                    comp_ref.get("categoria") if comp_ref else None, st_comp
+                )
             if st_temp and st_temp not in seen_seasons:
                 seen_seasons.append(st_temp)
             if cat_key and cat_key not in seen_cats:
                 seen_cats.append(cat_key)
-
-            stage_rows = list(by_comp.get((st_temp, st_comp), []))
-            stage_rows.sort(key=lambda pair: _date_desc_key(_parse_dmy(pair[1].get("fecha"))))
 
             det_rows_html: list[str] = []
             for ar, p in stage_rows:
@@ -461,6 +471,7 @@ def render_stadium_page(ctx: SiteContext, est_mk: str, id_e: str) -> str:
                 "jornada": p.get("jornada") if p else None,
                 "es_cancelado": bool(p.get("es_cancelado")) if p else False,
                 "es_resultado_oficial": bool(p.get("es_resultado_oficial")) if p else False,
+                "partido": p,
             }
         )
     historial.sort(key=lambda r: _date_desc_key(r["fecha_date"]))
@@ -496,11 +507,13 @@ def render_stadium_page(ctx: SiteContext, est_mk: str, id_e: str) -> str:
             det_rows_html: list[str] = []
             for m in stage_rows:
                 comp_ref = m["comp_ref"]
-                comp_el = (
-                    comp_name_spans(ctx, comp_ref)
-                    if comp_ref is not None
-                    else escape_html_text(m["competicion_nombre"])
-                )
+                p_ref = m.get("partido")
+                if p_ref is not None and bool(p_ref.get("es_partido_seleccion")):
+                    comp_el = nt_tournament_spans(ctx, p_ref)
+                elif comp_ref is not None:
+                    comp_el = comp_name_spans(ctx, comp_ref)
+                else:
+                    comp_el = escape_html_text(m["competicion_nombre"])
                 is_canc, is_off, href, res_html = _match_score_and_link(ctx, m, wrap_result_in_span=True)
                 match_cell = _render_sp_match_cell(ctx, m, href, res_html)
                 row_cls = "sp-match-row-cancelled" if (is_canc and not is_off) else "sp-clickable-row"
@@ -659,15 +672,23 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
         if p is not None:
             joined_all.append((sr, p))
 
+    dom_joined = [(sr, p) for sr, p in joined_all if not bool(p.get("es_partido_seleccion"))]
+    nt_joined = [
+        (sr, p)
+        for sr, p in joined_all
+        if bool(p.get("es_partido_seleccion")) and sr.get("equipo") == MAKEDONIJA_MK
+    ]
+    dom_temporadas = [st for st in temporadas_summary if str(st.get("competicion_nombre") or "") != "\u0420\u0435\u043f\u0440\u0435\u0437\u0435\u043d\u0442\u0430\u0446\u0438\u0458\u0430"]
+
     by_comp: dict[tuple[str, str], list[tuple[dict[str, Any], dict[str, Any]]]] = defaultdict(list)
-    for sr, p in joined_all:
+    for sr, p in dom_joined:
         by_comp[(str(p.get("competicion_temporada") or ""), str(p.get("competicion_nombre") or ""))].append((sr, p))
 
     tbody_parts: list[str] = []
     seen_seasons_s: list[str] = []
     seen_cats_s: list[str] = []
-    if temporadas_summary:
-        for j, stage in enumerate(temporadas_summary, start=1):
+    if dom_temporadas:
+        for j, stage in enumerate(dom_temporadas, start=1):
             st_temp = str(stage.get("competicion_temporada") or "")
             st_comp = str(stage.get("competicion_nombre") or "")
             details_id = f"details-staff-{id_s}-{j}"
@@ -732,9 +753,12 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
         tbody_parts.append(f'<tr><td colspan="3">{t_html(ctx, "player_no_matches")}</td></tr>')
     staff_filters_html = _render_profile_history_filters(ctx, seen_seasons_s, seen_cats_s)
 
-    # Summary strip
-    hist_valid = [(sr, p) for sr, p in joined_all if not bool(p.get("es_programado"))]
-    n_staff_total = len({str(p["id_partido"]) for _, p in hist_valid})
+    # Summary strip (domestic clubs only; NT has its own dedicated block below)
+    hist_valid = [(sr, p) for sr, p in dom_joined if not bool(p.get("es_programado"))]
+    n_staff_dom = len({str(p["id_partido"]) for _, p in hist_valid})
+    nt_valid = [(sr, p) for sr, p in nt_joined if not bool(p.get("es_programado"))]
+    n_staff_nt = len({str(p["id_partido"]) for _, p in nt_valid})
+    n_staff_total = n_staff_dom + n_staff_nt
 
     role_counts: Counter[str] = Counter()
     for sr, _ in hist_valid:
@@ -806,7 +830,7 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
         )
 
     summary_strip = ""
-    if n_staff_total > 0:
+    if n_staff_dom > 0:
         roles_block = ""
         if roles_sorted:
             r_chips = "".join(
@@ -845,11 +869,118 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
         summary_strip = (
             '<div class="sp-summary-strip">'
             '<div class="sp-summary-kpis">'
-            f'<div class="sp-summary-kpi"><span class="sp-kpi-val">{n_staff_total}</span><span class="sp-kpi-lbl">{t_html(ctx, "staff_header_matches")}</span></div>'
+            f'<div class="sp-summary-kpi"><span class="sp-kpi-val">{n_staff_dom}</span><span class="sp-kpi-lbl">{t_html(ctx, "staff_header_matches")}</span></div>'
             f"{hc_kpi}"
             "</div>"
             f"{roles_block}{clubs_block}"
             "</div>"
+        )
+
+    # Dedicated National Team coaching/staff section (strictly separated from domestic clubs)
+    nt_staff_section_html = ""
+    if nt_valid:
+        nt_roles: Counter[str] = Counter()
+        nt_hc_seen: set[str] = set()
+        nt_hc_w = nt_hc_d = nt_hc_l = 0
+        nt_by_cat: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = defaultdict(list)
+        for sr, p in nt_valid:
+            rol = sr.get("rol")
+            if rol and str(rol).strip():
+                nt_roles[str(rol)] += 1
+            cat = str(p.get("categoria") or "A")
+            nt_by_cat[cat].append((sr, p))
+            if rol == "head_coach":
+                mid_s = str(p["id_partido"])
+                if mid_s not in nt_hc_seen and not (bool(p.get("es_cancelado")) and not bool(p.get("es_resultado_oficial"))):
+                    gl = p.get("goles_local")
+                    gv = p.get("goles_visitante")
+                    if gl is not None and gv is not None:
+                        nt_hc_seen.add(mid_s)
+                        mk_h = p.get("local") == MAKEDONIJA_MK
+                        gf = float(gl) if mk_h else float(gv)
+                        ga = float(gv) if mk_h else float(gl)
+                        if gf > ga:
+                            nt_hc_w += 1
+                        elif gf == ga:
+                            nt_hc_d += 1
+                        else:
+                            nt_hc_l += 1
+
+        nt_hc_p = nt_hc_w + nt_hc_d + nt_hc_l
+        nt_hc_kpi = ""
+        if nt_hc_p > 0:
+            nt_hc_pct = f"{round(100.0 * nt_hc_w / nt_hc_p, 1):.1f}"
+            nt_hc_kpi = (
+                '<div class="sp-summary-kpi">'
+                f'<span class="sp-kpi-val">{nt_hc_w}-{nt_hc_d}-{nt_hc_l}'
+                f'<span class="sp-kpi-sub"> ({nt_hc_pct}%)</span></span>'
+                f'<span class="sp-kpi-lbl">{t_html(ctx, "staff_hc_record")} \u00b7 {nt_hc_p} {t_html(ctx, "player_apps_short")}</span>'
+                "</div>"
+            )
+        nt_role_chips = "".join(
+            f'<span class="sp-role-tag">{t_html(ctx, r)}<span class="sp-chip-count">({n})</span></span>'
+            for r, n in sorted(nt_roles.items(), key=lambda kv: (-kv[1], kv[0]))
+        )
+        nt_cats_sorted = sorted(nt_by_cat.keys(), key=nt_category_sort_rank)
+        nt_tbody_parts: list[str] = []
+        for idx_nc, cat in enumerate(nt_cats_sorted, start=1):
+            det_id = f"details-staff-nt-{id_s}-{idx_nc}"
+            rows_c = sorted(nt_by_cat[cat], key=lambda pair: _date_desc_key(_parse_dmy(pair[1].get("fecha"))))
+            uniq_m_cat = len({str(p["id_partido"]) for _, p in rows_c})
+            det_trs: list[str] = []
+            for sr, p in rows_c:
+                is_canc, is_off, href, res_html = _match_score_and_link(ctx, p, wrap_result_in_span=False)
+                match_cell = _render_sp_match_cell(ctx, p, href, res_html)
+                row_cls = "sp-match-row-cancelled" if (is_canc and not is_off) else "sp-clickable-row"
+                href_attr = f' data-href="{escape_html_attr(href)}"' if href is not None else ""
+                rol = sr.get("rol")
+                det_trs.append(
+                    f'<tr class="{row_cls}"{href_attr}>'
+                    f'<td>{escape_html_text(str(p.get("fecha") or ""))}</td>'
+                    f'<td>{nt_tournament_spans(ctx, p)}</td>'
+                    f"<td>{match_cell}</td>"
+                    f'<td>{t_html(ctx, str(rol or ""))}</td>'
+                    "</tr>"
+                )
+            det_tbl = (
+                '<div class="table-scroll-wrapper"><table class="sp-table">'
+                "<thead><tr>"
+                f'<th>{t_html(ctx, "team_header_date")}</th>'
+                f'<th>{t_html(ctx, "nt_col_tournament")}</th>'
+                f'<th class="sp-col-match">{t_html(ctx, "match_header_match")}</th>'
+                f'<th>{t_html(ctx, "staff_header_role")}</th>'
+                f'</tr></thead><tbody>{"".join(det_trs)}</tbody></table></div>'
+            )
+            nt_tbody_parts.append(
+                f'<tr class="summary-row" onclick="toggleDetails(\'{escape_html_attr(det_id)}\')">'
+                f"<td>{nt_category_spans(ctx, cat)}</td>"
+                f"<td>{uniq_m_cat}</td>"
+                "</tr>"
+                f'<tr id="{escape_html_attr(det_id)}" class="details-row">'
+                f'<td colspan="2"><div class="details-content">{det_tbl}</div></td>'
+                "</tr>"
+            )
+
+        nt_hub_href = pjoin("..", CARPETAS["competiciones"], "reprezentacija.html")
+        nt_staff_section_html = (
+            '<section class="sp-history-section sp-nt-section">'
+            f'<h3 class="sp-section-title sp-nt-title">{get_logo_tag(ctx, MAKEDONIJA_MK, css_class="mini-logo", width=20, height=20)}'
+            f'<a href="{escape_html_attr(nt_hub_href)}">{t_html(ctx, "nt_staff_section_title")}</a></h3>'
+            '<div class="sp-summary-strip sp-summary-strip--nt">'
+            '<div class="sp-summary-kpis">'
+            f'<div class="sp-summary-kpi"><span class="sp-kpi-val">{n_staff_nt}</span><span class="sp-kpi-lbl">{t_html(ctx, "staff_header_matches")}</span></div>'
+            f"{nt_hc_kpi}"
+            "</div>"
+            '<div class="sp-summary-meta">'
+            f'<span class="sp-summary-meta-lbl">{t_html(ctx, "staff_roles_label")}</span>'
+            f'<div class="sp-summary-chips">{nt_role_chips}</div>'
+            "</div></div>"
+            '<div class="table-scroll-wrapper"><table class="sp-table">'
+            "<thead><tr>"
+            f'<th>{t_html(ctx, "category_header")}</th>'
+            f'<th>{t_html(ctx, "staff_header_matches")}</th>'
+            f'</tr></thead><tbody>{"".join(nt_tbody_parts)}</tbody>'
+            "</table></div></section>"
         )
 
     # Current club (ONLY if participated in club matches in current season)
@@ -888,6 +1019,22 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
             "</a></div>"
         )
 
+    club_history_section_html = ""
+    if dom_temporadas or not nt_staff_section_html:
+        club_history_section_html = (
+            '<section class="sp-history-section">'
+            f'<h3 class="sp-section-title">{t_html(ctx, "staff_history_by_competition")}</h3>'
+            f"{staff_filters_html}"
+            '<div class="table-scroll-wrapper"><table class="sp-table">'
+            "<thead><tr>"
+            f'<th>{t_html(ctx, "player_season")}</th>'
+            f'<th>{t_html(ctx, "player_competition")}</th>'
+            f'<th>{t_html(ctx, "staff_header_matches")}</th>'
+            "</tr></thead>"
+            f'<tbody>{"".join(tbody_parts)}</tbody>'
+            "</table></div></section>"
+        )
+
     migas = crear_migas_pan(
         [(t_html(ctx, "staff_type"), None), (staff_name_spans, None)]
     )
@@ -896,17 +1043,9 @@ def render_staff_page(ctx: SiteContext, staff_mk: str, id_s: str) -> str:
         '<div class="sp-container">'
         f'<div class="sp-header"><h2>{staff_name_spans}</h2>{staff_current_club_html}{render_person_role_links(ctx, staff_mk, "staff", "..")}</div>'
         f"{summary_strip}"
-        '<section class="sp-history-section">'
-        f'<h3 class="sp-section-title">{t_html(ctx, "staff_history_by_competition")}</h3>'
-        f"{staff_filters_html}"
-        '<div class="table-scroll-wrapper"><table class="sp-table">'
-        "<thead><tr>"
-        f'<th>{t_html(ctx, "player_season")}</th>'
-        f'<th>{t_html(ctx, "player_competition")}</th>'
-        f'<th>{t_html(ctx, "staff_header_matches")}</th>'
-        "</tr></thead>"
-        f'<tbody>{"".join(tbody_parts)}</tbody>'
-        "</table></div></section></div>"
+        f"{club_history_section_html}"
+        f"{nt_staff_section_html}"
+        "</div>"
     )
     return crear_pagina_html(
         ctx,

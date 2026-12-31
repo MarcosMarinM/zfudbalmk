@@ -1,0 +1,361 @@
+# International women's national team matches (Macedonia only)
+# Format: id_partido,categoria,tipo,comp_comet_id,comp_name
+# tipo: official | friendly
+# Edit via /admin/ -> Diccionarios y rangos to add new friendlies or active tournament fixtures.
+
+# Пријателски натпревари (Friendlies)
+864807,U-16,friendly,864804,Пријателски натпревар - Женски фудбалски kлуб - U-16
+899500,U-16,friendly,864804,Пријателски натпревар - Женски фудбалски kлуб - U-16
+903137,U-16,friendly,864804,Пријателски натпревар - Женски фудбалски kлуб - U-16
+4290730,A,friendly,1634958,Пријателски натпревар - Женски фудбалски kлуб - A
+9940529,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+9940711,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+9940993,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+9941380,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+9946048,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+9962074,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+9962320,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+10444376,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+10449192,U-19,friendly,9269727,Пријателски натпревар - Фудбал - Женски - U-19
+10465131,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+10465781,U-19,friendly,9269727,Пријателски натпревар - Фудбал - Женски - U-19
+10470338,U-15,friendly,10470335,Пријателски натпревар - Фудбал - Женски - U-15
+10471947,U-15,friendly,10470335,Пријателски натпревар - Фудбал - Женски - U-15
+10583970,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+10584329,A,friendly,9940526,Пријателски натпревар - Фудбал - Женски - A
+10590121,U-15,friendly,10470335,Пријателски натпревар - Фудбал - Женски - U-15
+# Manual international friendlies (no public ffm.mk izvestaj; stored under overrides/manual_matches/)
+900000001,A,friendly,,Friendly
+900000002,A,friendly,,Friendly
+900000003,A,friendly,,Friendly
+900000004,U-17,friendly,,Friendly
+
+# A · 2027 FIFA Women's World Cup - UWNL League Stage - Grp C6 (ID 9838110)
+9838121,A,official,9838110,2027 FIFA Women's World Cup - UWNL League Stage - Grp C6
+9838137,A,official,9838110,2027 FIFA Women's World Cup - UWNL League Stage - Grp C6
+9838145,A,official,9838110,2027 FIFA Women's World Cup - UWNL League Stage - Grp C6
+9838153,A,official,9838110,2027 FIFA Women's World Cup - UWNL League Stage - Grp C6
+
+# A · 2025 WEURO - WEQ League Stage - Grp C2 (ID 9846464)
+9846483,A,official,9846464,2025 WEURO - WEQ League Stage - Grp C2
+9846491,A,official,9846464,2025 WEURO - WEQ League Stage - Grp C2
+9846507,A,official,9846464,2025 WEURO - WEQ League Stage - Grp C2
+9846531,A,official,9846464,2025 WEURO - WEQ League Stage - Grp C2
+9846539,A,official,9846464,2025 WEURO - WEQ League Stage - Grp C2
+9846555,A,official,9846464,2025 WEURO - WEQ League Stage - Grp C2
+
+# A · 2025 WEURO - UWNL League Stage - Grp C5 (ID 9846731)
+9846740,A,official,9846731,2025 WEURO - UWNL League Stage - Grp C5
+9846756,A,official,9846731,2025 WEURO - UWNL League Stage - Grp C5
+9846764,A,official,9846731,2025 WEURO - UWNL League Stage - Grp C5
+9846780,A,official,9846731,2025 WEURO - UWNL League Stage - Grp C5
+
+# A · 2023 A Internationals women - Internationals - Fixtures (ID 9838047)
+9838062,A,friendly,9838047,2023 A Internationals women - Internationals - Fixtures
+9838070,A,friendly,9838047,2023 A Internationals women - Internationals - Fixtures
+9838086,A,friendly,9838047,2023 A Internationals women - Internationals - Fixtures
+
+# A · 2023 FIFA Women's World Cup - Qualifying round group stage - Grp D (ID 9844756)
+9844780,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+9844796,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+9844820,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+9844844,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+9844868,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+9844884,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+9844908,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+9844932,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+9844964,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+9844996,A,official,9844756,2023 FIFA Women's World Cup - Qualifying round group stage - Grp D
+
+# A · 2021 European Women's Championship - Group Stage - GrpG (ID 3238191)
+3238205,A,official,3238191,2021 European Women's Championship - Group Stage - GrpG
+3238213,A,official,3238191,2021 European Women's Championship - Group Stage - GrpG
+3238221,A,official,3238191,2021 European Women's Championship - Group Stage - GrpG
+3238245,A,official,3238191,2021 European Women's Championship - Group Stage - GrpG
+3238269,A,official,3238191,2021 European Women's Championship - Group Stage - GrpG
+3238277,A,official,3238191,2021 European Women's Championship - Group Stage - GrpG
+3238301,A,official,3238191,2021 European Women's Championship - Group Stage - GrpG
+3238341,A,official,3238191,2021 European Women's Championship - Group Stage - GrpG
+
+# A · WEURO - Group Stage - Grp1 (ID 1737685)
+1737716,A,official,1737685,WEURO - Group Stage - Grp1
+1737740,A,official,1737685,WEURO - Group Stage - Grp1
+1737748,A,official,1737685,WEURO - Group Stage - Grp1
+1737756,A,official,1737685,WEURO - Group Stage - Grp1
+1737780,A,official,1737685,WEURO - Group Stage - Grp1
+1737788,A,official,1737685,WEURO - Group Stage - Grp1
+1737812,A,official,1737685,WEURO - Group Stage - Grp1
+1737820,A,official,1737685,WEURO - Group Stage - Grp1
+
+# A · 2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2 (ID 9914995)
+9915010,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+9915034,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+9915050,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+9915098,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+9915114,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+9915146,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+9915170,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+9915178,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+9915202,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+9915226,A,official,9914995,2015 FIFA Women's World Cup - FIFA Women’s World Cup Canada 2015 Qualifiers - Grp2
+
+# A · 2013 WEURO - Preliminary round - Gr1 (ID 9898725)
+9898736,A,official,9898725,2013 WEURO - Preliminary round - Gr1
+9898752,A,official,9898725,2013 WEURO - Preliminary round - Gr1
+9898776,A,official,9898725,2013 WEURO - Preliminary round - Gr1
+
+# A · 2013 WEURO - Group Stage - G1 (ID 9899255)
+9899298,A,official,9899255,2013 WEURO - Group Stage - G1
+9899314,A,official,9899255,2013 WEURO - Group Stage - G1
+9899338,A,official,9899255,2013 WEURO - Group Stage - G1
+9899362,A,official,9899255,2013 WEURO - Group Stage - G1
+9899386,A,official,9899255,2013 WEURO - Group Stage - G1
+9899418,A,official,9899255,2013 WEURO - Group Stage - G1
+9899426,A,official,9899255,2013 WEURO - Group Stage - G1
+9899450,A,official,9899255,2013 WEURO - Group Stage - G1
+9899468,A,official,9899255,2013 WEURO - Group Stage - G1
+9899500,A,official,9899255,2013 WEURO - Group Stage - G1
+
+# A · 2011 FIFA Women's World Cup - Qualifying round group stage - Grp2 (ID 9913684)
+9913698,A,official,9913684,2011 FIFA Women's World Cup - Qualifying round group stage - Grp2
+9913714,A,official,9913684,2011 FIFA Women's World Cup - Qualifying round group stage - Grp2
+9913730,A,official,9913684,2011 FIFA Women's World Cup - Qualifying round group stage - Grp2
+9913746,A,official,9913684,2011 FIFA Women's World Cup - Qualifying round group stage - Grp2
+9913788,A,official,9913684,2011 FIFA Women's World Cup - Qualifying round group stage - Grp2
+9913796,A,official,9913684,2011 FIFA Women's World Cup - Qualifying round group stage - Grp2
+9913871,A,official,9913684,2011 FIFA Women's World Cup - Qualifying round group stage - Grp2
+9913911,A,official,9913684,2011 FIFA Women's World Cup - Qualifying round group stage - Grp2
+
+# A · 2009 European Women's Championship - Preliminary round - Gp A5 (ID 1940174)
+1940188,A,official,1940174,2009 European Women's Championship - Preliminary round - Gp A5
+1940196,A,official,1940174,2009 European Women's Championship - Preliminary round - Gp A5
+1940220,A,official,1940174,2009 European Women's Championship - Preliminary round - Gp A5
+
+# U-19 · 2026 European Women's Under-19 Championship - Round 1 - GrpB5 (ID 9851120)
+9851142,U-19,official,9851120,2026 European Women's Under-19 Championship - Round 1 - GrpB5
+9851158,U-19,official,9851120,2026 European Women's Under-19 Championship - Round 1 - GrpB5
+9851166,U-19,official,9851120,2026 European Women's Under-19 Championship - Round 1 - GrpB5
+
+# U-19 · 2025 European Women's Under-19 Championship - Round 1 - GrpA2 (ID 9851190)
+9851203,U-19,official,9851190,2025 European Women's Under-19 Championship - Round 1 - GrpA2
+9851227,U-19,official,9851190,2025 European Women's Under-19 Championship - Round 1 - GrpA2
+9851243,U-19,official,9851190,2025 European Women's Under-19 Championship - Round 1 - GrpA2
+
+# U-19 · 2025 European Women's Under-19 Championship - Round 2 - GrpB5 (ID 9851665)
+9851686,U-19,official,9851665,2025 European Women's Under-19 Championship - Round 2 - GrpB5
+9851702,U-19,official,9851665,2025 European Women's Under-19 Championship - Round 2 - GrpB5
+9851710,U-19,official,9851665,2025 European Women's Under-19 Championship - Round 2 - GrpB5
+
+# U-19 · 2024 European Women's Under-19 Championship - Round 1 - GrpB4 (ID 9852067)
+9852079,U-19,official,9852067,2024 European Women's Under-19 Championship - Round 1 - GrpB4
+9852103,U-19,official,9852067,2024 European Women's Under-19 Championship - Round 1 - GrpB4
+9852111,U-19,official,9852067,2024 European Women's Under-19 Championship - Round 1 - GrpB4
+
+# U-19 · 2024 European Women's Under-19 Championship - Round 2 - GrpB1 (ID 9852463)
+9852483,U-19,official,9852463,2024 European Women's Under-19 Championship - Round 2 - GrpB1
+9852499,U-19,official,9852463,2024 European Women's Under-19 Championship - Round 2 - GrpB1
+9852507,U-19,official,9852463,2024 European Women's Under-19 Championship - Round 2 - GrpB1
+
+# U-19 · 2023 European Women's Under-19 Championship - Round 1 - GrpB6 (ID 9852862)
+9852872,U-19,official,9852862,2023 European Women's Under-19 Championship - Round 1 - GrpB6
+9852880,U-19,official,9852862,2023 European Women's Under-19 Championship - Round 1 - GrpB6
+
+# U-19 · 2023 European Women's Under-19 Championship - Round 2 - GrpB1 (ID 9853167)
+9853187,U-19,official,9853167,2023 European Women's Under-19 Championship - Round 2 - GrpB1
+9853203,U-19,official,9853167,2023 European Women's Under-19 Championship - Round 2 - GrpB1
+9853211,U-19,official,9853167,2023 European Women's Under-19 Championship - Round 2 - GrpB1
+
+# U-19 · 2022 European Women's Under-19 Championship - Round 1 - LBGrp1 (ID 9853435)
+9853455,U-19,official,9853435,2022 European Women's Under-19 Championship - Round 1 - LBGrp1
+9853471,U-19,official,9853435,2022 European Women's Under-19 Championship - Round 1 - LBGrp1
+9853487,U-19,official,9853435,2022 European Women's Under-19 Championship - Round 1 - LBGrp1
+
+# U-19 · 2022 European Women's Under-19 Championship - Round 2 - LBGrp2 (ID 9854029)
+9854048,U-19,official,9854029,2022 European Women's Under-19 Championship - Round 2 - LBGrp2
+9854064,U-19,official,9854029,2022 European Women's Under-19 Championship - Round 2 - LBGrp2
+9854072,U-19,official,9854029,2022 European Women's Under-19 Championship - Round 2 - LBGrp2
+
+# U-19 · 2020 European Women's Under-19 Championship - Qualifying round - Grp1 (ID 9900279)
+9900298,U-19,official,9900279,2020 European Women's Under-19 Championship - Qualifying round - Grp1
+9900314,U-19,official,9900279,2020 European Women's Under-19 Championship - Qualifying round - Grp1
+9900330,U-19,official,9900279,2020 European Women's Under-19 Championship - Qualifying round - Grp1
+
+# U-19 · 2019 European Women's Under-19 Championship - Qualifying round - Grp5 (ID 9901054)
+9901066,U-19,official,9901054,2019 European Women's Under-19 Championship - Qualifying round - Grp5
+9901090,U-19,official,9901054,2019 European Women's Under-19 Championship - Qualifying round - Grp5
+9901106,U-19,official,9901054,2019 European Women's Under-19 Championship - Qualifying round - Grp5
+
+# U-19 · 2018 European Women's Under-19 Championship - Qualifying round - Grp8 (ID 9901862)
+9901874,U-19,official,9901862,2018 European Women's Under-19 Championship - Qualifying round - Grp8
+9901898,U-19,official,9901862,2018 European Women's Under-19 Championship - Qualifying round - Grp8
+9901914,U-19,official,9901862,2018 European Women's Under-19 Championship - Qualifying round - Grp8
+
+# U-19 · 2017 European Women's Under-19 Championship - Qualifying round - Grp2 (ID 9902416)
+9902428,U-19,official,9902416,2017 European Women's Under-19 Championship - Qualifying round - Grp2
+9902452,U-19,official,9902416,2017 European Women's Under-19 Championship - Qualifying round - Grp2
+9902468,U-19,official,9902416,2017 European Women's Under-19 Championship - Qualifying round - Grp2
+
+# U-19 · 2016 European Women's Under-19 Championship - Qualifying round - Grp6 (ID 9902751)
+9902764,U-19,official,9902751,2016 European Women's Under-19 Championship - Qualifying round - Grp6
+9902788,U-19,official,9902751,2016 European Women's Under-19 Championship - Qualifying round - Grp6
+9902804,U-19,official,9902751,2016 European Women's Under-19 Championship - Qualifying round - Grp6
+
+# U-19 · 2015 European Women's Under-19 Championship - Qualifying round - Grp8 (ID 9903255)
+9903274,U-19,official,9903255,2015 European Women's Under-19 Championship - Qualifying round - Grp8
+9903282,U-19,official,9903255,2015 European Women's Under-19 Championship - Qualifying round - Grp8
+9903306,U-19,official,9903255,2015 European Women's Under-19 Championship - Qualifying round - Grp8
+
+# U-19 · 2014 European Women's Under-19 Championship - Qualifying round - Grp8 (ID 9903760)
+9903771,U-19,official,9903760,2014 European Women's Under-19 Championship - Qualifying round - Grp8
+9903795,U-19,official,9903760,2014 European Women's Under-19 Championship - Qualifying round - Grp8
+9903811,U-19,official,9903760,2014 European Women's Under-19 Championship - Qualifying round - Grp8
+
+# U-19 · 2013 European Women's Under-19 Championship - First qualifying round - Grp8 (ID 9904198)
+9904218,U-19,official,9904198,2013 European Women's Under-19 Championship - First qualifying round - Grp8
+9904226,U-19,official,9904198,2013 European Women's Under-19 Championship - First qualifying round - Grp8
+9904250,U-19,official,9904198,2013 European Women's Under-19 Championship - First qualifying round - Grp8
+
+# U-19 · 2012 European Women's Under-19 Championship - First qualifying round - Grp6 (ID 9904681)
+9904691,U-19,official,9904681,2012 European Women's Under-19 Championship - First qualifying round - Grp6
+
+# U-19 · 2011 European Women's Under-19 Championship - First qualifying round - Grp5 (ID 9905158)
+9905171,U-19,official,9905158,2011 European Women's Under-19 Championship - First qualifying round - Grp5
+9905195,U-19,official,9905158,2011 European Women's Under-19 Championship - First qualifying round - Grp5
+9905211,U-19,official,9905158,2011 European Women's Under-19 Championship - First qualifying round - Grp5
+
+# U-19 · 2010 European Women's Under-19 Championship - Final tournament - GrpB (ID 9905484)
+9905504,U-19,official,9905484,2010 European Women's Under-19 Championship - Final tournament - GrpB
+9905512,U-19,official,9905484,2010 European Women's Under-19 Championship - Final tournament - GrpB
+9905528,U-19,official,9905484,2010 European Women's Under-19 Championship - Final tournament - GrpB
+
+# U-19 · 2009 European Women's Under-19 Championship - First qualifying round - Grp9 (ID 9905862)
+9905872,U-19,official,9905862,2009 European Women's Under-19 Championship - First qualifying round - Grp9
+9905896,U-19,official,9905862,2009 European Women's Under-19 Championship - First qualifying round - Grp9
+9905912,U-19,official,9905862,2009 European Women's Under-19 Championship - First qualifying round - Grp9
+
+# U-19 · 2008 European Women's Under-19 Championship - First qualifying round - Grp9 (ID 9906179)
+9906190,U-19,official,9906179,2008 European Women's Under-19 Championship - First qualifying round - Grp9
+9906214,U-19,official,9906179,2008 European Women's Under-19 Championship - First qualifying round - Grp9
+9906230,U-19,official,9906179,2008 European Women's Under-19 Championship - First qualifying round - Grp9
+
+# U-19 · 2007 European Women's Under-19 Championship - First qualifying round - Gp 4 (ID 9906715)
+9906725,U-19,official,9906715,2007 European Women's Under-19 Championship - First qualifying round - Gp 4
+9906749,U-19,official,9906715,2007 European Women's Under-19 Championship - First qualifying round - Gp 4
+9906765,U-19,official,9906715,2007 European Women's Under-19 Championship - First qualifying round - Gp 4
+
+# U-19 · 2006 European Women's Under-19 Championship - First qualifying round - Group 8 (ID 9907025)
+9907036,U-19,official,9907025,2006 European Women's Under-19 Championship - First qualifying round - Group 8
+9907060,U-19,official,9907025,2006 European Women's Under-19 Championship - First qualifying round - Group 8
+9907076,U-19,official,9907025,2006 European Women's Under-19 Championship - First qualifying round - Group 8
+
+# U-19 · 2005 European Women's Under-19 Championship - First qualifying round - Gp 10 (ID 9907385)
+9907403,U-19,official,9907385,2005 European Women's Under-19 Championship - First qualifying round - Gp 10
+9907411,U-19,official,9907385,2005 European Women's Under-19 Championship - First qualifying round - Gp 10
+9907437,U-19,official,9907385,2005 European Women's Under-19 Championship - First qualifying round - Gp 10
+
+# U-19 · 2004 European Women's Under-19 Championship - First qualifying round - Gp B9 (ID 9907822)
+9907840,U-19,official,9907822,2004 European Women's Under-19 Championship - First qualifying round - Gp B9
+9907856,U-19,official,9907822,2004 European Women's Under-19 Championship - First qualifying round - Gp B9
+9907864,U-19,official,9907822,2004 European Women's Under-19 Championship - First qualifying round - Gp B9
+
+# U-17 · 2026 European Women's Under-17 Championship - Round 1 - GrpA5 (ID 10464240)
+10464259,U-17,official,10464240,2026 European Women's Under-17 Championship - Round 1 - GrpA5
+10464275,U-17,official,10464240,2026 European Women's Under-17 Championship - Round 1 - GrpA5
+10464291,U-17,official,10464240,2026 European Women's Under-17 Championship - Round 1 - GrpA5
+
+# U-17 · 2025 European Women's Under-17 Championship - Round 1 - GrpB3 (ID 9839709)
+9839730,U-17,official,9839709,2025 European Women's Under-17 Championship - Round 1 - GrpB3
+9839738,U-17,official,9839709,2025 European Women's Under-17 Championship - Round 1 - GrpB3
+9839754,U-17,official,9839709,2025 European Women's Under-17 Championship - Round 1 - GrpB3
+
+# U-17 · 2025 European Women's Under-17 Championship - Round 2 - GrpB6 (ID 9848259)
+9848270,U-17,official,9848259,2025 European Women's Under-17 Championship - Round 2 - GrpB6
+9848286,U-17,official,9848259,2025 European Women's Under-17 Championship - Round 2 - GrpB6
+
+# U-17 · 2024 European Women's Under-17 Championship - Round 1 - GrpB1 (ID 9848568)
+9848581,U-17,official,9848568,2024 European Women's Under-17 Championship - Round 1 - GrpB1
+9848605,U-17,official,9848568,2024 European Women's Under-17 Championship - Round 1 - GrpB1
+9848613,U-17,official,9848568,2024 European Women's Under-17 Championship - Round 1 - GrpB1
+
+# U-17 · 2024 European Women's Under-17 Championship - Round 2 - GrpA7 (ID 9849100)
+9849113,U-17,official,9849100,2024 European Women's Under-17 Championship - Round 2 - GrpA7
+9849137,U-17,official,9849100,2024 European Women's Under-17 Championship - Round 2 - GrpA7
+9849153,U-17,official,9849100,2024 European Women's Under-17 Championship - Round 2 - GrpA7
+
+# U-17 · 2023 European Women's Under-17 Championship - Round 1 - GrpB2 (ID 9849516)
+9849536,U-17,official,9849516,2023 European Women's Under-17 Championship - Round 1 - GrpB2
+9849544,U-17,official,9849516,2023 European Women's Under-17 Championship - Round 1 - GrpB2
+9849568,U-17,official,9849516,2023 European Women's Under-17 Championship - Round 1 - GrpB2
+
+# U-17 · 2023 European Women's Under-17 Championship - Round 2 - GrpA3 (ID 9849911)
+9849923,U-17,official,9849911,2023 European Women's Under-17 Championship - Round 2 - GrpA3
+9849947,U-17,official,9849911,2023 European Women's Under-17 Championship - Round 2 - GrpA3
+9849963,U-17,official,9849911,2023 European Women's Under-17 Championship - Round 2 - GrpA3
+
+# U-17 · 2022 European Women's Under-17 Championship - Round 1 - LBGrp3 (ID 9850355)
+9850367,U-17,official,9850355,2022 European Women's Under-17 Championship - Round 1 - LBGrp3
+9850391,U-17,official,9850355,2022 European Women's Under-17 Championship - Round 1 - LBGrp3
+9850407,U-17,official,9850355,2022 European Women's Under-17 Championship - Round 1 - LBGrp3
+
+# U-17 · 2022 European Women's Under-17 Championship - Round 2 - LBGrp3 (ID 9850691)
+9850702,U-17,official,9850691,2022 European Women's Under-17 Championship - Round 2 - LBGrp3
+9850718,U-17,official,9850691,2022 European Women's Under-17 Championship - Round 2 - LBGrp3
+9850742,U-17,official,9850691,2022 European Women's Under-17 Championship - Round 2 - LBGrp3
+
+# U-17 · 2020 European Women's Under-17 Championship - Qualifying round - Grp6 (ID 9908601)
+9908612,U-17,official,9908601,2020 European Women's Under-17 Championship - Qualifying round - Grp6
+9908636,U-17,official,9908601,2020 European Women's Under-17 Championship - Qualifying round - Grp6
+9908644,U-17,official,9908601,2020 European Women's Under-17 Championship - Qualifying round - Grp6
+
+# U-17 · 2019 European Women's Under-17 Championship - Qualifying round - Grp10 (ID 9909058)
+9909077,U-17,official,9909058,2019 European Women's Under-17 Championship - Qualifying round - Grp10
+9909093,U-17,official,9909058,2019 European Women's Under-17 Championship - Qualifying round - Grp10
+9909109,U-17,official,9909058,2019 European Women's Under-17 Championship - Qualifying round - Grp10
+
+# U-17 · 2018 European Women's Under-17 Championship - Qualifying round - Grp9 (ID 9909895)
+9909907,U-17,official,9909895,2018 European Women's Under-17 Championship - Qualifying round - Grp9
+9909931,U-17,official,9909895,2018 European Women's Under-17 Championship - Qualifying round - Grp9
+9909947,U-17,official,9909895,2018 European Women's Under-17 Championship - Qualifying round - Grp9
+
+# U-17 · 2017 European Women's Under-17 Championship - Qualifying round - Grp11 (ID 9910603)
+9910615,U-17,official,9910603,2017 European Women's Under-17 Championship - Qualifying round - Grp11
+9910639,U-17,official,9910603,2017 European Women's Under-17 Championship - Qualifying round - Grp11
+9910655,U-17,official,9910603,2017 European Women's Under-17 Championship - Qualifying round - Grp11
+
+# U-17 · 2015 European Women's Under-17 Championship - Qualifying round - Grp8 (ID 9911952)
+9911964,U-17,official,9911952,2015 European Women's Under-17 Championship - Qualifying round - Grp8
+9911988,U-17,official,9911952,2015 European Women's Under-17 Championship - Qualifying round - Grp8
+9912004,U-17,official,9911952,2015 European Women's Under-17 Championship - Qualifying round - Grp8
+
+# U-17 · 2014 European Women's Under-17 Championship - Qualifying round - Grp9 (ID 9912538)
+9912558,U-17,official,9912538,2014 European Women's Under-17 Championship - Qualifying round - Grp9
+9912566,U-17,official,9912538,2014 European Women's Under-17 Championship - Qualifying round - Grp9
+9912590,U-17,official,9912538,2014 European Women's Under-17 Championship - Qualifying round - Grp9
+
+# U-17 · 2013 European Women's Under-17 Championship - First qualifying round - Grp5 (ID 9912948)
+9912958,U-17,official,9912948,2013 European Women's Under-17 Championship - First qualifying round - Grp5
+9912982,U-17,official,9912948,2013 European Women's Under-17 Championship - First qualifying round - Grp5
+9912998,U-17,official,9912948,2013 European Women's Under-17 Championship - First qualifying round - Grp5
+
+# U-17 · 2012 European Women's Under-17 Championship - First qualifying round - Grp2 (ID 9912215)
+9912234,U-17,official,9912215,2012 European Women's Under-17 Championship - First qualifying round - Grp2
+9912242,U-17,official,9912215,2012 European Women's Under-17 Championship - First qualifying round - Grp2
+9912266,U-17,official,9912215,2012 European Women's Under-17 Championship - First qualifying round - Grp2
+
+# U-17 · 2011 European Women's Under-17 Championship - First qualifying round - Grp2 (ID 9911008)
+9911018,U-17,official,9911008,2011 European Women's Under-17 Championship - First qualifying round - Grp2
+
+# U-17 · 2016 European Women's Under-17 Championship - Qualifying round - Grp5 (ID 9910987)
+9911034,U-17,official,9910987,2016 European Women's Under-17 Championship - Qualifying round - Grp5
+9911042,U-17,official,9910987,2016 European Women's Under-17 Championship - Qualifying round - Grp5
+9911066,U-17,official,9910987,2016 European Women's Under-17 Championship - Qualifying round - Grp5
+
+# U-17 · 2010 European Women's Under-17 Championship - First qualifying round - Grp1 (ID 9909774)
+9909797,U-17,official,9909774,2010 European Women's Under-17 Championship - First qualifying round - Grp1
+9909805,U-17,official,9909774,2010 European Women's Under-17 Championship - First qualifying round - Grp1
+9909829,U-17,official,9909774,2010 European Women's Under-17 Championship - First qualifying round - Grp1
+
+# U-17 · 2009 European Women's Under-17 Championship - First qualifying round - Grp4 (ID 9908479)
+9908491,U-17,official,9908479,2009 European Women's Under-17 Championship - First qualifying round - Grp4
+9908515,U-17,official,9908479,2009 European Women's Under-17 Championship - First qualifying round - Grp4
+9908531,U-17,official,9908479,2009 European Women's Under-17 Championship - First qualifying round - Grp4

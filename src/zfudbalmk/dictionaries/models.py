@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .international import IntCompEntry, IntMatchEntry, NtPlayerLinkRule
 
 
 @dataclass(frozen=True)
@@ -140,3 +143,6 @@ class Dictionaries:
     cancelled_matches_rules: list[CancelledMatchRule]
     sanciones_clubes: list[SanctionEntry]
     rangos_ids: list[tuple[int, int]]
+    int_comps: dict[int, IntCompEntry] = field(default_factory=dict)
+    int_matches: dict[str, IntMatchEntry] = field(default_factory=dict)
+    nt_player_links: list[NtPlayerLinkRule] = field(default_factory=list)

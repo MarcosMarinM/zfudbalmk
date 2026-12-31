@@ -33,5 +33,6 @@ class StatsResult:
     competiciones_archivo: list[dict[str, Any]] = field(default_factory=list)
     champions: list[dict[str, Any]] = field(default_factory=list)
     rec_partidos_base: list[dict[str, Any]] = field(default_factory=list)
+    rec_nt_partidos_base: list[dict[str, Any]] = field(default_factory=list)
     rec_honours_raw: list[dict[str, Any]] = field(default_factory=list)
     records_streaks: dict[str, dict[str, list[dict[str, Any]]]] = field(default_factory=dict)

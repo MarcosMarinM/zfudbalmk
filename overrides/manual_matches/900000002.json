@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id_partido": 900000002,
+  "reason": "Amistoso internacional Macedonia 1-3 Albania (16.06.2019, Ohrid, Comet ID 1943254 sin acta pública en ffm.mk)",
+  "source": "owner",
+  "competicion_nombre": "Friendly",
+  "competicion_temporada": "2019",
+  "jornada": "Friendly",
+  "fecha": "16.06.2019",
+  "hora": "17:00",
+  "estadio": "СРЦ „Билјанини извори“ (Охрид)",
+  "local": "Македонија",
+  "visitante": "Албанија",
+  "goles_local": 1,
+  "goles_visitante": 3,
+  "goals": [
+    {
+      "side": "V",
+      "jugadora": "Arbiona Bajraktari",
+      "minuto": 8,
+      "tipo": "Normal"
+    },
+    {
+      "side": "V",
+      "jugadora": "Qëndresa Krasniqi",
+      "minuto": 45,
+      "tipo": "Normal"
+    },
+    {
+      "side": "V",
+      "jugadora": "Megi Rrahmani",
+      "minuto": 73,
+      "tipo": "Normal"
+    },
+    {
+      "side": "L",
+      "jugadora": "Гентјана Рочи",
+      "minuto": 73,
+      "tipo": "Normal"
+    }
+  ]
+}

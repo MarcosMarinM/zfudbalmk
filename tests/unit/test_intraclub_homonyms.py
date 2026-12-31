@@ -22,7 +22,12 @@ def test_lara_spasovska_and_all_intraclub_homonyms_cleanly_separated() -> None:
     pipe = run_pipeline(DB_PATH, REPO_ROOT)
     p_by_id = {str(p["id_partido"]): p for p in pipe.partidos_df if p.get("id_partido") is not None}
 
-    lara_aps = [a for a in pipe.apariciones_df if a.get("nombre") == "Лара Спасовска"]
+    lara_aps = [
+        a
+        for a in pipe.apariciones_df
+        if a.get("nombre") == "Лара Спасовска"
+        and not p_by_id.get(str(a.get("id_partido") or ""), {}).get("es_partido_seleccion")
+    ]
     assert len(lara_aps) == 83
 
     by_id = Counter(str(a["id"]) for a in lara_aps)

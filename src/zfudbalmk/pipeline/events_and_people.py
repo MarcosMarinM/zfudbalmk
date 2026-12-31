@@ -5,7 +5,13 @@ import re
 from collections import defaultdict
 from typing import Any
 
-from ..dictionaries import Dictionaries, aplicar_club_continuity_valor
+from ..dictionaries import (
+    MAKEDONIJA_MK,
+    Dictionaries,
+    aplicar_club_continuity_valor,
+    is_foreign_country_tagged,
+    strip_country_code_paren,
+)
 from ..text.collation import uca_root_sort_key
 from ..text.minutes import minuto_jugado_descanso
 from ..text.names import normalize_for_join, reordenar_nombre_idempotente, str_squish
@@ -13,6 +19,7 @@ from ..text.slug import generar_id_seguro
 from ..text.translit import cyr_to_lat_diacritics, is_latin, latin_to_cyrillic_pipeline
 
 _RE_TRAILING_PAREN = re.compile(r"\s*\(.*\)$")
+_RE_TRAILING_MKD_TAG = re.compile(r"\s+(?:mkd|mk)\s*$", re.IGNORECASE)
 _RE_SUB_ENTRA = re.compile(r"Entra .*?\((\d+)\)")
 _RE_SUB_SALE = re.compile(r"por .*?\((\d+)\)")
 
@@ -178,10 +185,38 @@ def build_raw_events(
 def build_arbitros_df(
     matches: list[dict[str, Any]],
     dicts: Dictionaries,
+    partidos_by_id: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Build referee delegation table from `oficiales_delegacion`."""
     mapa_lat = dicts.mapa_nombres_latinos
+    conv = dicts.mapa_conversiones
     out: list[dict[str, Any]] = []
+
+    # Pre-collect known domestic referee names so NT matches resolve both
+    # "Firstname Surname Mkd" and "Surname Firstname" onto exact domestic profiles.
+    dom_ref_names: set[str] = set()
+    if partidos_by_id is not None:
+        for res in matches:
+            pi = res.get("partido_info")
+            if pi is None or pi.get("es_programado") is True:
+                continue
+            mid = str(pi.get("id_partido"))
+            p_row = partidos_by_id.get(mid)
+            if p_row is not None and bool(p_row.get("es_partido_seleccion")):
+                continue
+            for row in res.get("oficiales_delegacion") or ():
+                nm_raw = row.get("nombre")
+                if nm_raw is None:
+                    continue
+                t = str(nm_raw)
+                if is_latin(t):
+                    t = latin_to_cyrillic_pipeline(t) or ""
+                t = _RE_TRAILING_PAREN.sub("", t).strip()
+                if not t:
+                    continue
+                c = t if row.get("_override_no_reorder") else (reordenar_nombre_idempotente(t) or "")
+                if c.strip():
+                    dom_ref_names.add(c.strip())
 
     for res in matches:
         pi = res.get("partido_info")
@@ -191,6 +226,8 @@ def build_arbitros_df(
         if not deleg:
             continue
         mid = str(pi.get("id_partido"))
+        p_row = partidos_by_id.get(mid) if partidos_by_id is not None else None
+        is_nt = bool(p_row.get("es_partido_seleccion")) if p_row is not None else False
         match_rows: list[dict[str, Any]] = []
         for row in deleg:
             rol_raw = row.get("rol")
@@ -198,15 +235,45 @@ def build_arbitros_df(
             if nm_raw is None:
                 continue
             nm_txt = str(nm_raw)
-            if is_latin(nm_txt):
-                nm_txt = latin_to_cyrillic_pipeline(nm_txt) or ""
-            nm_txt = _RE_TRAILING_PAREN.sub("", nm_txt).strip()
-            if not nm_txt:
-                continue
-            if row.get("_override_no_reorder"):
-                nm_clean = nm_txt
+            if is_nt and is_foreign_country_tagged(nm_txt):
+                # Foreign UEFA/FIFA match official: preserve clean Latin name without reversing
+                nm_clean = str_squish(strip_country_code_paren(nm_txt)) or ""
+            elif is_nt:
+                nm_stripped = str_squish(_RE_TRAILING_MKD_TAG.sub("", strip_country_code_paren(nm_txt) or "")) or ""
+                nm_stripped = _RE_TRAILING_PAREN.sub("", nm_stripped).strip()
+                if not nm_stripped:
+                    continue
+                was_latin = is_latin(nm_stripped)
+                nm_cyr = (latin_to_cyrillic_pipeline(nm_stripped) or "") if was_latin else nm_stripped
+                if conv:
+                    k_n = normalize_for_join(nm_cyr)
+                    if k_n and k_n in conv:
+                        nm_cyr = conv[k_n]
+                nm_reord = reordenar_nombre_idempotente(nm_cyr) or nm_cyr
+                if nm_cyr in dom_ref_names:
+                    nm_clean = nm_cyr
+                elif nm_reord in dom_ref_names:
+                    nm_clean = nm_reord
+                elif was_latin and not _RE_TRAILING_MKD_TAG.search(nm_txt) and "(macedonia)" not in nm_txt.lower() and "(mkd)" not in nm_txt.lower():
+                    # Unmatched Latin referee in NT match -> preserve clean Latin foreign name
+                    nm_clean = nm_stripped
+                else:
+                    # Check MK surname heuristic so "Firstname Surname" isn't reversed backwards
+                    parts_c = nm_cyr.split()
+                    if len(parts_c) == 2 and bool(_RE_MK_SURNAME.search(parts_c[1])) and not bool(_RE_MK_SURNAME.search(parts_c[0])):
+                        nm_clean = nm_cyr
+                    else:
+                        nm_clean = nm_reord
             else:
-                nm_clean = reordenar_nombre_idempotente(nm_txt) or ""
+                if is_latin(nm_txt):
+                    nm_txt = latin_to_cyrillic_pipeline(nm_txt) or ""
+                nm_txt = _RE_TRAILING_PAREN.sub("", nm_txt).strip()
+                if not nm_txt:
+                    continue
+                if row.get("_override_no_reorder"):
+                    nm_clean = nm_txt
+                else:
+                    nm_clean = reordenar_nombre_idempotente(nm_txt) or ""
             if not nm_clean.strip():
                 continue
 
@@ -336,8 +403,19 @@ def build_staff_df(
         nm = r.get("nombre")
         if nm is None or not str(nm).strip():
             continue
+        p = partidos_by_id.get(r["id_partido"])
+        is_nt = bool(p.get("es_partido_seleccion")) if p is not None else False
+        eq = r.get("equipo")
+        is_foreign_nt_staff = is_nt and eq != MAKEDONIJA_MK
+
         nm_s = str(nm)
-        if not r["_override_no_reorder"]:
+        if is_foreign_nt_staff:
+            nm_s = str_squish(strip_country_code_paren(nm_s)) or ""
+            if not nm_s:
+                continue
+        elif not r["_override_no_reorder"]:
+            if is_nt:
+                nm_s = strip_country_code_paren(nm_s)
             if is_latin(nm_s):
                 nm_s = latin_to_cyrillic_pipeline(nm_s) or nm_s
             nm_s = _clean_staff_raw_name(nm_s)
@@ -358,11 +436,9 @@ def build_staff_df(
             nm_s = reordenar_nombre_idempotente(nm_s) or nm_s
         rol = _STAFF_ROLE_FIX.get(r.get("rol") or "", r.get("rol"))
 
-        p = partidos_by_id.get(r["id_partido"])
         es_canc = bool(p.get("es_cancelado")) if p is not None else False
         temp = p.get("competicion_temporada") if p is not None else None
-        eq = r.get("equipo")
-        if continuity:
+        if continuity and not is_nt:
             eq = aplicar_club_continuity_valor(eq, temp, continuity)
 
         out.append(
@@ -476,6 +552,7 @@ def compute_minutes_and_attach(
                     "es_portera": bool(ap.get("es_portera")),
                     "es_capitana": bool(ap.get("es_capitana")),
                     "es_cancelado": es_canc,
+                    "is_foreign_opponent": bool(ap.get("is_foreign_opponent")),
                     "nombre_latin": ap.get("nombre_latin"),
                     "intra_cluster": ap.get("intra_cluster"),
                     "min_entra": mm["min_entra"],
@@ -540,12 +617,20 @@ def normalize_reversed_staff_names(
     apariciones_df: list[dict[str, Any]],
     arbitros_df: list[dict[str, Any]],
     dicts: Dictionaries,
+    partidos_by_id: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Build unified goals, cards, and penalty shootout event tables."""
+    """Normalize reversed staff names (domestic & Macedonia NT only; never foreign NT staff)."""
     if not staff_df:
         return staff_df, []
 
     mapa_lat = dicts.mapa_nombres_latinos
+
+    def _is_foreign_nt_row(r: dict[str, Any]) -> bool:
+        if partidos_by_id is not None:
+            p = partidos_by_id.get(str(r.get("id_partido") or ""))
+            if p is not None and bool(p.get("es_partido_seleccion")) and r.get("equipo") != MAKEDONIJA_MK:
+                return True
+        return is_latin(str(r.get("nombre") or ""))
 
     def rev_two(s: str) -> str:
         p = s.strip().split()
@@ -556,12 +641,14 @@ def normalize_reversed_staff_names(
 
     ref_fl_names: set[str] = set()
     for r in apariciones_df:
+        if r.get("is_foreign_opponent"):
+            continue
         nm = r.get("nombre")
         if nm and nm.strip():
             ref_fl_names.add(nm)
     for r in arbitros_df:
         nm = r.get("ime")
-        if nm and nm.strip():
+        if nm and nm.strip() and not is_latin(nm):
             ref_fl_names.add(nm)
     for r in dicts.mapa_nombres_jugadoras_long:
         nm = r.get("original_mk")
@@ -578,6 +665,8 @@ def normalize_reversed_staff_names(
 
     counts: dict[str, list[int]] = {}
     for r in staff_df:
+        if _is_foreign_nt_row(r):
+            continue
         nm = r["nombre"]
         c = counts.get(nm)
         if c is None:
@@ -725,7 +814,7 @@ def build_entidades_maestro_df(
     for s in staff_df:
         _add(s.get("nombre"))
 
-    # Translations map from entity_corrections + name_corrections (first occurrence wins)
+    # Translations map from entity_corrections + name_corrections + country_translations (first occurrence wins)
     trans_by_mk: dict[str, dict[str, str | None]] = defaultdict(dict)
     for entry in (*dicts.mapa_nombres_entidades_long, *dicts.mapa_nombres_jugadoras_long):
         mk = entry.get("original_mk")
@@ -733,6 +822,14 @@ def build_entidades_maestro_df(
         val = entry.get("translated_name")
         if mk is not None and lang is not None and lang not in trans_by_mk[mk]:
             trans_by_mk[mk][lang] = val
+    for c_entry in dicts.mapa_traducciones_paises:
+        mk = c_entry.get("mk")
+        if not mk:
+            continue
+        for lang in ("sq", "es", "en"):
+            val = c_entry.get(lang)
+            if val and lang not in trans_by_mk[mk]:
+                trans_by_mk[mk][lang] = val
 
     # clubs_latin.txt fuzzy lookup (note: R left_join on clubs_latin; first occurrence if unique)
     clubs_latin_map: dict[str, str] = {}

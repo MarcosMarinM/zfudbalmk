@@ -18,6 +18,7 @@ from ..dictionaries import (
     ConversionsFile,
     EntityCorrectionsFile,
     GradoviFile,
+    IntMatchesFile,
     NameCorrectionsFile,
     OfficialResultsFile,
     PenaltyResultsFile,
@@ -55,6 +56,7 @@ EDITABLE_TXT_FILES: frozenset[str] = frozenset(
         "gradovi.txt",
         "club_continuity.txt",
         "classification_styles.txt",
+        "int_matches.txt",
     }
 )
 
@@ -411,6 +413,27 @@ def apply_intent(root_dir: Path, intent: dict[str, Any]) -> dict[str, Any]:
         doc.sections = new_secs
         doc.write(p)
         return {"path": "classification_styles.txt", "op": op, "competicion": comp_key, "puesto": pos}
+
+    if kind == "int_match":
+        p = root / "int_matches.txt"
+        doc = IntMatchesFile.read(p) if p.exists() else IntMatchesFile()
+        mid = str(intent["id_partido"]).strip()
+        if not mid or not mid.isdigit():
+            raise ValueError("id_partido must be numeric")
+        op = str(intent.get("op") or "upsert")
+        doc.entries = [e for e in doc.entries if e[0] != mid]
+        if op == "upsert":
+            cat = str(intent.get("categoria") or "A").strip() or "A"
+            tipo = str(intent.get("tipo") or "official").strip().lower()
+            if tipo not in ("official", "friendly"):
+                tipo = "official"
+            comp_cid = str(intent.get("comp_comet_id") or "").strip()
+            comp_nm = str(intent.get("comp_name") or "").strip()
+            doc.entries.append((mid, cat, tipo, comp_cid, comp_nm))
+        elif op != "delete":
+            raise ValueError(f"Unsupported int_match op: {op!r}")
+        doc.write(p)
+        return {"path": "int_matches.txt", "op": op, "id_partido": mid}
 
     if kind == "match_override":
         mid = str(intent["id_partido"]).strip()

@@ -24,7 +24,7 @@ bj,Бенин,Benin,Benín,Benin
 bm,Бермуди,Bermudë,Bermudas,Bermuda
 bt,Бутан,Butan,Bután,Bhutan
 bo,Боливија,Bolivi,Bolivia,Bolivia
-ba,Босна и Херцеговина,Bosnja dhe Hercegovina,Bosnia y Herzegovina,Bosnia and Herzegovina
+ba,Босна и Херцеговина,Bosnja dhe Hercegovina,Bosnia y Hercegovina,Bosnia and Herzegovina
 bw,Боцвана,Botsvanë,Botsuana,Botswana
 br,Бразил,Brazil,Brasil,Brazil
 bn,Брунеј,Brunej,Brunéi,Brunei
@@ -99,7 +99,7 @@ jp,Јапонија,Japoni,Japón,Japan
 jo,Јордан,Jordani,Jordania,Jordan
 kz,Казахстан,Kazakistan,Kazajistán,Kazakhstan
 ke,Кенија,Kenia,Kenia,Kenya
-xk,Косово,Kosovë,Kosovo,Kosovo
+xk,Косово,Kosovë,Kósovo,Kosovo
 kw,Кувајт,Kuvajt,Kuwait,Kuwait
 kg,Киргистан,Kirgistan,Kirguistán,Kyrgyzstan
 la,Лаос,Laos,Laos,Laos

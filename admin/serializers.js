@@ -849,6 +849,67 @@
     return renderClassificationStyles(doc);
   }
 
+  // -------------------------------------------------------------------------
+  // 15. int_matches.txt
+  // -------------------------------------------------------------------------
+  function parseIntMatches(raw) {
+    const trailingNewlines = countTrailingNewlines(raw);
+    const lines = splitLinesPython(raw);
+    const entries = [];
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      if (!ln.trim() || ln.trim().startsWith("#")) continue;
+      const row = parseCsvRow(ln);
+      if (row.length >= 3 && row[0].trim() && row[0].trim().toLowerCase() !== "id_partido") {
+        entries.push({
+          id_partido: row[0].trim(),
+          categoria: (row[1] || "A").trim(),
+          tipo: (row[2] || "official").trim(),
+          comp_comet_id: (row[3] || "").trim(),
+          comp_name: (row[4] || "").trim(),
+        });
+      }
+    }
+    return { entries, trailingNewlines: trailingNewlines || 1 };
+  }
+
+  function renderIntMatches(doc) {
+    const lines = ["id_partido,categoria,tipo,comp_comet_id,comp_name"];
+    for (const e of doc.entries) {
+      const fields = [
+        e.id_partido,
+        e.categoria,
+        e.tipo,
+        e.comp_comet_id,
+        e.comp_name,
+      ].map((v) => csvQuoteMinimal(v || ""));
+      lines.push(fields.join(","));
+    }
+    return joinLinesWithTrailingNl(lines, doc.trailingNewlines);
+  }
+
+  function applyIntMatchesIntent(raw, intent) {
+    const doc = parseIntMatches(raw || "");
+    const mid = String(intent.id_partido || "").trim();
+    if (!/^\d+$/.test(mid)) throw new Error("El ID de partido debe ser numérico.");
+    const op = intent.op || "upsert";
+    const existed = doc.entries.some((e) => e.id_partido === mid);
+    if (op === "delete" && !existed) {
+      throw new Error(`Conflicto: el partido internacional ${mid} ya no existe.`);
+    }
+    doc.entries = doc.entries.filter((e) => e.id_partido !== mid);
+    if (op === "upsert") {
+      doc.entries.push({
+        id_partido: mid,
+        categoria: String(intent.categoria || "A").trim() || "A",
+        tipo: String(intent.tipo || "official").trim() === "friendly" ? "friendly" : "official",
+        comp_comet_id: String(intent.comp_comet_id || "").trim(),
+        comp_name: String(intent.comp_name || "").trim(),
+      });
+    }
+    return renderIntMatches(doc);
+  }
+
   function applyIntentToText(path, currentText, intent) {
     if (path === "official_results.txt") return applyOfficialResultIntent(currentText, intent);
     if (path === "penalty_results.txt") return applyPenaltyResultIntent(currentText, intent);
@@ -864,6 +925,7 @@
     if (path === "gradovi.txt") return applyGradoviIntent(currentText, intent);
     if (path === "club_continuity.txt") return applyClubContinuityIntent(currentText, intent);
     if (path === "classification_styles.txt") return applyClassificationStylesIntent(currentText, intent);
+    if (path === "int_matches.txt") return applyIntMatchesIntent(currentText, intent);
     if (path.startsWith("overrides/matches/") || path.startsWith("overrides/manual_matches/")) {
       if (intent.op === "delete") {
         if (currentText === null) {
@@ -919,6 +981,9 @@
     parseClassificationStyles,
     renderClassificationStyles,
     applyClassificationStylesIntent,
+    parseIntMatches,
+    renderIntMatches,
+    applyIntMatchesIntent,
     applyIntentToText,
   };
 });

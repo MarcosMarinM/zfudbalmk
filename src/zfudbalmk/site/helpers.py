@@ -248,6 +248,41 @@ def get_national_team_iso(ctx: SiteContext, team_name_mk: str | None) -> str | N
     return ctx.iso_by_mk.get(team_name_mk)
 
 
+def get_team_media_url(ctx: SiteContext, nombre_equipo_mk: str | None, size: str = "lg") -> str:
+    """Return flag SVG URL for national teams or club crest WebP URL for clubs."""
+    iso = get_national_team_iso(ctx, nombre_equipo_mk)
+    if iso is not None:
+        return f"https://hatscripts.github.io/circle-flags/flags/{iso}.svg"
+    return get_club_logo_path(ctx, nombre_equipo_mk, size=size)
+
+
+def nt_tournament_spans(ctx: SiteContext, partido: dict[str, Any]) -> str:
+    """Render 4-language spans for a national team match tournament name."""
+    langs = ctx.pipe.dictionaries.idiomas_soportados
+    fallback = t_text(ctx, "competition_reprezentacija", "mk")
+    vals: dict[str, str] = {}
+    for lg in langs:
+        v = partido.get(f"nt_comp_{lg}")
+        vals[lg] = str(v) if (v is not None and str(v).strip()) else t_text(ctx, "competition_reprezentacija", lg) or fallback
+    return render_multilang_spans(vals, langs, is_html=False)
+
+
+def nt_category_spans(ctx: SiteContext, cat: str | None) -> str:
+    """Render 4-language spans for a national team category (`A`, `U-19`, `U-17`, `U-16`, `U-15`)."""
+    c = (cat or "A").strip().upper()
+    key_map = {
+        "A": "nt_cat_A",
+        "U-19": "nt_cat_U19",
+        "U-17": "nt_cat_U17",
+        "U-16": "nt_cat_U16",
+        "U-15": "nt_cat_U15",
+    }
+    k = key_map.get(c)
+    if k and has_translation_key(ctx, k):
+        return t_html(ctx, k)
+    return escape_html_text(c)
+
+
 def get_club_logo_path(ctx: SiteContext, nombre_equipo_mk: str | None, size: str = "lg") -> str:
     dicts = ctx.pipe.dictionaries
     mapa_lat = dicts.mapa_nombres_latinos
@@ -768,6 +803,17 @@ def crear_barra_navegacion(ctx: SiteContext, path_to_root: str = ".", current_pa
         cls = ' class="active"' if item_id == current_page_id else ' class=""'
         return f'<li><a{cls} href="{escape_html_attr(href)}">{label_html}</a></li>'
 
+    has_nt = any(c.get("competicion_id") == "reprezentacija" for c in ctx.pipe.competiciones_unicas_df)
+    nt_li = (
+        _menu_li(
+            "national_team",
+            t_html(ctx, "menu_national_team"),
+            pjoin(path_to_root, CARPETAS["competiciones"], "reprezentacija.html"),
+        )
+        if has_nt
+        else ""
+    )
+
     comp_cls = "dropbtn active" if current_page_id == "competitions" else "dropbtn"
     nav_html = (
         '<nav class="navbar">'
@@ -780,6 +826,7 @@ def crear_barra_navegacion(ctx: SiteContext, path_to_root: str = ".", current_pa
         '<li class="dropdown">'
         f'<a href="javascript:void(0)" class="{comp_cls}">{t_html(ctx, "menu_competitions")} &#9662;</a>'
         f'<div class="dropdown-content">{"".join(dropdown_items)}</div></li>'
+        f"{nt_li}"
         f'{_menu_li("players", t_html(ctx, "menu_players"), pjoin(path_to_root, f"{ARCHIVOS["players"]}.html"))}'
         f'{_menu_li("teams", t_html(ctx, "menu_teams"), pjoin(path_to_root, f"{ARCHIVOS["teams"]}.html"))}'
         f'{_menu_li("records", t_html(ctx, "menu_records"), pjoin(path_to_root, f"{ARCHIVOS["records"]}.html"))}'

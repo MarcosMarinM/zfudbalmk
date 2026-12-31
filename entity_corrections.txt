@@ -205,3 +205,6 @@ original_mk,latin_sq,latin_es,latin_en
 "Терен „Солидарност“ (Гази Баба, Скопје)","Fusha e futbollit Solidarnost (Gazi Babë, Shkup)","Campo de fútbol Solidarnost (Gazi Baba, Skopie)","Solidarnost Football Pitch (Gazi Baba, Skopje)"
 "Тренинг центар „Петар Милошевски“ (Аеродром, Скопје)","Qendra stërvitore Petar Milloshevski (Aerodrom, Shkup)","Centro de entrenamiento Petar Miloševski (Aerodrom, Skopie)","Petar Miloševski Training Centre (Aerodrom, Skopje)"
 "Фудбалски терен во Доброшане (Куманово)","Fusha e futbollit në Dobroshan (Kumanovë)","Campo de fútbol en Dobrošane (Kumanovo)","Football Pitch in Dobrošane (Kumanovo)"
+"Национална арена „Тодор Проески“ (Центар, Скопје)","Arena Kombëtare Todor Proeski (Qendër, Shkup)","Arena Nacional Todor Proeski (Centar, Skopie)","Todor Proeski National Arena (Centar, Skopje)"
+"Спортски центар „Пандев“ (Струмица)","Qendra sportive Pandev (Strumicë)","Centro Deportivo Pandev (Strumica)","Pandev Sports Centre (Strumica)"
+"СРЦ „Железарница“ (Гази Баба, Скопје)","QSP Zhelezarnica (Gazi Babë, Shkup)","SRC Železarnica (Gazi Baba, Skopie)","SRC Železarnica (Gazi Baba, Skopje)"

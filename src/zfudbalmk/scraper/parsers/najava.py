@@ -44,7 +44,23 @@ _STAFF_ROLE_MAP: dict[str, str] = {
     "Кондициски тренер": "fitness_coach",
     "Безбедносно лице": "security_commissioner",
     "Тренер на голмани": "goalkeeping_coach",
+    # English staff role labels used by ffm.mk on international matches
+    "Head Coach": "head_coach",
+    "Assistant Coach": "assistant_coach",
+    "Goalkeeping Coach": "goalkeeping_coach",
+    "Goalkeeper Coach": "goalkeeping_coach",
+    "Fitness Coach": "fitness_coach",
+    "Physiotherapist": "physiotherapist",
+    "Doctor": "doctor",
+    "Team Doctor": "doctor",
+    "Team Manager": "administrator",
+    "Administrator": "administrator",
+    "Team Official": "club_representative",
+    "Club Representative": "club_representative",
+    "Security Officer": "security_commissioner",
+    "Kit Manager": "administrator",
 }
+_STAFF_ROLE_MAP_LOWER: dict[str, str] = {k.lower(): v for k, v in _STAFF_ROLE_MAP.items()}
 
 _HTML_OFFICIAL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("arbitro_principal_nombre", re.compile(r"^Главен\s+судија$")),
@@ -254,7 +270,7 @@ def parse_najava_html(
             if rol_raw is None or nombre is None:
                 continue
             rol_limpio = rol_raw.replace(":", "").strip()
-            rol_key = _STAFF_ROLE_MAP.get(rol_limpio)
+            rol_key = _STAFF_ROLE_MAP.get(rol_limpio) or _STAFF_ROLE_MAP_LOWER.get(rol_limpio.lower())
             if rol_key is None:
                 rol_key = rol_limpio.replace(" ", "_").lower()
             out.append({"rol": rol_key, "nombre": nombre})
@@ -370,18 +386,33 @@ def parse_najava_html(
     return result
 
 
-def enriquecer_con_najava(resultado: dict[str, Any], najava: dict[str, Any] | None) -> dict[str, Any]:
+def enriquecer_con_najava(
+    resultado: dict[str, Any],
+    najava: dict[str, Any] | None,
+    *,
+    is_international: bool = False,
+) -> dict[str, Any]:
     """Exact port of scrape.R::enriquecer_con_najava (L1526-1608)."""
     if not resultado or not najava:
         return resultado
     pi = resultado["partido_info"]
 
-    if najava.get("equipo_local_cyr"):
-        pi["local"] = najava["equipo_local_cyr"]
-    if najava.get("equipo_visitante_cyr"):
-        pi["visitante"] = najava["equipo_visitante_cyr"]
-    if najava.get("competicion_najava"):
-        pi["competicion_nombre"] = najava["competicion_najava"]
+    # For international matches, izvestaj has clean English country names (Macedonia, France, ...)
+    # whereas najava mechanically transliterates English into garbled Cyrillic (Мацедониа, Франце).
+    if not is_international:
+        if najava.get("equipo_local_cyr"):
+            pi["local"] = najava["equipo_local_cyr"]
+        if najava.get("equipo_visitante_cyr"):
+            pi["visitante"] = najava["equipo_visitante_cyr"]
+        if najava.get("competicion_najava"):
+            pi["competicion_nombre"] = najava["competicion_najava"]
+    else:
+        if not pi.get("local") and najava.get("equipo_local_cyr"):
+            pi["local"] = najava["equipo_local_cyr"]
+        if not pi.get("visitante") and najava.get("equipo_visitante_cyr"):
+            pi["visitante"] = najava["equipo_visitante_cyr"]
+        if not pi.get("competicion_nombre") and najava.get("competicion_najava"):
+            pi["competicion_nombre"] = najava["competicion_najava"]
     if not pi.get("competicion_temporada") and najava.get("competicion_season"):
         pi["competicion_temporada"] = najava["competicion_season"]
 
@@ -451,13 +482,20 @@ def enriquecer_con_najava(resultado: dict[str, Any], najava: dict[str, Any] | No
     return resultado
 
 
-def construir_registro_programado(id_chr: str, najava: dict[str, Any]) -> dict[str, Any]:
+def construir_registro_programado(
+    id_chr: str,
+    najava: dict[str, Any],
+    *,
+    is_international: bool = False,
+) -> dict[str, Any]:
     """Exact port of scrape.R::construir_registro_programado (L892-984)."""
 
     def _conv_oficial(val: Any) -> str | None:
         v = normalizar_texto_cmp(val)
         if v is None:
             return None
+        if is_international:
+            return v
         return latin_to_cyrillic_scrape(v) if _RE_HAS_LATIN.search(v) else v
 
     comp_nombre_p = normalizar_texto_cmp(najava.get("competicion_najava"))

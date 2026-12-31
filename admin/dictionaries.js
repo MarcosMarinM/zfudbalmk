@@ -67,6 +67,7 @@
           gradovi: Array.isArray(data.gradovi) ? data.gradovi : [],
           club_continuity: Array.isArray(data.club_continuity) ? data.club_continuity : [],
           classification_styles: Array.isArray(data.classification_styles) ? data.classification_styles : [],
+          int_matches: Array.isArray(data.int_matches) ? data.int_matches : [],
         };
         updateCounts();
         renderActiveSubtab();
@@ -93,6 +94,7 @@
       ["dict-cnt-cities", dictData.gradovi.length],
       ["dict-cnt-cc", dictData.club_continuity.length],
       ["dict-cnt-cs", dictData.classification_styles.length],
+      ["dict-cnt-int", dictData.int_matches.length],
     ];
     for (const [id, cnt] of map) {
       const node = $(id);
@@ -108,7 +110,7 @@
         btn.classList.toggle("active", btn.getAttribute("data-dsub") === name);
       }
     }
-    for (const key of ["conversions", "names", "entities", "ranges", "ple", "cities", "continuity", "styles"]) {
+    for (const key of ["conversions", "names", "entities", "ranges", "ple", "cities", "continuity", "styles", "intmatches"]) {
       const sec = $(`dsub-${key}`);
       if (sec) sec.classList.toggle("hidden", key !== name);
     }
@@ -125,6 +127,7 @@
     else if (activeSubtab === "cities") renderCitiesTable();
     else if (activeSubtab === "continuity") renderContinuityTable();
     else if (activeSubtab === "styles") renderStylesTable();
+    else if (activeSubtab === "intmatches") renderIntMatchesTable();
   }
 
   function renderConversionsTable() {
@@ -442,6 +445,54 @@
     }
   }
 
+  function renderIntMatchesTable() {
+    const q = ($("di-search").value || "").trim().toLowerCase();
+    const all = dictData.int_matches || [];
+    const filtered = q
+      ? all.filter((r) =>
+          [r.id_partido, r.categoria, r.tipo, r.comp_comet_id, r.comp_name]
+            .some((v) => String(v || "").toLowerCase().includes(q))
+        )
+      : all;
+    const slice = filtered.slice(0, MAX_VISIBLE_ROWS);
+    $("di-count").textContent =
+      filtered.length > slice.length
+        ? `Mostrando ${slice.length} de ${filtered.length} partidos (total: ${all.length}). Filtra para acotar.`
+        : `${filtered.length} partido(s) de selección registrados.`;
+
+    const tbody = $("di-tbody");
+    clearNode(tbody);
+    for (const row of slice) {
+      const btnEdit = el("button", { type: "button", class: "btn btn-sm", text: "Editar" });
+      btnEdit.addEventListener("click", () => {
+        $("di-id").value = row.id_partido || "";
+        $("di-cat").value = row.categoria || "A";
+        $("di-tipo").value = row.tipo || "official";
+        $("di-cid").value = row.comp_comet_id || "";
+        $("di-comp").value = row.comp_name || "";
+        $("di-id").focus();
+      });
+      const btnDel = el("button", { type: "button", class: "btn btn-sm btn-danger", text: "Quitar" });
+      btnDel.addEventListener("click", () => {
+        deps.prepareCommit(
+          [{ path: "int_matches.txt", intent: { op: "delete", id_partido: row.id_partido } }],
+          `admin: remove international match ${row.id_partido}`,
+          { ok: true, errors: [], warnings: [] }
+        );
+      });
+      tbody.appendChild(
+        el("tr", null, [
+          el("td", { text: row.id_partido }),
+          el("td", { text: row.categoria }),
+          el("td", { text: row.tipo === "friendly" ? "Amistoso" : "Oficial" }),
+          el("td", { text: row.comp_comet_id || "" }),
+          el("td", { text: row.comp_name || "" }),
+          el("td", { class: "row-inline" }, [btnEdit, btnDel]),
+        ])
+      );
+    }
+  }
+
   function bindEventsOnce() {
     if (bound) return;
     bound = true;
@@ -459,6 +510,7 @@
     $("dr-search").addEventListener("input", renderRangesTable);
     $("dg-search").addEventListener("input", renderCitiesTable);
     $("dcs-search").addEventListener("input", renderStylesTable);
+    $("di-search").addEventListener("input", renderIntMatchesTable);
 
     $("btn-dn-copy-sq").addEventListener("click", () => {
       const sq = $("dn-sq").value.trim();
@@ -587,6 +639,23 @@
       deps.prepareCommit(
         [{ path: "classification_styles.txt", intent: { op: "upsert", ...data } }],
         `admin: set table zone ${data.competicion} pos ${data.puesto}`,
+        val
+      );
+    });
+
+    $("form-dict-int").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const data = {
+        id_partido: $("di-id").value.trim(),
+        categoria: $("di-cat").value,
+        tipo: $("di-tipo").value,
+        comp_comet_id: $("di-cid").value.trim(),
+        comp_name: $("di-comp").value.trim(),
+      };
+      const val = Validators.validateIntMatch(data);
+      deps.prepareCommit(
+        [{ path: "int_matches.txt", intent: { op: "upsert", ...data } }],
+        `admin: register international match ${data.id_partido} (${data.categoria})`,
         val
       );
     });

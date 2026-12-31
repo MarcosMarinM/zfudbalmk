@@ -1094,3 +1094,13 @@ html[data-theme="dark"] .adm-pitch-board {
   opacity: 0.78;
   border-style: dashed;
 }
+
+.section-card-head {
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.section-card-head h3 {
+  margin: 0;
+}
