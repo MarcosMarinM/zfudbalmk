@@ -794,6 +794,13 @@ def crear_barra_navegacion(ctx: SiteContext, path_to_root: str = ".", current_pa
             f'<div class="dropdown-submenu-content">{sub_links}</div></div>'
         )
 
+    # National team (separated by dividers from domestic competitions and archive)
+    has_nt = any(c.get("competicion_id") == "reprezentacija" for c in ctx.pipe.competiciones_unicas_df)
+    if has_nt:
+        nt_href = pjoin(path_to_root, CARPETAS["competiciones"], "reprezentacija.html")
+        dropdown_items.append("<hr/>")
+        dropdown_items.append(f'<a href="{escape_html_attr(nt_href)}">{t_html(ctx, "menu_national_team")}</a>')
+
     # Archive divider + link
     arch_href = pjoin(path_to_root, f"{ARCHIVOS['archive']}.html")
     dropdown_items.append("<hr/>")
@@ -803,18 +810,15 @@ def crear_barra_navegacion(ctx: SiteContext, path_to_root: str = ".", current_pa
         cls = ' class="active"' if item_id == current_page_id else ' class=""'
         return f'<li><a{cls} href="{escape_html_attr(href)}">{label_html}</a></li>'
 
-    has_nt = any(c.get("competicion_id") == "reprezentacija" for c in ctx.pipe.competiciones_unicas_df)
-    nt_li = (
-        _menu_li(
-            "national_team",
-            t_html(ctx, "menu_national_team"),
-            pjoin(path_to_root, CARPETAS["competiciones"], "reprezentacija.html"),
-        )
-        if has_nt
-        else ""
+    comp_cls = "dropbtn active" if current_page_id in ("competitions", "national_team", "archive") else "dropbtn"
+    dir_cls = "dropbtn active" if current_page_id in ("players", "teams") else "dropbtn"
+    players_href = pjoin(path_to_root, f"{ARCHIVOS['players']}.html")
+    teams_href = pjoin(path_to_root, f"{ARCHIVOS['teams']}.html")
+    dir_items = (
+        f'<a href="{escape_html_attr(players_href)}">{t_html(ctx, "menu_players")}</a>'
+        f'<a href="{escape_html_attr(teams_href)}">{t_html(ctx, "menu_teams")}</a>'
     )
 
-    comp_cls = "dropbtn active" if current_page_id == "competitions" else "dropbtn"
     nav_html = (
         '<nav class="navbar">'
         '<a href="javascript:void(0);" class="hamburger-icon" id="hamburger-icon">'
@@ -826,9 +830,9 @@ def crear_barra_navegacion(ctx: SiteContext, path_to_root: str = ".", current_pa
         '<li class="dropdown">'
         f'<a href="javascript:void(0)" class="{comp_cls}">{t_html(ctx, "menu_competitions")} &#9662;</a>'
         f'<div class="dropdown-content">{"".join(dropdown_items)}</div></li>'
-        f"{nt_li}"
-        f'{_menu_li("players", t_html(ctx, "menu_players"), pjoin(path_to_root, f"{ARCHIVOS["players"]}.html"))}'
-        f'{_menu_li("teams", t_html(ctx, "menu_teams"), pjoin(path_to_root, f"{ARCHIVOS["teams"]}.html"))}'
+        '<li class="dropdown">'
+        f'<a href="javascript:void(0)" class="{dir_cls}">{t_html(ctx, "menu_directory")} &#9662;</a>'
+        f'<div class="dropdown-content">{dir_items}</div></li>'
         f'{_menu_li("records", t_html(ctx, "menu_records"), pjoin(path_to_root, f"{ARCHIVOS["records"]}.html"))}'
         f'{_menu_li("about", t_html(ctx, "menu_about"), pjoin(path_to_root, f"{ARCHIVOS["about"]}.html"))}'
         "</ul></nav>"

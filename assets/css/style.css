@@ -633,9 +633,9 @@ html[data-theme="dark"] .theme-toggle-btn .theme-label-light { display: inline; 
 
 /* Navegación */
 .navbar { background-color: transparent; position: relative; font-family: var(--font-sans); }
-.nav-links { list-style-type: none; margin: 0; padding: 3px; display: flex; gap: 2px; background-color: var(--bg-nav); border-radius: var(--radius-md); }
-.nav-links li a { display: block; color: var(--nav-text); text-align: center; padding: 9px 13px; text-decoration: none; transition: background-color 0.2s ease; border-radius: 6px; font-weight: 600; font-size: 0.92rem; }
-.dropbtn { display: block; color: var(--nav-text); text-align: center; padding: 9px 13px; text-decoration: none; transition: background-color 0.2s ease; border-radius: 6px; width: 100%; font-weight: 600; font-size: 0.92rem; }
+.nav-links { list-style-type: none; margin: 0; padding: 3px; display: flex; align-items: center; gap: 2px; background-color: var(--bg-nav); border-radius: var(--radius-md); }
+.nav-links li a { display: block; color: var(--nav-text); text-align: center; padding: 9px 13px; text-decoration: none; transition: background-color 0.2s ease; border-radius: 6px; font-weight: 600; font-size: 0.92rem; white-space: nowrap; }
+.dropbtn { display: block; color: var(--nav-text); text-align: center; padding: 9px 13px; text-decoration: none; transition: background-color 0.2s ease; border-radius: 6px; width: 100%; font-weight: 600; font-size: 0.92rem; white-space: nowrap; }
 .nav-links li > a:hover, .dropdown:hover .dropbtn { background-color: var(--nav-hover-bg); color: var(--text-on-accent); text-decoration: none; }
 .nav-links li a.active { background-color: var(--accent-brand); color: var(--text-on-accent); font-weight: 700; }
 .dropdown { position: relative; }

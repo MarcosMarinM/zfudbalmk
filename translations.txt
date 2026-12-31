@@ -181,6 +181,7 @@ menu_home,Почетна,Ballina,Inicio,Home
 menu_competitions,Натпреварувања,Garat,Competiciones,Competitions
 menu_archive,Архива,Arkiva,Archivo,Archive
 menu_national_team,Репрезентација,Kombëtarja,Selección,National team
+menu_directory,Директориум,Drejtoria,Directorio,Directory
 menu_players,Фудбалерки,Futbolliste,Futbolistas,Players
 menu_teams,Клубови,Klubet,Clubes,Clubs
 menu_about,За проектот,Rreth,Acerca de,About

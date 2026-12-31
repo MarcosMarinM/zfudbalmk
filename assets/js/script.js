@@ -960,16 +960,15 @@ function initializeMobileMenu() {
   const hamburger = document.getElementById('hamburger-icon');
   const nav = document.querySelector('.navbar');
   const closeBtn = document.getElementById('close-nav-btn');
-  const dropdownBtn = document.querySelector('.dropdown .dropbtn');
   if (hamburger && nav && closeBtn) {
     hamburger.addEventListener('click', () => { nav.classList.add('mobile-active'); });
     closeBtn.addEventListener('click', () => { nav.classList.remove('mobile-active'); });
   }
-  if (dropdownBtn) {
+  document.querySelectorAll('.dropdown .dropbtn').forEach((dropdownBtn) => {
     dropdownBtn.addEventListener('click', (event) => {
       if (window.innerWidth <= 850) { event.preventDefault(); dropdownBtn.parentElement.classList.toggle('open'); }
     });
-  }
+  });
   document.querySelectorAll('.sub-dropbtn').forEach(btn => {
     btn.addEventListener('click', (event) => {
       if (window.innerWidth <= 850) { event.preventDefault(); event.stopPropagation(); btn.parentElement.classList.toggle('open'); }
