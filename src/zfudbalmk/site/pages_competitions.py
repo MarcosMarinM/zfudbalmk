@@ -1267,7 +1267,6 @@ def _render_reprezentacija_pages(ctx: SiteContext, comp_info: dict[str, Any]) ->
             "</div>"
         )
 
-    cal_widget = render_cal_subscribe_widget("assets/cal/reprezentacija.ics", path_to_root="..", compact=True)
     hub_html = (
         '<div class="nt-hub" id="nt-hub">'
         '<header class="nt-hero">'
@@ -1277,7 +1276,6 @@ def _render_reprezentacija_pages(ctx: SiteContext, comp_info: dict[str, Any]) ->
         f'<h2>{comp_name_spans(ctx, comp_info)}</h2>'
         f'<p class="nt-hero-sub">{t_html(ctx, "nt_hub_subtitle")}</p>'
         "</div></div>"
-        f'<div class="nt-hero-actions">{cal_widget}</div>'
         "</header>"
         f'<div class="nt-cat-tabs" id="nt-cat-tabs" role="tablist">{"".join(cat_tabs_html)}</div>'
         f'{"".join(cat_panels_html)}'

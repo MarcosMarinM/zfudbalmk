@@ -310,20 +310,7 @@ def write_ics_calendars(ctx: SiteContext, out_dir: Path) -> dict[str, int]:
         )
         club_count += 1
 
-    # 4. National teams calendar (all dated Macedonia NT matches, including upcoming)
-    nt_matches = [p for p in ctx.pipe.partidos_df if bool(p.get("es_partido_seleccion"))]
-    nt_count = 0
-    if nt_matches:
-        (cal_dir / "reprezentacija.ics").write_bytes(
-            _render_ics_calendar(
-                ctx,
-                cal_name="Репрезентација · @zfudbalmk",
-                matches=nt_matches,
-            ).encode("utf-8")
-        )
-        nt_count = 1
-
-    return {"all": 1, "competitions": comp_count, "clubs": club_count, "national_team": nt_count}
+    return {"all": 1, "competitions": comp_count, "clubs": club_count}
 
 
 def render_cal_subscribe_widget(

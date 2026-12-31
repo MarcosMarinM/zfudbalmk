@@ -316,7 +316,24 @@ _COUNTRY_ALIASES_ISO: dict[str, str] = {
 
 _RE_WS = re.compile(r"\s+")
 _RE_COUNTRY_PAREN_SUFFIX = re.compile(r"\s*\([A-Za-z\s-]{2,36}\)\s*$")
-_RE_GRP = re.compile(r"(?:Grp|Group|Gp|Gr)\s*([A-Z]{0,2}\d+|[A-Z]\d*)", re.IGNORECASE)
+_RE_GRP = re.compile(
+    r"(?:^|[\s-])(?:(?:L([ABC]))?Grp|Group|Gp|Gr|G)\s*([A-Z]?\d+|[A-Z])\s*$",
+    re.IGNORECASE,
+)
+_GRP_LAT_TO_CYR: dict[str, str] = {
+    "A": "\u0410",
+    "B": "\u0411",
+    "C": "\u0426",
+    "D": "\u0414",
+    "E": "\u0415",
+    "F": "\u0424",
+    "G": "\u0413",
+    "H": "\u0425",
+    "I": "\u0418",
+    "J": "\u0408",
+    "K": "\u041a",
+    "L": "\u041b",
+}
 
 
 def _strip_accents_lower(text: str) -> str:
@@ -470,27 +487,26 @@ def format_nt_tournament_names(
     ym = re.search(r"\b(20\d{2})\b", s)
     yr = ym.group(1) if ym else (str(season_year).strip() if season_year else "")
 
-    # Extract group label cleanly (e.g., "Grp C6" -> "C6", "LBGrp3" -> "B3")
-    grp_txt = ""
+    # Extract group label anchored to the end (e.g., "Grp C6" -> "C6"/"Ц6", "LBGrp3" -> "B3"/"Б3", "GrpG" -> "G"/"Г")
+    grp_lat = ""
     gm = _RE_GRP.search(s)
     if gm:
-        g_raw = gm.group(1).strip()
-        # Handle LBGrp3 / LA1 prefix
-        if "lbgrp" in low:
-            grp_txt = f"B{g_raw}" if not g_raw.upper().startswith("B") else g_raw
-        elif "lagrp" in low:
-            grp_txt = f"A{g_raw}" if not g_raw.upper().startswith("A") else g_raw
+        league_prefix = (gm.group(1) or "").upper()
+        g_raw = gm.group(2).strip().upper()
+        if league_prefix and not g_raw.startswith(league_prefix):
+            grp_lat = f"{league_prefix}{g_raw}"
         else:
-            grp_txt = g_raw
+            grp_lat = g_raw
+    grp_cyr = "".join(_GRP_LAT_TO_CYR.get(ch, ch) for ch in grp_lat)
 
     def _with_grp(base: dict[str, str]) -> dict[str, str]:
-        if not grp_txt:
+        if not grp_lat:
             return base
         return {
-            "mk": f"{base['mk']} (\u0413\u0440\u0443\u043f\u0430 {grp_txt})",
-            "sq": f"{base['sq']} (Grupi {grp_txt})",
-            "es": f"{base['es']} (Grupo {grp_txt})",
-            "en": f"{base['en']} (Group {grp_txt})",
+            "mk": f"{base['mk']} ({grp_cyr})",
+            "sq": f"{base['sq']} ({grp_lat})",
+            "es": f"{base['es']} ({grp_lat})",
+            "en": f"{base['en']} ({grp_lat})",
         }
 
     # 1. UEFA Women's Nations League (tagged inside 2025 WEURO or 2027 WWC in Comet!)

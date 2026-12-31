@@ -350,14 +350,19 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
             gl_nt = int(row_nt.get("Goals") or 0)
             if pl_nt <= 0 and int(row_nt.get("CalledUp") or 0) <= 0:
                 continue
-            stat_s = f"{pl_nt}" if gl_nt <= 0 else f"{pl_nt} ({gl_nt} ⚽)"
-            nt_parts.append(f'<span class="nt-chip-cat"><strong>{escape_html_text(cat_nt)}</strong> {escape_html_text(stat_s)}</span>')
+            if gl_nt > 0:
+                g_unit = '<span class="lang-mk">\u0433.</span><span class="lang-lat">g.</span>'
+                stat_html = f"{pl_nt} ({gl_nt} {g_unit})"
+            else:
+                stat_html = f"{pl_nt}"
+            nt_parts.append(f'<span class="nt-chip-cat"><strong>{escape_html_text(cat_nt)}</strong> {stat_html}</span>')
         if nt_parts:
             nt_hub_href = pjoin("..", CARPETAS["competiciones"], "reprezentacija.html")
+            nt_lbl_clean = t_html(ctx, "player_nt_summary_label").replace("\n", "")
             nt_header_chip_html = (
                 f'<a href="{escape_html_attr(nt_hub_href)}" class="player-nt-chip">'
                 f'{get_logo_tag(ctx, MAKEDONIJA_MK, css_class="mini-logo", width=16, height=16)}'
-                f'<span class="player-nt-chip-lbl">{t_html(ctx, "player_nt_summary_label")}:</span>'
+                f'<span class="player-nt-chip-lbl">{nt_lbl_clean}:</span>'
                 f'{" · ".join(nt_parts)}'
                 "</a>"
             )

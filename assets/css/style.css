@@ -4131,7 +4131,7 @@ a.mp-prev-h2h-row:hover {
   margin-bottom: 18px;
   border-radius: 12px;
   border: 1px solid var(--border-subtle);
-  background: linear-gradient(135deg, rgba(210, 0, 0, 0.08), rgba(255, 215, 0, 0.06)), var(--bg-surface);
+  background-color: var(--bg-surface);
 }
 .nt-hero-left {
   display: flex;

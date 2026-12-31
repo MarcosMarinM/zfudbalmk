@@ -65,9 +65,27 @@ def test_nt_tournament_formatter_four_languages() -> None:
     names = format_nt_tournament_names(
         "2025 WEURO - WEQ League Stage - Grp C2", categoria="A", tipo="official", season_year="2025"
     )
-    assert "2025" in names["mk"]
-    assert "2025" in names["es"]
-    assert "EURO" in names["en"]
+    assert names["mk"] == "Квалификации за ЕП 2025 (Ц2)"
+    assert names["es"] == "Clasificación Eurocopa 2025 (C2)"
+    assert names["en"] == "UEFA Women's EURO 2025 Qualifiers (C2)"
+
+    uwnl = format_nt_tournament_names(
+        "2027 FIFA Women's World Cup - UWNL League Stage - Grp C6", categoria="A", tipo="official", season_year="2027"
+    )
+    assert uwnl["mk"] == "Лига на нации 2025 (Ц6)"
+    assert uwnl["es"] == "Liga de Naciones 2025 (C6)"
+
+    euro22 = format_nt_tournament_names(
+        "2021 European Women's Championship - Group Stage - GrpG", categoria="A", tipo="official", season_year="2021"
+    )
+    assert euro22["mk"] == "Квалификации за ЕП 2022 (Г)"
+    assert euro22["es"] == "Clasificación Eurocopa 2022 (G)"
+
+    wwc23 = format_nt_tournament_names(
+        "2023 FIFA Women's World Cup - Qualifying round group stage - Grp D", categoria="A", tipo="official", season_year="2023"
+    )
+    assert wwc23["mk"] == "Квалификации за СП 2023 (Д)"
+    assert wwc23["es"] == "Clasificación Mundial 2023 (D)"
 
     fr = format_nt_tournament_names("Friendly", categoria="A", tipo="friendly", season_year="2024")
     assert "Пријателски" in fr["mk"]
@@ -288,6 +306,7 @@ def test_end_to_end_3phase_ade_skip_lists_and_site_rendering(tmp_path: Path) -> 
     # Player pages (club+NT and NT-only)
     ana_html = render_player_page(ctx, ana_row)
     assert "player-nt-chip" in ana_html
+    assert "⚽" not in ana_html
     diaspora_row = next(p for p in stats.jugadoras_stats_df if p["is_nt_only"])
     diaspora_html = render_player_page(ctx, diaspora_row)
     assert "stats-summary-card--nt" in diaspora_html
@@ -302,12 +321,10 @@ def test_end_to_end_3phase_ade_skip_lists_and_site_rendering(tmp_path: Path) -> 
     rec_html = render_records_page(ctx)
     assert 'data-standings-split="national"' in rec_html
 
-    # ICS calendar includes reprezentacija.ics
+    # ICS calendars stay domestic-only (no reprezentacija.ics)
     cal_counts = write_ics_calendars(ctx, tmp_path)
-    assert cal_counts["national_team"] == 1
-    ics_txt = (tmp_path / "assets" / "cal" / "reprezentacija.ics").read_text(encoding="utf-8")
-    assert "BEGIN:VCALENDAR" in ics_txt
-    assert "Босна и Херцеговина" in ics_txt
+    assert "national_team" not in cal_counts
+    assert not (tmp_path / "assets" / "cal" / "reprezentacija.ics").exists()
 
 
 def test_int_matches_file_writer_and_admin_intent(tmp_path: Path) -> None:
