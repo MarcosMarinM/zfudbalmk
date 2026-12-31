@@ -159,15 +159,8 @@ def _render_ics_calendar(
         vis_mk = str_squish(p.get("visitante")) or ""
         cn = str(p.get("competicion_nombre") or "")
         ct = str(p.get("competicion_temporada") or "")
-        is_nt = bool(p.get("es_partido_seleccion"))
-        if is_nt:
-            c_ref = ctx.comp_by_id.get("reprezentacija")
-            nt_cat = str(p.get("categoria") or "A")
-            nt_comp = str(p.get("nt_comp_mk") or cn)
-            comp_lbl = f"{nt_comp} ({nt_cat})"
-        else:
-            c_ref = ctx.comp_by_name_season.get((cn, ct))
-            comp_lbl = str(c_ref.get("nombre_completo_mk") or f"{cn} {ct}") if c_ref else f"{cn} {ct}"
+        c_ref = ctx.comp_by_name_season.get((cn, ct))
+        comp_lbl = str(c_ref.get("nombre_completo_mk") or f"{cn} {ct}") if c_ref else f"{cn} {ct}"
         jornada = str(p.get("jornada") or "").strip()
 
         is_sched = bool(p.get("es_programado"))

@@ -355,11 +355,6 @@ class SiteContext:
                     self.raw_match_by_id[mid] = rec
 
         self.iso_by_mk = {"\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430": "mk"}
-        for c_row in dicts.mapa_traducciones_paises:
-            c_mk = c_row.get("mk")
-            c_key = c_row.get("key")
-            if c_mk and c_key and str(c_mk) not in self.iso_by_mk:
-                self.iso_by_mk[str(c_mk)] = str(c_key).lower()
         for e in dicts.mapeo_completo:
             if e.nombre_macedonio and e.codigo_iso and e.nombre_macedonio not in self.iso_by_mk:
                 self.iso_by_mk[e.nombre_macedonio] = e.codigo_iso.lower()

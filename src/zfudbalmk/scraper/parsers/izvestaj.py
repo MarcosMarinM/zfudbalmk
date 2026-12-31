@@ -150,15 +150,6 @@ def _procesar_cambios(
     return res
 
 
-def _parse_goal_header(s: str | None) -> int | None:
-    """Parse score integer from `.ffm-match-header__goal`, rejecting PHP warning garbage."""
-    if s is None or s == "":
-        return None
-    if "warning" in s.lower() or "undefined array key" in s.lower():
-        return None
-    return _to_int(s)
-
-
 def parse_izvestaj_html(
     html_text: str,
     id_partido: int | str,
@@ -167,7 +158,6 @@ def parse_izvestaj_html(
     delegacion_precargada: list[dict[str, Any]] | None = None,
     delegiranje_ya_consultado: bool = False,
     delegiranje_fetcher: Callable[[], list[dict[str, Any]] | None] | None = None,
-    is_international: bool = False,
 ) -> dict[str, Any] | None:
     """Exact port of scrape.R::parsear_informe_web (L297-575) operating on HTML text."""
     doc = lxml.html.fromstring(html_text)
@@ -184,8 +174,8 @@ def parse_izvestaj_html(
     goles_nodos = doc.cssselect(".ffm-match-header__goal")
     if len(goles_nodos) < 2:
         raise ValueError("No se encontraron dos marcadores en la cabecera")
-    goles_local = _parse_goal_header(_text(goles_nodos[0]))
-    goles_visitante = _parse_goal_header(_text(goles_nodos[1]))
+    goles_local = _to_int(_text(goles_nodos[0]))
+    goles_visitante = _to_int(_text(goles_nodos[1]))
 
     info_text = [t for t in (_text(el) for el in doc.cssselect(".ffm-match-meta__details span")) if t is not None]
 
@@ -378,7 +368,7 @@ def parse_izvestaj_html(
                 }
             )
 
-    if goles and not (is_international and goles_local is not None and goles_visitante is not None):
+    if goles:
         partido_info["goles_local"] = sum(1 for g in goles if g["equipo_acreditado"] == equipo_local)
         partido_info["goles_visitante"] = sum(1 for g in goles if g["equipo_acreditado"] == equipo_visitante)
 

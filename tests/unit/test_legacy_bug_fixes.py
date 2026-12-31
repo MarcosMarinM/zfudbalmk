@@ -177,21 +177,10 @@ def test_live_pipeline_fixes_mila_aleyna_3word_names_and_dob_splits() -> None:
     counts = Counter(r["id"] for r in stats.jugadoras_stats_df)
     assert all(v == 1 for v in counts.values())
 
-    # Two distinct Milas: Mila Pavlovska (Rečica, 67 domestic apps) & Mila Pavloska (Ljuboten GK)
-    p_by_id = {str(p["id_partido"]): p for p in pipe.partidos_df if p.get("id_partido") is not None}
+    # Two distinct Milas: Mila Pavlovska (Rečica, 67 apps) & Mila Pavloska (Ljuboten GK)
     bio_by_id = {b["id"]: b for b in pipe.posiciones_procesadas_df}
-    mila_v_apps = [
-        a
-        for a in pipe.apariciones_df
-        if a["id"] == "mila_pavlovska"
-        and not p_by_id.get(str(a.get("id_partido") or ""), {}).get("es_partido_seleccion")
-    ]
-    mila_s_apps = [
-        a
-        for a in pipe.apariciones_df
-        if a["id"] == "mila_pavloska"
-        and not p_by_id.get(str(a.get("id_partido") or ""), {}).get("es_partido_seleccion")
-    ]
+    mila_v_apps = [a for a in pipe.apariciones_df if a["id"] == "mila_pavlovska"]
+    mila_s_apps = [a for a in pipe.apariciones_df if a["id"] == "mila_pavloska"]
     assert len(mila_v_apps) == 67
     assert bio_by_id["mila_pavlovska"]["fecha_nacimiento"] == date(2008, 1, 21)
     assert bio_by_id["mila_pavlovska"]["ciudad_nacimiento"] == "Куманово"

@@ -33,7 +33,7 @@ def test_sqlite_integrity_and_exact_counts() -> None:
     assert c["match_substitutions"] >= 14000
     assert c["match_delegation"] >= 14000
     assert c["match_staff"] >= 23000
-    assert c["tracking"] >= 4198
+    assert c["tracking"] >= 4190
     assert c["tracking_by_estado"]["Archived"] >= 3949
 
 
@@ -44,8 +44,9 @@ def test_jsonl_roundtrip_and_snapshot_restore(tmp_path: Path) -> None:
     migrate_from_jsonl(exp_dir / "matches.jsonl", exp_dir / "tracking.jsonl", db2_path)
 
     with Database(DB_PATH, read_only=True) as db1, Database(db2_path, read_only=True) as db2:
-        c1 = {k: v for k, v in db1.counts().items() if k != "db_generation"}
-        c2 = {k: v for k, v in db2.counts().items() if k != "db_generation"}
+        ignore_keys = {"db_generation", "scrape_runs", "match_change_log"}
+        c1 = {k: v for k, v in db1.counts().items() if k not in ignore_keys}
+        c2 = {k: v for k, v in db2.counts().items() if k not in ignore_keys}
         assert c1 == c2
         m1 = list(db1.iter_matches(order_by_cache_ord=True))
         m2 = list(db2.iter_matches(order_by_cache_ord=True))

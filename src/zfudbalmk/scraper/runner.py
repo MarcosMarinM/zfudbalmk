@@ -12,7 +12,6 @@ from typing import Any
 from ..db import REFEREE_FIELDS, Database, compute_schedule_signature
 from ..db.raw_pages import RawPagesStore
 from .http import FFMHttpClient
-from .international import scrape_international_matches
 from .parsers.delegiranje import get_delegiranje_data, obtener_ss_token
 from .parsers.izvestaj import parse_izvestaj_html
 from .parsers.najava import (
@@ -50,7 +49,6 @@ class ScrapeOptions:
     db_path: Path = Path("data/zfudbalmk.sqlite")
     raw_pages_db: Path | None = None
     rangos_path: Path = Path("rangos_ids.txt")
-    int_matches_path: Path = Path("int_matches.txt")
     cancelled_path: Path = Path("cancelled_matches.txt")
     official_path: Path = Path("official_results.txt")
     id_ranges_override: list[IdRange] | None = None
@@ -1082,47 +1080,6 @@ def run_scrape(
                                     estadio=naj_p.get("estadio"),
                                     jornada=jor_p,
                                 )
-
-            # --- International (national team) matches ---
-            if (
-                not limite_alcanzado
-                and opts.id_ranges_override is None
-                and opts.int_matches_path.exists()
-            ):
-
-                def _inc_considered() -> None:
-                    summary.ids_considered += 1
-
-                def _inc_skipped() -> None:
-                    summary.matches_skipped += 1
-
-                def _inc_processed() -> None:
-                    summary.matches_processed += 1
-
-                limite_alcanzado = scrape_international_matches(
-                    client=client,
-                    db=db,
-                    cache=cache,
-                    cache_ids=cache_ids,
-                    tracking_by_id=tracking_by_id,
-                    ids_excl_all=ids_excl_all,
-                    official_lookup=official_lookup,
-                    int_matches_path=opts.int_matches_path,
-                    int_comps_root=opts.int_matches_path.parent,
-                    ahora=ahora,
-                    ahora_iso=ahora_iso,
-                    force_check=force_check,
-                    dry_run=opts.dry_run,
-                    run_id=run_id,
-                    time_limit_hit=_time_limit_hit,
-                    save_tracking=_save_tracking,
-                    save_match_and_tracking=_save_match_and_tracking,
-                    record_modified=_record_modified,
-                    fetch_najava_parsed=_fetch_najava_parsed,
-                    on_considered=_inc_considered,
-                    on_skipped=_inc_skipped,
-                    on_processed=_inc_processed,
-                )
 
             todos_mod = list(dict.fromkeys([*ids_retro_all, *ids_modificados_sesion]))
             summary.modified_ids = todos_mod

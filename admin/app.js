@@ -284,14 +284,6 @@
       dlClubs.appendChild(el("option", { value: c.mk }));
     }
 
-    const dlCountries = $("dl-countries");
-    if (dlCountries) {
-      clearNode(dlCountries);
-      for (const cn of state.meta.countries || []) {
-        dlCountries.appendChild(el("option", { value: cn }));
-      }
-    }
-
     const dlCompNames = $("dl-comp-names");
     clearNode(dlCompNames);
     const uniqCompNames = Array.from(
@@ -1224,23 +1216,8 @@
     for (const id of ["mm-local", "mm-away", "mm-gl", "mm-gv"]) {
       $(id).addEventListener("change", syncManualHeader);
     }
-    const btnMmNt = $("btn-mm-preset-nt");
-    if (btnMmNt) {
-      btnMmNt.addEventListener("click", () => {
-        $("mm-comp").value = "Репрезентација";
-        if (!$("mm-season").value.trim()) $("mm-season").value = String(new Date().getFullYear());
-        $("mm-round").value = "A";
-        $("mm-local").setAttribute("list", "dl-countries");
-        $("mm-away").setAttribute("list", "dl-countries");
-        if (!$("mm-local").value.trim()) $("mm-local").value = "Македонија";
-        syncManualHeader();
-        showBanner("Formulario preconfigurado para partido de selección (elige países en Local/Visitante).", "info");
-      });
-    }
     $("btn-mm-reset").addEventListener("click", () => {
       $("form-manual-match").reset();
-      $("mm-local").setAttribute("list", "dl-clubs");
-      $("mm-away").setAttribute("list", "dl-clubs");
       if (state.meta) {
         $("mm-id").value = String(state.meta.next_manual_id || 900000000);
         $("mm-season").value = state.meta.current_season || "";

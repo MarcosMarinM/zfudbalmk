@@ -442,22 +442,6 @@ async function testVisualMatchEditorDiffAndPayloads() {
   assert.equal(mm.lineups.length, 2);
   assert.equal(mm.substitutions.length, 1);
   assert.equal(V.validateManualMatch(mm).ok, true);
-
-  // 4. int_matches.txt serializer & validator roundtrip
-  const intInitial = "id_partido,categoria,tipo,comp_comet_id,comp_name\n9846539,A,official,9846464,2025 WEURO\n";
-  const intAdded = S.applyIntentToText("int_matches.txt", intInitial, {
-    op: "upsert",
-    id_partido: "10583970",
-    categoria: "A",
-    tipo: "friendly",
-    comp_comet_id: "9940526",
-    comp_name: "Friendly",
-  });
-  assert.ok(intAdded.includes("10583970,A,friendly,9940526,Friendly"));
-  assert.equal(V.validateIntMatch({ id_partido: "10583970", categoria: "A", tipo: "friendly", comp_comet_id: "9940526" }).ok, true);
-  assert.equal(V.validateIntMatch({ id_partido: "abc", categoria: "A", tipo: "friendly" }).ok, false);
-  const intDeleted = S.applyIntentToText("int_matches.txt", intAdded, { op: "delete", id_partido: "10583970" });
-  assert.equal(intDeleted, intInitial);
 }
 
 (async () => {

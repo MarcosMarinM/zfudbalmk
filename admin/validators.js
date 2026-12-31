@@ -426,23 +426,6 @@
     return { ok: errors.length === 0, errors, warnings };
   }
 
-  function validateIntMatch(data) {
-    const errors = [];
-    const warnings = [];
-    const mid = String(data.id_partido || "").trim();
-    if (!/^[1-9]\d*$/.test(mid)) errors.push("El ID de partido debe ser un entero positivo.");
-    if (!["A", "U-19", "U-17", "U-16", "U-15"].includes(String(data.categoria || ""))) {
-      errors.push("Categoría no válida (A, U-19, U-17, U-16 o U-15).");
-    }
-    if (!["official", "friendly"].includes(String(data.tipo || ""))) {
-      errors.push("Tipo no válido (official o friendly).");
-    }
-    if (data.comp_comet_id && !/^[1-9]\d*$/.test(String(data.comp_comet_id).trim())) {
-      errors.push("El ID de competición Comet debe ser numérico.");
-    }
-    return { ok: errors.length === 0, errors, warnings };
-  }
-
   return {
     RE_DATE,
     RE_TIME,
@@ -462,6 +445,5 @@
     validateCity,
     validateClubContinuity,
     validateClassificationStyle,
-    validateIntMatch,
   };
 });

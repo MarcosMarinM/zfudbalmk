@@ -11,7 +11,6 @@ from typing import Any
 from ..clock import Clock
 from ..dictionaries import (
     normalizar_categoria_competicion,
-    nt_category_sort_rank,
     obtener_clave_categoria_partido,
     resolver_club_canonico,
 )
@@ -141,74 +140,34 @@ def _orden_cronologico_forma_key(row: dict[str, Any]) -> tuple[float, float, flo
 
 
 def compute_jugadoras_stats_df(pipe: PipelineResult, clock: Clock) -> list[dict[str, Any]]:
-    """Aggregate career statistics and bio metadata per player (club totals separated from NT)."""
+    """Aggregate career statistics and bio metadata per player."""
     if not pipe.apariciones_df:
         return []
 
     dicts = pipe.dictionaries
     today = clock.today
 
-    nt_match_ids: set[str] = set()
-    nt_cat_by_mid: dict[str, str] = {}
-    for p in pipe.partidos_df:
-        if p.get("es_partido_seleccion") is True and p.get("id_partido") is not None:
-            mid_s = str(p["id_partido"])
-            nt_match_ids.add(mid_s)
-            nt_cat_by_mid[mid_s] = str(p.get("categoria") or "A")
-
-    # Group appearances by id, excluding foreign opponents and keeping club vs NT separate
-    dom_ap_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    nt_ap_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    # Group appearances by id (preserving appearance order within each id)
+    ap_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for ap in pipe.apariciones_df:
-        if ap.get("is_foreign_opponent"):
-            continue
         pid = ap.get("id")
-        if pid is None:
-            continue
-        pid_s = str(pid)
-        mid_s = str(ap.get("id_partido") or "")
-        if mid_s in nt_match_ids:
-            if ap.get("equipo") == _MAKEDONIJA:
-                nt_ap_by_id[pid_s].append(ap)
-        else:
-            dom_ap_by_id[pid_s].append(ap)
+        if pid is not None:
+            ap_by_id[str(pid)].append(ap)
 
-    dom_goals_by_id: dict[str, int] = defaultdict(int)
-    nt_goals_by_id: dict[str, int] = defaultdict(int)
-    nt_senior_goals_by_id: dict[str, int] = defaultdict(int)
+    goals_by_id: dict[str, int] = defaultdict(int)
     for g in pipe.goles_df_unificado:
         if g.get("id") is not None and g.get("tipo") == "Normal":
-            pid_s = str(g["id"])
-            mid_s = str(g.get("id_partido") or "")
-            if mid_s in nt_match_ids:
-                if pid_s in nt_ap_by_id:
-                    nt_goals_by_id[pid_s] += 1
-                    if nt_cat_by_mid.get(mid_s) == "A":
-                        nt_senior_goals_by_id[pid_s] += 1
-            else:
-                dom_goals_by_id[pid_s] += 1
+            goals_by_id[str(g["id"])] += 1
 
-    dom_yellows_by_id: dict[str, int] = defaultdict(int)
-    dom_reds_by_id: dict[str, int] = defaultdict(int)
-    nt_yellows_by_id: dict[str, int] = defaultdict(int)
-    nt_reds_by_id: dict[str, int] = defaultdict(int)
+    yellows_by_id: dict[str, int] = defaultdict(int)
+    reds_by_id: dict[str, int] = defaultdict(int)
     for t in pipe.tarjetas_df_unificado:
         if t.get("id") is not None:
-            pid_s = str(t["id"])
-            mid_s = str(t.get("id_partido") or "")
-            is_nt_t = mid_s in nt_match_ids
+            pid = str(t["id"])
             if t.get("tipo") == "Amarilla":
-                if is_nt_t:
-                    if pid_s in nt_ap_by_id:
-                        nt_yellows_by_id[pid_s] += 1
-                else:
-                    dom_yellows_by_id[pid_s] += 1
+                yellows_by_id[pid] += 1
             elif t.get("tipo") == "Roja":
-                if is_nt_t:
-                    if pid_s in nt_ap_by_id:
-                        nt_reds_by_id[pid_s] += 1
-                else:
-                    dom_reds_by_id[pid_s] += 1
+                reds_by_id[pid] += 1
 
     bio_by_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for b in pipe.posiciones_procesadas_df:
@@ -229,37 +188,19 @@ def compute_jugadoras_stats_df(pipe: PipelineResult, clock: Clock) -> list[dict[
     other_langs = [lg for lg in dicts.idiomas_soportados if lg != "mk"]
     rows: list[dict[str, Any]] = []
 
-    all_pids = sorted(set(dom_ap_by_id.keys()) | set(nt_ap_by_id.keys()))
-    for pid in all_pids:
-        dom_aps = dom_ap_by_id.get(pid, [])
-        nt_aps = nt_ap_by_id.get(pid, [])
-        ref_aps = dom_aps if dom_aps else nt_aps
-        first_nm = str(ref_aps[0]["nombre"])
+    # C-locale sorted `id` (matching dplyr::group_by(id))
+    for pid in sorted(ap_by_id.keys()):
+        aps = ap_by_id[pid]
+        first_nm = str(aps[0]["nombre"])
         pname_mk = _RE_HYPHEN_CAP.sub(_upper_if_lower, first_nm)
-        last_team = dom_aps[-1].get("equipo") if dom_aps else None
-        called_up = len({a["id_partido"] for a in dom_aps})
-        starter = sum(1 for a in dom_aps if a.get("tipo") == "Titular")
-        minutes = sum(float(a["minutos_jugados"]) for a in dom_aps if a.get("minutos_jugados") is not None)
-        played = sum(1 for a in dom_aps if a.get("minutos_jugados") is not None and float(a["minutos_jugados"]) > 0)
-        goals = dom_goals_by_id.get(pid, 0)
-        yellows = dom_yellows_by_id.get(pid, 0)
-        reds = dom_reds_by_id.get(pid, 0)
-
-        nt_called_up = len({a["id_partido"] for a in nt_aps})
-        nt_starter = sum(1 for a in nt_aps if a.get("tipo") == "Titular")
-        nt_minutes = sum(float(a["minutos_jugados"]) for a in nt_aps if a.get("minutos_jugados") is not None)
-        nt_played = sum(1 for a in nt_aps if a.get("minutos_jugados") is not None and float(a["minutos_jugados"]) > 0)
-        nt_senior_played = sum(
-            1
-            for a in nt_aps
-            if a.get("minutos_jugados") is not None
-            and float(a["minutos_jugados"]) > 0
-            and nt_cat_by_mid.get(str(a.get("id_partido") or "")) == "A"
-        )
-        nt_cats = sorted(
-            {nt_cat_by_mid.get(str(a.get("id_partido") or ""), "A") for a in nt_aps},
-            key=nt_category_sort_rank,
-        )
+        last_team = aps[-1].get("equipo")
+        called_up = len({a["id_partido"] for a in aps})
+        starter = sum(1 for a in aps if a.get("tipo") == "Titular")
+        minutes = sum(float(a["minutos_jugados"]) for a in aps if a.get("minutos_jugados") is not None)
+        played = sum(1 for a in aps if a.get("minutos_jugados") is not None and float(a["minutos_jugados"]) > 0)
+        goals = goals_by_id.get(pid, 0)
+        yellows = yellows_by_id.get(pid, 0)
+        reds = reds_by_id.get(pid, 0)
 
         tmap = trans_by_mk.get(pname_mk, {})
         fallback_lat = cyr_to_lat_diacritics(pname_mk)
@@ -308,23 +249,12 @@ def compute_jugadoras_stats_df(pipe: PipelineResult, clock: Clock) -> list[dict[
                 "Goals": goals,
                 "Yellows": yellows,
                 "Reds": reds,
-                "NT_CalledUp": nt_called_up,
-                "NT_Played": nt_played,
-                "NT_Starter": nt_starter,
-                "NT_Minutes": nt_minutes,
-                "NT_Goals": nt_goals_by_id.get(pid, 0),
-                "NT_Yellows": nt_yellows_by_id.get(pid, 0),
-                "NT_Reds": nt_reds_by_id.get(pid, 0),
-                "NT_Senior_Played": nt_senior_played,
-                "NT_Senior_Goals": nt_senior_goals_by_id.get(pid, 0),
-                "NT_Categories": nt_cats,
-                "is_nt_only": (len(dom_aps) == 0 and len(nt_aps) > 0),
             }
         )
         rows.append(rec)
 
-    # Stable sort: arrange(desc(Goals), desc(Minutes)) for club; NT-only players ordered by NT goals/minutes
-    rows.sort(key=lambda r: (-r["Goals"], -r["Minutes"], -r["NT_Goals"], -r["NT_Minutes"]))
+    # Stable sort: arrange(desc(Goals), desc(Minutes))
+    rows.sort(key=lambda r: (-r["Goals"], -r["Minutes"]))
     return rows
 
 
@@ -514,7 +444,6 @@ def compute_standings_and_form(
         p
         for p in pipe.partidos_df
         if p.get("id_partido") is not None
-        and p.get("es_partido_seleccion") is not True
         and p.get("es_programado") is not True
         and not (p.get("es_cancelado") is True and p.get("es_resultado_oficial") is not True)
         and p.get("goles_local") is not None
@@ -600,14 +529,10 @@ def compute_comp_player_tables(
     # equipos_por_jugadora_comp: (id, comp_nombre, comp_temporada) -> (TeamNames_mk, LastTeam_mk)
     ap_team_groups: dict[tuple[str, str, str], list[tuple[date | None, int, str | None]]] = defaultdict(list)
     for idx_ap, ap in enumerate(pipe.apariciones_df):
-        if ap.get("is_foreign_opponent"):
-            continue
         pid = ap.get("id")
         if pid is None:
             continue
         p = partidos_by_id.get(ap["id_partido"])
-        if p is not None and p.get("es_partido_seleccion") is True:
-            continue
         cn = (p.get("competicion_nombre") if p is not None else None) or ap.get("competicion_nombre")
         ct = (p.get("competicion_temporada") if p is not None else None) or ap.get("competicion_temporada")
         dt = _parse_ddmmyyyy(p.get("fecha") if p is not None else None)
@@ -971,164 +896,13 @@ def compute_profile_summaries(
         if mid is not None and mid not in partidos_by_id:
             partidos_by_id[mid] = p
 
-    # --- 11.4–11.5 National team career summaries (Macedonia players only) ---
-    nt_ap_cat: dict[tuple[str, str], list[Any]] = {}
-    # [set(mids), Played, Starter, Minutes, Official_Played, Friendly_Played, min_year, max_year]
-    nt_ap_tot: dict[str, list[Any]] = {}
-    # [set(mids), Played, Starter, Minutes, Official_Played, Friendly_Played, Senior_Played]
-    for ap in pipe.apariciones_df:
-        if ap.get("is_foreign_opponent"):
-            continue
-        pid = ap.get("id")
-        if pid is None or ap.get("equipo") != _MAKEDONIJA:
-            continue
-        mid_s = str(ap.get("id_partido") or "")
-        p = partidos_by_id.get(mid_s)
-        if p is None or p.get("es_partido_seleccion") is not True:
-            continue
-        pid_s = str(pid)
-        cat = str(p.get("categoria") or "A")
-        is_friendly = str(p.get("nt_tipo") or "official") == "friendly"
-        f_dt = _parse_ddmmyyyy(p.get("fecha"))
-        yr = f_dt.year if f_dt is not None else (int(p["nt_year"]) if p.get("nt_year") else None)
-        mj = ap.get("minutos_jugados")
-        f_mj = float(mj) if mj is not None else 0.0
-        did_play = mj is not None and f_mj > 0
-        is_start = ap.get("tipo") == "Titular"
-
-        kc = (pid_s, cat)
-        sc = nt_ap_cat.get(kc)
-        if sc is None:
-            sc = [set(), 0, 0, 0.0, 0, 0, yr, yr]
-            nt_ap_cat[kc] = sc
-        sc[0].add(mid_s)
-        sc[3] += f_mj
-        if did_play:
-            sc[1] += 1
-            if is_friendly:
-                sc[5] += 1
-            else:
-                sc[4] += 1
-        if is_start:
-            sc[2] += 1
-        if yr is not None:
-            sc[6] = yr if sc[6] is None else min(sc[6], yr)
-            sc[7] = yr if sc[7] is None else max(sc[7], yr)
-
-        st = nt_ap_tot.get(pid_s)
-        if st is None:
-            st = [set(), 0, 0, 0.0, 0, 0, 0]
-            nt_ap_tot[pid_s] = st
-        st[0].add(mid_s)
-        st[3] += f_mj
-        if did_play:
-            st[1] += 1
-            if is_friendly:
-                st[5] += 1
-            else:
-                st[4] += 1
-            if cat == "A":
-                st[6] += 1
-        if is_start:
-            st[2] += 1
-
-    nt_goals_cat: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])  # [total, off, fr]
-    nt_goals_tot: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0, 0])  # [total, off, fr, senior]
-    for g in pipe.goles_df_unificado:
-        if g.get("id") is None or g.get("tipo") != "Normal":
-            continue
-        mid_s = str(g.get("id_partido") or "")
-        p = partidos_by_id.get(mid_s)
-        if p is None or p.get("es_partido_seleccion") is not True:
-            continue
-        pid_s = str(g["id"])
-        if pid_s not in nt_ap_tot:
-            continue
-        cat = str(p.get("categoria") or "A")
-        is_fr = str(p.get("nt_tipo") or "official") == "friendly"
-        gc = nt_goals_cat[(pid_s, cat)]
-        gc[0] += 1
-        gc[2 if is_fr else 1] += 1
-        gt = nt_goals_tot[pid_s]
-        gt[0] += 1
-        gt[2 if is_fr else 1] += 1
-        if cat == "A":
-            gt[3] += 1
-
-    nt_cards_cat: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])
-    nt_cards_tot: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    for t in pipe.tarjetas_df_unificado:
-        if t.get("id") is None:
-            continue
-        mid_s = str(t.get("id_partido") or "")
-        p = partidos_by_id.get(mid_s)
-        if p is None or p.get("es_partido_seleccion") is not True:
-            continue
-        pid_s = str(t["id"])
-        if pid_s not in nt_ap_tot:
-            continue
-        cat = str(p.get("categoria") or "A")
-        if t.get("tipo") == "Amarilla":
-            nt_cards_cat[(pid_s, cat)][0] += 1
-            nt_cards_tot[pid_s][0] += 1
-        elif t.get("tipo") == "Roja":
-            nt_cards_cat[(pid_s, cat)][1] += 1
-            nt_cards_tot[pid_s][1] += 1
-
+    # National team (currently always empty since es_partido_seleccion == False)
     nt_summary: list[dict[str, Any]] = []
-    for pid_s, st in nt_ap_tot.items():
-        gt = nt_goals_tot.get(pid_s, [0, 0, 0, 0])
-        ct_c = nt_cards_tot.get(pid_s, [0, 0])
-        nt_summary.append(
-            {
-                "id": pid_s,
-                "CalledUp": len(st[0]),
-                "Played": st[1],
-                "Starter": st[2],
-                "Minutes": st[3],
-                "Goals": gt[0],
-                "Yellows": ct_c[0],
-                "Reds": ct_c[1],
-                "Official_Played": st[4],
-                "Friendly_Played": st[5],
-                "Official_Goals": gt[1],
-                "Friendly_Goals": gt[2],
-                "Senior_Played": st[6],
-                "Senior_Goals": gt[3],
-            }
-        )
-    nt_summary.sort(key=lambda r: (-r["Played"], -r["Goals"], -r["Minutes"], r["id"]))
-
     nt_by_cat: list[dict[str, Any]] = []
-    for (pid_s, cat), sc in nt_ap_cat.items():
-        gc = nt_goals_cat.get((pid_s, cat), [0, 0, 0])
-        cc = nt_cards_cat.get((pid_s, cat), [0, 0])
-        nt_by_cat.append(
-            {
-                "id": pid_s,
-                "categoria": cat,
-                "CalledUp": len(sc[0]),
-                "Played": sc[1],
-                "Starter": sc[2],
-                "Minutes": sc[3],
-                "Goals": gc[0],
-                "Yellows": cc[0],
-                "Reds": cc[1],
-                "Official_Played": sc[4],
-                "Friendly_Played": sc[5],
-                "Official_Goals": gc[1],
-                "Friendly_Goals": gc[2],
-                "First_Year": sc[6],
-                "Last_Year": sc[7],
-            }
-        )
-    nt_by_cat.sort(key=lambda r: (r["id"], nt_category_sort_rank(r["categoria"])))
 
     # Map (id, id_partido) -> list[distinct equipo] for goals/cards canonical team attribution
     ap_team_by_id_match: dict[tuple[str, str], list[str]] = defaultdict(list)
     for ap in pipe.apariciones_df:
-        if ap.get("is_foreign_opponent"):
-            continue
         pid = ap.get("id")
         mid = ap.get("id_partido")
         eq = ap.get("equipo")
@@ -1137,19 +911,15 @@ def compute_profile_summaries(
             if str(eq) not in lst:
                 lst.append(str(eq))
 
-    # --- 11.6 career_summary_jugadoras_df (club competitions only) ---
+    # --- 11.6 career_summary_jugadoras_df ---
     # Group appearances by (id, competicion_temporada, competicion_nombre, equipo)
     ap_career: dict[tuple[str, str, str, str], list[Any]] = {}
     # [set(id_partido), Played, Starter, Minutes]
     for ap in pipe.apariciones_df:
-        if ap.get("is_foreign_opponent"):
-            continue
         pid = ap.get("id")
         if pid is None:
             continue
         p = partidos_by_id.get(ap["id_partido"])
-        if p is not None and p.get("es_partido_seleccion") is True:
-            continue
         cn = str((p.get("competicion_nombre") if p is not None else None) or ap.get("competicion_nombre") or "")
         ct = str((p.get("competicion_temporada") if p is not None else None) or ap.get("competicion_temporada") or "")
         eq = str(ap.get("equipo") or "")
@@ -1168,7 +938,8 @@ def compute_profile_summaries(
         if ap.get("tipo") == "Titular":
             st[2] += 1
 
-    # Goals per (id, ct, cn, equipo_canonico) — club only
+    # Goals per (id, ct, cn, equipo_canonico) — note 11.6 includes all goals (sum(tipo=="Normal")),
+    # whereas 11.7 filters tipo=="Normal" first!
     goals_career_all: dict[tuple[str, str, str, str], int] = defaultdict(int)
     goals_career_present: set[tuple[str, str, str, str]] = set()
     for g in pipe.goles_df_unificado:
@@ -1177,7 +948,7 @@ def compute_profile_summaries(
         pid = str(g["id"])
         mid = str(g["id_partido"])
         p = partidos_by_id.get(mid)
-        if p is None or p.get("es_partido_seleccion") is True:
+        if p is None:
             continue
         cn = str(p.get("competicion_nombre") or "")
         ct = str(p.get("competicion_temporada") or "")
@@ -1194,7 +965,7 @@ def compute_profile_summaries(
         pid = str(t["id"])
         mid = str(t["id_partido"])
         p = partidos_by_id.get(mid)
-        if p is None or p.get("es_partido_seleccion") is True:
+        if p is None:
             continue
         cn = str(p.get("competicion_nombre") or "")
         ct = str(p.get("competicion_temporada") or "")
@@ -1232,11 +1003,9 @@ def compute_profile_summaries(
         )
     career_rows.sort(key=lambda r: (r["id"], _desc_str_key(r["competicion_temporada"])))
 
-    # --- 11.7a stats_equipos_por_temporada_df (clubs only) ---
+    # --- 11.7a stats_equipos_por_temporada_df ---
     team_temp_max_date: dict[tuple[str, str, str], date | None] = {}
     for p in pipe.partidos_df:
-        if p.get("es_partido_seleccion") is True:
-            continue
         dt = _parse_ddmmyyyy(p.get("fecha"))
         cn = str(p.get("competicion_nombre") or "")
         ct = str(p.get("competicion_temporada") or "")
@@ -1329,7 +1098,7 @@ def compute_profile_summaries(
         )
     )
 
-    # --- 11.8b stats_staff_por_temporada_df (domestic clubs + Macedonia NT) ---
+    # --- 11.8b stats_staff_por_temporada_df ---
     staff_groups: dict[tuple[str, str, str], tuple[set[str], date | None]] = {}
     for s in pipe.staff_df:
         nm = s.get("nombre")
@@ -1337,8 +1106,6 @@ def compute_profile_summaries(
         if nm is None or mid is None:
             continue
         p = partidos_by_id.get(str(mid))
-        if p is not None and p.get("es_partido_seleccion") is True and s.get("equipo") != _MAKEDONIJA:
-            continue
         cn = str(p.get("competicion_nombre") or "") if p is not None else ""
         ct = str(p.get("competicion_temporada") or "") if p is not None else ""
         dt = _parse_ddmmyyyy(p.get("fecha") if p is not None else None)
@@ -1376,7 +1143,7 @@ def compute_profile_summaries(
 def compute_skip_lists(
     pipe: PipelineResult,
 ) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
-    """Compute skip lists via set-difference so domestic entities are NEVER hidden."""
+    """Compute skip lists for incomplete or single-match entities."""
     ids_sel = {
         str(p["id_partido"])
         for p in pipe.partidos_df
@@ -1386,91 +1153,41 @@ def compute_skip_lists(
         return [], [], [], [], []
 
     mapa_lat = pipe.dictionaries.mapa_nombres_latinos
-
-    # Teams: skip national teams that never appear as domestic clubs (includes Macedonia + foreign nations)
-    dom_teams: set[str] = set()
-    nt_teams_ordered: list[str] = []
-    seen_nt_t: set[str] = set()
+    teams_skip: list[str] = []
+    seen_t: set[str] = set()
     for p in pipe.partidos_df:
-        mid = p.get("id_partido")
-        is_nt = mid in ids_sel
-        for eq in (p.get("local"), p.get("visitante")):
-            if not eq:
-                continue
-            eq_s = str(eq)
-            if is_nt:
-                if eq_s not in seen_nt_t:
-                    seen_nt_t.add(eq_s)
-                    nt_teams_ordered.append(eq_s)
-            else:
-                dom_teams.add(eq_s)
-    teams_skip = [t for t in nt_teams_ordered if t not in dom_teams]
+        if p.get("id_partido") in ids_sel:
+            for eq in (p.get("local"), p.get("visitante")):
+                if eq and eq != _MAKEDONIJA and eq not in seen_t:
+                    seen_t.add(eq)
+                    teams_skip.append(eq)
 
-    # Players: ONLY foreign opponents (never domestic or Macedonia NT players)
-    dom_or_mk_pids: set[str] = {
-        str(ap["id"])
-        for ap in pipe.apariciones_df
-        if ap.get("id") is not None and not ap.get("is_foreign_opponent")
-    }
     players_skip = list(
         dict.fromkeys(
             str(ap["id"])
             for ap in pipe.apariciones_df
-            if ap.get("id") is not None
-            and (ap.get("is_foreign_opponent") or (ap.get("id_partido") in ids_sel and ap.get("equipo") != _MAKEDONIJA))
-            and str(ap["id"]) not in dom_or_mk_pids
+            if ap.get("id_partido") in ids_sel and ap.get("equipo") != _MAKEDONIJA and ap.get("id") is not None
         )
     )
-
-    # Referees: ONLY skip refs appearing exclusively in NT matches (keep domestic refs!)
-    dom_ref_slugs: set[str] = {
-        generar_id_seguro(str(a["ime"]), mapa_lat) or ""
-        for a in pipe.arbitros_df
-        if a.get("id_partido") not in ids_sel and a.get("ime") is not None
-    }
     refs_skip = list(
         dict.fromkeys(
-            sl
+            generar_id_seguro(str(a["ime"]), mapa_lat) or ""
             for a in pipe.arbitros_df
-            if a.get("id_partido") in ids_sel
-            and a.get("ime") is not None
-            and (sl := generar_id_seguro(str(a["ime"]), mapa_lat) or "")
-            and sl not in dom_ref_slugs
+            if a.get("id_partido") in ids_sel and a.get("ime") is not None
         )
     )
-
-    # Stadiums: ONLY skip stadiums appearing exclusively in NT matches (keep domestic venues!)
-    dom_stad_slugs: set[str] = {
-        generar_id_seguro(str(e["estadio"]), mapa_lat) or ""
-        for e in pipe.estadios_df
-        if e.get("id_partido") not in ids_sel and e.get("estadio") is not None
-    }
     stadiums_skip = list(
         dict.fromkeys(
-            sl
+            generar_id_seguro(str(e["estadio"]), mapa_lat) or ""
             for e in pipe.estadios_df
-            if e.get("id_partido") in ids_sel
-            and e.get("estadio") is not None
-            and (sl := generar_id_seguro(str(e["estadio"]), mapa_lat) or "")
-            and sl not in dom_stad_slugs
+            if e.get("id_partido") in ids_sel and e.get("estadio") is not None
         )
     )
-
-    # Staff: ONLY skip foreign opponent staff who never appeared domestically or for Macedonia NT
-    dom_or_mk_staff: set[str] = {
-        str(s["nombre"])
-        for s in pipe.staff_df
-        if s.get("nombre") is not None
-        and (s.get("id_partido") not in ids_sel or s.get("equipo") == _MAKEDONIJA)
-    }
     staff_skip = list(
         dict.fromkeys(
             str(s["nombre"])
             for s in pipe.staff_df
-            if s.get("id_partido") in ids_sel
-            and s.get("equipo") != _MAKEDONIJA
-            and s.get("nombre") is not None
-            and str(s["nombre"]) not in dom_or_mk_staff
+            if s.get("id_partido") in ids_sel and s.get("equipo") != _MAKEDONIJA and s.get("nombre") is not None
         )
     )
     return teams_skip, players_skip, refs_skip, stadiums_skip, staff_skip

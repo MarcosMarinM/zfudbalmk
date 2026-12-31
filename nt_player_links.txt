@@ -1,5 +1,0 @@
-# Manual national team player ID disambiguation pins
-# Format: match_id_or_star,nombre_mk,target_player_id[,categoria]
-match_id,nombre_mk,target_player_id,categoria
-*,Арита Љоки,arita_loki,U-19
-*,Лара Спасовска,lara_spasovska_1,U-15

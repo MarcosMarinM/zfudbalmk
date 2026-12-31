@@ -30,7 +30,6 @@ from ..dictionaries import (
     ConversionsFile,
     EntityCorrectionsFile,
     GradoviFile,
-    IntMatchesFile,
     NameCorrectionsFile,
     OfficialResultsFile,
     PenaltyResultsFile,
@@ -395,10 +394,7 @@ def _build_editor_snapshot(
 
 
 def _season_slug(season: str) -> str:
-    s = season.strip()
-    if s == "\u0420\u0435\u043f\u0440\u0435\u0437\u0435\u043d\u0442\u0430\u0446\u0438\u0458\u0430":
-        return "reprezentacija"
-    return s.replace("/", "_").replace(" ", "_") or "unknown"
+    return season.strip().replace("/", "_").replace(" ", "_") or "unknown"
 
 
 def _season_sort_key(season: str) -> tuple[int, str]:
@@ -615,21 +611,6 @@ def _read_dictionaries_state(root_dir: Path) -> dict[str, Any]:
     classification_styles = (
         ClassificationStylesFile.read(cs_p).flat_entries() if cs_p.exists() else []
     )
-    int_p = root_dir / "int_matches.txt"
-    int_matches = (
-        [
-            {
-                "id_partido": mid,
-                "categoria": cat,
-                "tipo": tipo,
-                "comp_comet_id": cid,
-                "comp_name": cname,
-            }
-            for mid, cat, tipo, cid, cname in IntMatchesFile.read(int_p).entries
-        ]
-        if int_p.exists()
-        else []
-    )
     return {
         "conversions": conversions,
         "name_corrections": name_corrections,
@@ -639,7 +620,6 @@ def _read_dictionaries_state(root_dir: Path) -> dict[str, Any]:
         "gradovi": gradovi,
         "club_continuity": club_continuity,
         "classification_styles": classification_styles,
-        "int_matches": int_matches,
     }
 
 
@@ -826,18 +806,14 @@ def export_admin_data(
         if not mid or mid in seen_ids:
             continue
         seen_ids.add(mid)
-        is_nt_p = bool(p.get("es_partido_seleccion"))
-        season = "\u0420\u0435\u043f\u0440\u0435\u0437\u0435\u043d\u0442\u0430\u0446\u0438\u0458\u0430" if is_nt_p else str(p.get("competicion_temporada") or "unknown")
+        season = str(p.get("competicion_temporada") or "unknown")
         raw_cn = str(p.get("competicion_nombre") or "")
-        cid = "reprezentacija" if is_nt_p else str(p.get("competicion_id") or comp_id_by_key.get((raw_cn, season), ""))
-        if is_nt_p:
-            display_cn = f"{p.get('categoria') or 'A'} \u00b7 {p.get('nt_comp_mk') or raw_cn}"
-        else:
-            display_cn = (
-                comp_display_by_id.get(cid)
-                or comp_display_by_key.get((raw_cn, season))
-                or _clean_comp_display_name(raw_cn, raw_cn)
-            )
+        cid = str(p.get("competicion_id") or comp_id_by_key.get((raw_cn, season), ""))
+        display_cn = (
+            comp_display_by_id.get(cid)
+            or comp_display_by_key.get((raw_cn, season))
+            or _clean_comp_display_name(raw_cn, raw_cn)
+        )
         raw_rec = raw_by_id.get(mid)
         ov_rec = ov_matches_dict.get(mid) or ov_manual_dict.get(mid)
 
@@ -1005,13 +981,6 @@ def export_admin_data(
             if r.get("mk") and str(r["mk"]).strip()
         }
     )
-    countries_catalog = sorted(
-        {
-            str(c["mk"]).strip()
-            for c in dicts.mapa_traducciones_paises
-            if c.get("mk") and str(c["mk"]).strip()
-        }
-    )
 
     # Active players (current & previous season) bio coverage queue — strictly boolean flags, NEVER under-16 DOBs!
     recent_seasons: set[str] = {current_season}
@@ -1084,7 +1053,6 @@ def export_admin_data(
         "staff": staff_catalog,
         "stadiums": stadiums_catalog,
         "cities": cities_catalog,
-        "countries": countries_catalog,
         "next_manual_id": next_manual_id,
         "txt_state": _read_current_txt_state(root_dir),
         "override_match_ids": sorted(ov_matches_dict.keys()),

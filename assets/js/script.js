@@ -92,7 +92,6 @@ document.addEventListener('DOMContentLoaded', function() {
   initializeStandingsSplitToggle();
   initializeCalendarSubscribeMenus();
   initializeAgendaWidgets();
-  initializeNationalTeamHub();
   initializeProfileHistoryFilters();
 
   if (document.getElementById('team-page-data')) initializeTeamProfilePage();
@@ -960,15 +959,16 @@ function initializeMobileMenu() {
   const hamburger = document.getElementById('hamburger-icon');
   const nav = document.querySelector('.navbar');
   const closeBtn = document.getElementById('close-nav-btn');
+  const dropdownBtn = document.querySelector('.dropdown .dropbtn');
   if (hamburger && nav && closeBtn) {
     hamburger.addEventListener('click', () => { nav.classList.add('mobile-active'); });
     closeBtn.addEventListener('click', () => { nav.classList.remove('mobile-active'); });
   }
-  document.querySelectorAll('.dropdown .dropbtn').forEach((dropdownBtn) => {
+  if (dropdownBtn) {
     dropdownBtn.addEventListener('click', (event) => {
       if (window.innerWidth <= 850) { event.preventDefault(); dropdownBtn.parentElement.classList.toggle('open'); }
     });
-  });
+  }
   document.querySelectorAll('.sub-dropbtn').forEach(btn => {
     btn.addEventListener('click', (event) => {
       if (window.innerWidth <= 850) { event.preventDefault(); event.stopPropagation(); btn.parentElement.classList.toggle('open'); }
@@ -2891,81 +2891,5 @@ function initializeProfileHistoryFilters() {
     if (seasonSel) seasonSel.addEventListener('change', applyFilter);
     if (catSel) catSel.addEventListener('change', applyFilter);
     syncSelectOptionLabels(currentLang);
-  });
-}
-
-function initializeNationalTeamHub() {
-  const hub = document.getElementById('nt-hub');
-  if (!hub) return;
-
-  const catTabs = Array.from(hub.querySelectorAll('.nt-cat-tab'));
-  const catPanels = Array.from(hub.querySelectorAll('.nt-cat-panel'));
-
-  function activateCat(slug, updateHash) {
-    if (!slug) return;
-    const matchTab = catTabs.find((b) => b.dataset.ntCat === slug);
-    if (!matchTab) return;
-    catTabs.forEach((b) => {
-      const on = b.dataset.ntCat === slug;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    catPanels.forEach((p) => p.classList.toggle('active', p.dataset.ntPanel === slug));
-    if (updateHash) {
-      try {
-        history.replaceState(null, '', '#cat-' + slug);
-      } catch (_e) {}
-    }
-  }
-
-  catTabs.forEach((btn) => {
-    btn.addEventListener('click', () => activateCat(btn.dataset.ntCat, true));
-  });
-
-  // Restore category from URL hash (e.g. #cat-u-19)
-  try {
-    const h = (window.location.hash || '').toLowerCase();
-    if (h.startsWith('#cat-')) {
-      activateCat(h.slice(5), false);
-    }
-  } catch (_e) {}
-
-  // Per-panel subtabs, official/friendly filter, and show-all leaderboards
-  catPanels.forEach((panel) => {
-    const subBtns = Array.from(panel.querySelectorAll('.nt-subtab-btn'));
-    const subPanels = Array.from(panel.querySelectorAll('.nt-subtab-panel'));
-    subBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.dataset.ntSubtab;
-        subBtns.forEach((b) => b.classList.toggle('active', b === btn));
-        subPanels.forEach((sp) => sp.classList.toggle('active', sp.dataset.ntSubpanel === target));
-      });
-    });
-
-    const filterBtns = Array.from(panel.querySelectorAll('[data-nt-filter]'));
-    const cards = Array.from(panel.querySelectorAll('.nt-campaign-card'));
-    const emptyMsg = panel.querySelector('.nt-empty-filter');
-    filterBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const mode = btn.dataset.ntFilter || 'all';
-        filterBtns.forEach((b) => b.classList.toggle('active', b === btn));
-        let vis = 0;
-        cards.forEach((card) => {
-          const ok = mode === 'all' || card.dataset.ntType === mode;
-          card.style.display = ok ? '' : 'none';
-          if (ok) vis += 1;
-        });
-        if (emptyMsg) emptyMsg.style.display = vis === 0 ? '' : 'none';
-      });
-    });
-
-    panel.querySelectorAll('.nt-show-all-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const box = btn.closest('.records-box');
-        if (!box) return;
-        box.querySelectorAll('.nt-extra-row').forEach((tr) => { tr.style.display = ''; });
-        btn.style.display = 'none';
-      });
-    });
   });
 }

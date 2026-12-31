@@ -737,12 +737,10 @@ def render_teams_page(ctx: SiteContext) -> str:
     continuity = dicts.club_continuity
     skip_set = set(ctx.stats.team_names_to_skip_mk)
 
-    # All distinct club names appearing in domestic matches
+    # All distinct club names appearing in matches
     nombres_equipos: set[str] = set()
     seasons_set: set[str] = set()
     for p in ctx.pipe.partidos_df:
-        if bool(p.get("es_partido_seleccion")):
-            continue
         if p.get("local"):
             nombres_equipos.add(str(p["local"]))
         if p.get("visitante"):
@@ -912,16 +910,17 @@ def render_about_page(ctx: SiteContext) -> str:
 
 
 def _collect_upcoming_season_matches(ctx: SiteContext) -> list[dict[str, Any]]:
-    """Return all non-cancelled scheduled current-season club matches plus scheduled NT fixtures."""
+    """Return all non-cancelled scheduled club matches of the current season, deterministically ordered."""
     season = ctx.temporada_actual
     out: list[dict[str, Any]] = []
     for p in ctx.pipe.partidos_df:
+        if str(p.get("competicion_temporada") or "") != season:
+            continue
+        if bool(p.get("es_partido_seleccion")):
+            continue
         if bool(p.get("es_cancelado")):
             continue
         if not bool(p.get("es_programado")):
-            continue
-        is_nt = bool(p.get("es_partido_seleccion"))
-        if not is_nt and str(p.get("competicion_temporada") or "") != season:
             continue
         out.append(p)
 
@@ -945,16 +944,9 @@ def _render_agenda_match_card(ctx: SiteContext, p: dict[str, Any], *, path_to_ro
     pid_s = str(p.get("id_partido") or "")
     cn = str(p.get("competicion_nombre") or "")
     ct = str(p.get("competicion_temporada") or "")
-    is_nt = bool(p.get("es_partido_seleccion"))
-    if is_nt:
-        c_ref = ctx.comp_by_id.get("reprezentacija")
-        cid = "reprezentacija"
-        cat_s = escape_html_text(str(p.get("categoria") or "A"))
-        comp_lbl = f'{comp_name_spans(ctx, c_ref)} ({cat_s})' if c_ref else f"{escape_html_text(cn)} ({cat_s})"
-    else:
-        c_ref = ctx.comp_by_name_season.get((cn, ct))
-        cid = str(c_ref.get("competicion_id") or "") if c_ref else ""
-        comp_lbl = comp_name_spans(ctx, c_ref, season_override="") if c_ref else escape_html_text(cn)
+    c_ref = ctx.comp_by_name_season.get((cn, ct))
+    cid = str(c_ref.get("competicion_id") or "") if c_ref else ""
+    comp_lbl = comp_name_spans(ctx, c_ref, season_override="") if c_ref else escape_html_text(cn)
 
     f_dt = _parse_dmy(p.get("fecha"))
     ymd = f_dt.strftime("%Y-%m-%d") if f_dt is not None else ""
@@ -1013,10 +1005,7 @@ def render_schedule_page(ctx: SiteContext) -> str:
     comps_present: list[dict[str, Any]] = []
     seen_cids: set[str] = set()
     for p in upcoming:
-        if bool(p.get("es_partido_seleccion")):
-            c_ref = ctx.comp_by_id.get("reprezentacija")
-        else:
-            c_ref = ctx.comp_by_name_season.get((str(p.get("competicion_nombre") or ""), season))
+        c_ref = ctx.comp_by_name_season.get((str(p.get("competicion_nombre") or ""), season))
         if c_ref and str(c_ref["competicion_id"]) not in seen_cids:
             seen_cids.add(str(c_ref["competicion_id"]))
             comps_present.append(c_ref)

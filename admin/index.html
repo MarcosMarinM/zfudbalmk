@@ -100,10 +100,7 @@
         <p class="muted">Crea un acta completa en <code>overrides/manual_matches/&lt;id&gt;.json</code> (ID sintético &ge; 900000000). El scraper de FFM nunca la sobrescribe.</p>
         <form id="form-manual-match">
           <div class="section-card">
-            <div class="row-inline section-card-head">
-              <h3>Datos generales y marcador</h3>
-              <button type="button" id="btn-mm-preset-nt" class="btn btn-sm">🇲🇰 Preset: Partido de selección</button>
-            </div>
+            <h3>Datos generales y marcador</h3>
             <div class="form-grid">
               <div class="field">
                 <label for="mm-id">ID sintético (&ge; 900000000)</label>
@@ -554,7 +551,6 @@
           <button type="button" class="subtab-btn" data-dsub="cities">Ciudades (<span id="dict-cnt-cities">0</span>)</button>
           <button type="button" class="subtab-btn" data-dsub="continuity">Continuidad (<span id="dict-cnt-cc">0</span>)</button>
           <button type="button" class="subtab-btn" data-dsub="styles">Zonas tabla (<span id="dict-cnt-cs">0</span>)</button>
-          <button type="button" class="subtab-btn" data-dsub="intmatches">Selección (<span id="dict-cnt-int">0</span>)</button>
         </div>
 
         <!-- 9.1 conversions.txt -->
@@ -921,77 +917,12 @@
             </table>
           </div>
         </div>
-
-        <!-- 9.9 int_matches.txt -->
-        <div id="dsub-intmatches" class="hidden">
-          <form id="form-dict-int" class="section-card">
-            <h3>Registrar o editar partido de selección (<code>int_matches.txt</code>)</h3>
-            <p class="muted">Los IDs registrados aquí se scrapean automáticamente desde <code>ffm.mk</code> y aparecen en la sección de Selección.</p>
-            <div class="form-grid">
-              <div class="field small">
-                <label for="di-id">ID de partido FFM</label>
-                <input id="di-id" type="number" min="1" required placeholder="9846539">
-              </div>
-              <div class="field small">
-                <label for="di-cat">Categoría</label>
-                <select id="di-cat">
-                  <option value="A">A (Absoluta)</option>
-                  <option value="U-19">U-19</option>
-                  <option value="U-17">U-17</option>
-                  <option value="U-16">U-16</option>
-                  <option value="U-15">U-15</option>
-                </select>
-              </div>
-              <div class="field small">
-                <label for="di-tipo">Tipo</label>
-                <select id="di-tipo">
-                  <option value="official">Oficial</option>
-                  <option value="friendly">Amistoso</option>
-                </select>
-              </div>
-              <div class="field small">
-                <label for="di-cid">ID comp. Comet (opcional)</label>
-                <input id="di-cid" type="number" min="1" placeholder="9838110">
-              </div>
-              <div class="field grow">
-                <label for="di-comp">Nombre torneo / competición (Comet)</label>
-                <input id="di-comp" type="text" placeholder="2027 FIFA Women's World Cup - UWNL League Stage - Grp C">
-              </div>
-            </div>
-            <div class="row-inline">
-              <button type="submit" class="btn btn-primary">Guardar partido internacional</button>
-            </div>
-          </form>
-          <div class="toolbar">
-            <div class="field grow">
-              <label for="di-search">Filtrar partidos internacionales</label>
-              <input id="di-search" type="search" placeholder="Buscar por ID, categoría, tipo o torneo...">
-            </div>
-          </div>
-          <p id="di-count" class="muted"></p>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Cat.</th>
-                  <th>Tipo</th>
-                  <th>ID Comp.</th>
-                  <th>Torneo</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody id="di-tbody"></tbody>
-            </table>
-          </div>
-        </div>
       </div>
     </section>
   </main>
 
   <!-- Shared datalists (strictly post-correction names only) -->
   <datalist id="dl-clubs"></datalist>
-  <datalist id="dl-countries"></datalist>
   <datalist id="dl-comp-names"></datalist>
   <datalist id="dl-seasons"></datalist>
   <datalist id="dl-players"></datalist>

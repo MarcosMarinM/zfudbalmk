@@ -6,7 +6,6 @@ produce minimal git diffs without reformatting comments, quoting, or trailing ne
 from __future__ import annotations
 
 import csv
-import io
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -632,50 +631,6 @@ class ClassificationStylesFile:
             blocks.append("\n".join(blk))
         body = "\n\n".join(blocks)
         return body + ("\n" * self.trailing_newlines if self.trailing_newlines > 0 else "")
-
-    def write(self, path: Path) -> None:
-        path.write_text(self.render(), encoding="utf-8", newline="")
-
-
-# ---------------------------------------------------------------------------
-# 15. int_matches.txt
-# ---------------------------------------------------------------------------
-@dataclass
-class IntMatchesFile:
-    """Format-preserving reader/writer for int_matches.txt (international match manifest)."""
-
-    entries: list[tuple[str, str, str, str, str]] = field(default_factory=list)
-    trailing_newlines: int = 1
-
-    @classmethod
-    def read(cls, path: Path) -> IntMatchesFile:
-        raw = path.read_text(encoding="utf-8-sig")
-        tnl = _count_trailing_newlines(raw)
-        entries: list[tuple[str, str, str, str, str]] = []
-        for line in raw.splitlines():
-            if not line.strip() or line.strip().startswith("#"):
-                continue
-            row = next(csv.reader([line]), [])
-            if len(row) >= 3 and row[0].strip() and row[0].strip().lower() != "id_partido":
-                padded = [c.strip() for c in row] + [""] * max(0, 5 - len(row))
-                entries.append(
-                    (
-                        padded[0],
-                        padded[1] or "A",
-                        padded[2] or "official",
-                        padded[3],
-                        padded[4],
-                    )
-                )
-        return cls(entries=entries, trailing_newlines=tnl)
-
-    def render(self) -> str:
-        lines = ["id_partido,categoria,tipo,comp_comet_id,comp_name"]
-        for mid, cat, tipo, cid, cname in self.entries:
-            buf = io.StringIO()
-            csv.writer(buf, lineterminator="").writerow([mid, cat, tipo, cid, cname])
-            lines.append(buf.getvalue())
-        return _join_lines_with_trailing_nl(lines, self.trailing_newlines)
 
     def write(self, path: Path) -> None:
         path.write_text(self.render(), encoding="utf-8", newline="")

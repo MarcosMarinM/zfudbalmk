@@ -179,7 +179,7 @@ def meta_home(ctx: SiteContext) -> PageMeta:
         ],
         "description": (
             "Independent archive and statistics database for women's football in Macedonia: "
-            "First League, Second League, Cup, youth leagues, national teams, clubs, players and records."
+            "First League, Second League, Cup, youth leagues, clubs, players and records."
         ),
         "url": canonical_url(""),
         "inLanguage": ["mk", "sq", "es", "en"],
@@ -303,7 +303,7 @@ def meta_reprezentacija(
     return PageMeta(
         canonical_path=cpath,
         description=desc,
-        json_ld=_breadcrumb_ld([(title_mk or "Репрезентација", cpath)]),
+        json_ld=_breadcrumb_ld([("Натпреварувања", f"{ARCHIVOS['archive']}.html"), (title_mk, cpath)]),
     )
 
 
@@ -422,16 +422,10 @@ def meta_match(
     if partido.get("es_resultado_oficial") is True and has_score:
         score_str += "*"
 
-    is_nt_m = bool(partido.get("es_partido_seleccion"))
     fecha_s = str(partido.get("fecha") or "").strip()
     comp_nm = str(partido.get("competicion_nombre") or "").strip()
     comp_temp = str(partido.get("competicion_temporada") or "").strip()
-    if is_nt_m:
-        nt_c_mk = str(partido.get("nt_comp_mk") or comp_nm).strip()
-        nt_cat = str(partido.get("categoria") or "A").strip()
-        comp_str = f"{nt_c_mk} ({nt_cat})" if nt_c_mk else comp_nm
-    else:
-        comp_str = f"{comp_nm} {comp_temp}".strip()
+    comp_str = f"{comp_nm} {comp_temp}".strip()
 
     head_mk = f"{loc_mk} {score_str} {vis_mk}"
     head_en = f"{loc_en} {score_str} {vis_en}"
@@ -456,18 +450,12 @@ def meta_match(
         json_ld["startDate"] = iso_d
     if estadio_mk:
         json_ld["location"] = {"@type": "Place", "name": estadio_mk}
-    if is_nt_m:
-        crumbs_list: list[tuple[str, str | None]] = [
-            ("Репрезентација", f"{CARPETAS['competiciones']}/reprezentacija.html"),
-            (f"{loc_mk} - {vis_mk}", cpath),
-        ]
-    else:
-        comp_row = ctx.comp_by_name_season.get((comp_nm, comp_temp))
-        crumbs_list = [("Натпреварувања", f"{ARCHIVOS['archive']}.html")]
-        if comp_row is not None and comp_row.get("competicion_id"):
-            comp_full_mk = str(comp_row.get("nombre_completo_mk") or comp_str)
-            crumbs_list.append((comp_full_mk, f"{CARPETAS['competiciones']}/{comp_row['competicion_id']}.html"))
-        crumbs_list.append((f"{loc_mk} - {vis_mk}", cpath))
+    comp_row = ctx.comp_by_name_season.get((comp_nm, comp_temp))
+    crumbs_list: list[tuple[str, str | None]] = [("Натпреварувања", f"{ARCHIVOS['archive']}.html")]
+    if comp_row is not None and comp_row.get("competicion_id"):
+        comp_full_mk = str(comp_row.get("nombre_completo_mk") or comp_str)
+        crumbs_list.append((comp_full_mk, f"{CARPETAS['competiciones']}/{comp_row['competicion_id']}.html"))
+    crumbs_list.append((f"{loc_mk} - {vis_mk}", cpath))
     return PageMeta(
         canonical_path=cpath,
         description=desc,
@@ -718,8 +706,6 @@ def render_service_worker_js() -> str:
 def _sitemap_priority(rel: str) -> str:
     if rel == "index.html":
         return "1.0"
-    if rel == f"{CARPETAS['competiciones']}/reprezentacija.html":
-        return "0.9"
     if "/" not in rel:
         return "0.8"
     if rel.startswith(f"{CARPETAS['timovi']}/"):
@@ -763,17 +749,14 @@ def compute_sitemap_lastmod(ctx: SiteContext) -> dict[str, str]:
         if is_played and (global_latest is None or iso_d > global_latest):
             global_latest = iso_d
 
-        if bool(p.get("es_partido_seleccion")):
-            _bump(f"{CARPETAS['competiciones']}/reprezentacija.html", iso_d)
-        else:
-            cn = str(p.get("competicion_nombre") or "")
-            ct = str(p.get("competicion_temporada") or "")
-            crow = ctx.comp_by_name_season.get((cn, ct))
-            if crow is not None and crow.get("competicion_id"):
-                cid = str(crow["competicion_id"])
-                prev_c = comp_latest.get(cid)
-                if prev_c is None or iso_d > prev_c:
-                    comp_latest[cid] = iso_d
+        cn = str(p.get("competicion_nombre") or "")
+        ct = str(p.get("competicion_temporada") or "")
+        crow = ctx.comp_by_name_season.get((cn, ct))
+        if crow is not None and crow.get("competicion_id"):
+            cid = str(crow["competicion_id"])
+            prev_c = comp_latest.get(cid)
+            if prev_c is None or iso_d > prev_c:
+                comp_latest[cid] = iso_d
 
         for side_k in ("local", "visitante"):
             tm = p.get(side_k)

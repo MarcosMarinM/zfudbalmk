@@ -8,10 +8,8 @@ from collections import defaultdict
 from typing import Any
 
 from ..dictionaries import (
-    MAKEDONIJA_MK,
     es_competicion_copa,
     normalizar_categoria_competicion,
-    nt_category_sort_rank,
     obtener_clave_categoria_partido,
     ordenar_jornadas,
     ordenar_partidos_jornada,
@@ -35,8 +33,6 @@ from .helpers import (
     get_club_logo_path,
     get_entity_name,
     get_logo_tag,
-    nt_category_spans,
-    nt_tournament_spans,
     obtener_clase_zona_clasificacion,
     pjoin,
     player_name_spans_from_row,
@@ -853,442 +849,25 @@ def _enrich_stat_rows_for_comp(
 
 
 def _render_reprezentacija_pages(ctx: SiteContext, comp_info: dict[str, Any]) -> dict[str, str]:
-    """Generate the modern tabbed National Team hub (natprevaruvanja/reprezentacija.html)."""
+    """Generate reprezentacija.html + reprezentacija_<cat>.html pages."""
     out: dict[str, str] = {}
     cid = str(comp_info["competicion_id"])
+    mapa_lat = ctx.pipe.dictionaries.mapa_nombres_latinos
 
     nt_matches = [p for p in ctx.pipe.partidos_df if bool(p.get("es_partido_seleccion"))]
-    cats = sorted(
-        {str(p["categoria"]) for p in nt_matches if p.get("categoria") is not None},
-        key=nt_category_sort_rank,
+    cats = sorted({str(p["categoria"]) for p in nt_matches if p.get("categoria") is not None})
+
+    buttons = "".join(
+        f'<a href="{escape_html_attr(f"{cid}_{generar_id_seguro(cat, mapa_lat) or ""}.html")}" class="menu-button">{escape_html_text(cat)}</a>'
+        for cat in cats
     )
-    if not cats:
-        cats = ["A"]
-
-    # Index NT player stats by category
-    nt_players_by_cat: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for row in ctx.stats.national_team_career_by_category_df:
-        c = str(row.get("categoria") or "A")
-        nt_players_by_cat[c].append(row)
-
-    def _match_date_desc(p: dict[str, Any]) -> tuple[int, int, str]:
-        d = _parse_dmy(p.get("fecha"))
-        return (1, 0, str(p.get("id_partido") or "")) if d is None else (0, -d.toordinal(), str(p.get("id_partido") or ""))
-
-    def _match_date_asc(p: dict[str, Any]) -> tuple[int, int, str]:
-        d = _parse_dmy(p.get("fecha"))
-        return (1, 0, str(p.get("id_partido") or "")) if d is None else (0, d.toordinal(), str(p.get("id_partido") or ""))
-
-    cat_tabs_html: list[str] = []
-    cat_panels_html: list[str] = []
-
-    for idx_c, cat in enumerate(cats):
-        is_first = idx_c == 0
-        cat_slug = cat.lower().replace(" ", "-")
-        cat_all = [p for p in nt_matches if str(p.get("categoria") or "A") == cat]
-        upcoming = sorted(
-            [p for p in cat_all if bool(p.get("es_programado")) and not bool(p.get("es_cancelado"))],
-            key=_match_date_asc,
-        )
-        played_all = sorted(
-            [
-                p
-                for p in cat_all
-                if not bool(p.get("es_programado"))
-                and not (bool(p.get("es_cancelado")) and not bool(p.get("es_resultado_oficial")))
-            ],
-            key=_match_date_desc,
-        )
-
-        # Category KPIs
-        kpi_p = kpi_w = kpi_d = kpi_l = kpi_gf = kpi_ga = 0
-        n_official = 0
-        n_friendly = 0
-        h2h_map: dict[str, list[int]] = {}  # opp_mk -> [P, W, D, L, GF, GA]
-        for p in played_all:
-            if str(p.get("nt_tipo") or "official") == "friendly":
-                n_friendly += 1
-            else:
-                n_official += 1
-            gl = p.get("goles_local")
-            gv = p.get("goles_visitante")
-            if gl is None or gv is None:
-                continue
-            gl_i, gv_i = int(float(gl)), int(float(gv))
-            loc = str(p.get("local") or "")
-            vis = str(p.get("visitante") or "")
-            mk_home = loc == MAKEDONIJA_MK
-            gf = gl_i if mk_home else gv_i
-            ga = gv_i if mk_home else gl_i
-            opp = vis if mk_home else loc
-            kpi_p += 1
-            kpi_gf += gf
-            kpi_ga += ga
-            if gf > ga:
-                kpi_w += 1
-            elif gf == ga:
-                kpi_d += 1
-            else:
-                kpi_l += 1
-            if opp and opp != MAKEDONIJA_MK:
-                st = h2h_map.get(opp)
-                if st is None:
-                    st = [0, 0, 0, 0, 0, 0]
-                    h2h_map[opp] = st
-                st[0] += 1
-                if gf > ga:
-                    st[1] += 1
-                elif gf == ga:
-                    st[2] += 1
-                else:
-                    st[3] += 1
-                st[4] += gf
-                st[5] += ga
-
-        win_pct = f"{(100.0 * kpi_w / kpi_p):.1f}%" if kpi_p > 0 else "—"
-        gd_val = kpi_gf - kpi_ga
-        gd_str = f"+{gd_val}" if gd_val > 0 else str(gd_val)
-
-        cat_tabs_html.append(
-            f'<button type="button" class="nt-cat-tab{" active" if is_first else ""}" '
-            f'data-nt-cat="{escape_html_attr(cat_slug)}" role="tab" '
-            f'aria-selected="{"true" if is_first else "false"}">'
-            f'<span class="nt-cat-tab-label">{nt_category_spans(ctx, cat)}</span>'
-            f'<span class="nt-cat-tab-count">{len(played_all)}</span>'
-            "</button>"
-        )
-
-        # Upcoming fixtures block (if any)
-        upcoming_html = ""
-        if upcoming:
-            up_cards: list[str] = []
-            for p in upcoming:
-                loc = str(p.get("local") or "")
-                vis = str(p.get("visitante") or "")
-                fecha_s = escape_html_text(str(p.get("fecha") or ""))
-                hora_s = str(p.get("hora") or "").strip()
-                time_s = f" · {escape_html_text(hora_s)}" if hora_s and hora_s != "00:00" else ""
-                tipo_key = "nt_badge_friendly" if str(p.get("nt_tipo") or "") == "friendly" else "nt_badge_official"
-                up_cards.append(
-                    '<div class="nt-upcoming-card">'
-                    f'<div class="nt-upcoming-meta"><span>{fecha_s}{time_s}</span>'
-                    f'<span class="nt-type-pill">{nt_tournament_spans(ctx, p)}</span>'
-                    f'<span class="nt-badge nt-badge--{escape_html_attr(str(p.get("nt_tipo") or "official"))}">{t_html(ctx, tipo_key)}</span>'
-                    "</div>"
-                    '<div class="nt-upcoming-teams">'
-                    f'<span class="nt-match-team nt-match-team--home">{entity_name_spans(ctx, loc)}{get_logo_tag(ctx, loc, css_class="mini-logo", width=20, height=20)}</span>'
-                    '<span class="nt-upcoming-vs">vs</span>'
-                    f'<span class="nt-match-team nt-match-team--away">{get_logo_tag(ctx, vis, css_class="mini-logo", width=20, height=20)}{entity_name_spans(ctx, vis)}</span>'
-                    "</div></div>"
-                )
-            upcoming_html = (
-                '<section class="nt-upcoming-section">'
-                f'<h3 class="nt-section-title">{t_html(ctx, "nt_upcoming_title")}</h3>'
-                f'<div class="nt-upcoming-grid">{"".join(up_cards)}</div>'
-                "</section>"
-            )
-
-        # Group played matches by campaign (nt_comp_mk, nt_tipo, nt_year) ordered by newest match
-        campaigns: dict[tuple[str, str, int], list[dict[str, Any]]] = defaultdict(list)
-        campaign_order: list[tuple[str, str, int]] = []
-        for p in played_all:
-            c_mk = str(p.get("nt_comp_mk") or t_text(ctx, "competition_reprezentacija", "mk"))
-            c_tipo = str(p.get("nt_tipo") or "official")
-            yr = int(p["nt_year"]) if p.get("nt_year") else (_parse_dmy(p.get("fecha")).year if _parse_dmy(p.get("fecha")) else 0)  # type: ignore[union-attr]
-            # Group friendlies by year cleanly
-            ckey = (c_mk, c_tipo, yr if c_tipo == "friendly" else 0)
-            if ckey not in campaigns:
-                campaign_order.append(ckey)
-            campaigns[ckey].append(p)
-
-        campaigns_html: list[str] = []
-        for ckey in campaign_order:
-            c_rows = campaigns[ckey]
-            c_tipo = ckey[1]
-            c_yr = ckey[2]
-            rep_p = c_rows[0]
-            c_title_html = nt_tournament_spans(ctx, rep_p)
-            if c_tipo == "friendly":
-                if len(c_rows) > 1:
-                    c_title_html = t_html(ctx, "nt_filter_friendly")
-                if c_yr > 0:
-                    c_title_html = f"{c_title_html} {c_yr}"
-            tipo_badge_key = "nt_badge_friendly" if c_tipo == "friendly" else "nt_badge_official"
-
-            cw = cd = cl = 0
-            m_rows_html: list[str] = []
-            for p in c_rows:
-                mid_s = str(p.get("id_partido") or "")
-                loc = str(p.get("local") or "")
-                vis = str(p.get("visitante") or "")
-                gl = p.get("goles_local")
-                gv = p.get("goles_visitante")
-                pl = p.get("penales_local")
-                pv = p.get("penales_visitante")
-                res_cls = "nt-res--na"
-                if gl is not None and gv is not None:
-                    gl_i, gv_i = int(float(gl)), int(float(gv))
-                    mk_home = loc == MAKEDONIJA_MK
-                    gf = gl_i if mk_home else gv_i
-                    ga = gv_i if mk_home else gl_i
-                    if gf > ga:
-                        cw += 1
-                        res_cls = "nt-res--w"
-                    elif gf == ga:
-                        cd += 1
-                        res_cls = "nt-res--d"
-                    else:
-                        cl += 1
-                        res_cls = "nt-res--l"
-                    score_txt = f"{gl_i}-{gv_i}"
-                    if pl is not None and pv is not None:
-                        score_txt = f"{score_txt} ({fmt_int(pl)}-{fmt_int(pv)})"
-                    if bool(p.get("es_resultado_oficial")):
-                        score_txt = f"{score_txt}*"
-                else:
-                    score_txt = "–"
-
-                has_link = bool(mid_s) and mid_s in ctx.generated_match_ids
-                tag = "a" if has_link else "div"
-                href_attr = (
-                    f' href="{escape_html_attr(pjoin("..", CARPETAS["partidos"], f"{mid_s}.html"))}"'
-                    if has_link
-                    else ""
-                )
-                m_rows_html.append(
-                    f'<{tag} class="nt-match-row{" is-link" if has_link else ""}"{href_attr} '
-                    f'data-nt-type="{escape_html_attr(c_tipo)}">'
-                    f'<span class="nt-match-date">{escape_html_text(str(p.get("fecha") or ""))}</span>'
-                    '<span class="nt-match-teams">'
-                    f'<span class="nt-match-team nt-match-team--home{" is-mk" if loc == MAKEDONIJA_MK else ""}">'
-                    f'<span class="nt-team-nm">{entity_name_spans(ctx, loc)}</span>'
-                    f'{get_logo_tag(ctx, loc, css_class="mini-logo", width=18, height=18)}'
-                    "</span>"
-                    f'<span class="nt-score-pill {res_cls}">{escape_html_text(score_txt)}</span>'
-                    f'<span class="nt-match-team nt-match-team--away{" is-mk" if vis == MAKEDONIJA_MK else ""}">'
-                    f'{get_logo_tag(ctx, vis, css_class="mini-logo", width=18, height=18)}'
-                    f'<span class="nt-team-nm">{entity_name_spans(ctx, vis)}</span>'
-                    "</span></span>"
-                    f"</{tag}>"
-                )
-
-            c_rec_html = f'<span class="nt-camp-record">{cw}-{cd}-{cl}</span>' if (cw + cd + cl) > 0 else ""
-            campaigns_html.append(
-                f'<div class="nt-campaign-card" data-nt-type="{escape_html_attr(c_tipo)}">'
-                '<div class="nt-campaign-header">'
-                f'<div class="nt-campaign-title">{c_title_html}</div>'
-                '<div class="nt-campaign-badges">'
-                f'<span class="nt-badge nt-badge--{escape_html_attr(c_tipo)}">{t_html(ctx, tipo_badge_key)}</span>'
-                f"{c_rec_html}"
-                "</div></div>"
-                f'<div class="nt-campaign-matches">{"".join(m_rows_html)}</div>'
-                "</div>"
-            )
-
-        filter_bar = (
-            '<div class="nt-filter-bar">'
-            '<div class="segmented-control nt-type-filter" role="group">'
-            f'<button type="button" class="seg-btn active" data-nt-filter="all">{t_html(ctx, "nt_filter_all")} <span class="nt-f-cnt">({len(played_all)})</span></button>'
-            f'<button type="button" class="seg-btn" data-nt-filter="official">{t_html(ctx, "nt_filter_official")} <span class="nt-f-cnt">({n_official})</span></button>'
-            f'<button type="button" class="seg-btn" data-nt-filter="friendly">{t_html(ctx, "nt_filter_friendly")} <span class="nt-f-cnt">({n_friendly})</span></button>'
-            "</div></div>"
-        )
-        no_matches_html = t_html(ctx, "nt_no_matches_filter")
-        campaigns_body = "".join(campaigns_html) if campaigns_html else f'<p class="records-empty">{no_matches_html}</p>'
-        matches_panel_html = (
-            f"{filter_bar}"
-            f'<div class="nt-campaigns-list">{campaigns_body}</div>'
-            f'<p class="records-empty nt-empty-filter" style="display:none;">{no_matches_html}</p>'
-        )
-
-        # Caps & Top Scorers tables for this category
-        cat_pl_rows = [r for r in nt_players_by_cat.get(cat, ()) if int(r.get("Played") or 0) > 0]
-        caps_sorted = sorted(
-            cat_pl_rows,
-            key=lambda r: (-int(r.get("Played") or 0), -float(r.get("Minutes") or 0), -int(r.get("Goals") or 0), str(r.get("id") or "")),
-        )
-        scorers_sorted = sorted(
-            [r for r in cat_pl_rows if int(r.get("Goals") or 0) > 0],
-            key=lambda r: (-int(r.get("Goals") or 0), int(r.get("Played") or 0), -float(r.get("Minutes") or 0), str(r.get("id") or "")),
-        )
-
-        def _render_nt_caps_table(rows_list: list[dict[str, Any]]) -> str:
-            if not rows_list:
-                return f'<p class="records-empty">{t_html(ctx, "records_no_data")}</p>'
-            trs: list[str] = []
-            prev_val: int | None = None
-            cur_rk = 0
-            for i_r, r in enumerate(rows_list, start=1):
-                val = int(r.get("Played") or 0)
-                if prev_val is None or val != prev_val:
-                    cur_rk = i_r
-                    prev_val = val
-                pid_s = str(r["id"])
-                p_row = ctx.player_by_id.get(pid_s)
-                p_href = pjoin("..", CARPETAS["jugadoras"], f"{pid_s}.html")
-                extra_cls = ' class="nt-extra-row" style="display:none;"' if i_r > 20 else ""
-                trs.append(
-                    f"<tr{extra_cls}>"
-                    f'<td class="rec-rank">{cur_rk}</td>'
-                    f'<td class="rec-main"><a href="{escape_html_attr(p_href)}">{player_name_spans_from_row(ctx, p_row or {"id": pid_s})}</a></td>'
-                    f'<td class="rec-num">{int(r.get("Official_Played") or 0)}</td>'
-                    f'<td class="rec-num">{int(r.get("Friendly_Played") or 0)}</td>'
-                    f'<td class="rec-val">{val}</td>'
-                    f'<td class="rec-num">{fmt_int(round(float(r.get("Minutes") or 0)))}</td>'
-                    "</tr>"
-                )
-            more_btn = (
-                f'<button type="button" class="nt-show-all-btn">{t_html(ctx, "h2h_show_all_players")} ({len(rows_list)})</button>'
-                if len(rows_list) > 20
-                else ""
-            )
-            return (
-                '<div class="table-scroll-wrapper"><table class="records-table nt-lb-table">'
-                "<thead><tr>"
-                '<th class="rec-rank">#</th>'
-                f'<th>{t_html(ctx, "col_player")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "nt_col_official")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "nt_col_friendly")}</th>'
-                f'<th class="rec-val">{t_html(ctx, "player_apps")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "player_mins")}</th>'
-                f'</tr></thead><tbody>{"".join(trs)}</tbody></table></div>{more_btn}'
-            )
-
-        def _render_nt_scorers_table(rows_list: list[dict[str, Any]]) -> str:
-            if not rows_list:
-                return f'<p class="records-empty">{t_html(ctx, "records_no_data")}</p>'
-            trs: list[str] = []
-            prev_val: int | None = None
-            cur_rk = 0
-            for i_r, r in enumerate(rows_list, start=1):
-                val = int(r.get("Goals") or 0)
-                if prev_val is None or val != prev_val:
-                    cur_rk = i_r
-                    prev_val = val
-                pid_s = str(r["id"])
-                p_row = ctx.player_by_id.get(pid_s)
-                p_href = pjoin("..", CARPETAS["jugadoras"], f"{pid_s}.html")
-                extra_cls = ' class="nt-extra-row" style="display:none;"' if i_r > 20 else ""
-                trs.append(
-                    f"<tr{extra_cls}>"
-                    f'<td class="rec-rank">{cur_rk}</td>'
-                    f'<td class="rec-main"><a href="{escape_html_attr(p_href)}">{player_name_spans_from_row(ctx, p_row or {"id": pid_s})}</a></td>'
-                    f'<td class="rec-num">{int(r.get("Played") or 0)}</td>'
-                    f'<td class="rec-num">{int(r.get("Official_Goals") or 0)}</td>'
-                    f'<td class="rec-num">{int(r.get("Friendly_Goals") or 0)}</td>'
-                    f'<td class="rec-val">{val}</td>'
-                    "</tr>"
-                )
-            more_btn = (
-                f'<button type="button" class="nt-show-all-btn">{t_html(ctx, "h2h_show_all_players")} ({len(rows_list)})</button>'
-                if len(rows_list) > 20
-                else ""
-            )
-            return (
-                '<div class="table-scroll-wrapper"><table class="records-table nt-lb-table">'
-                "<thead><tr>"
-                '<th class="rec-rank">#</th>'
-                f'<th>{t_html(ctx, "col_player")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "player_apps")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "nt_col_official")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "nt_col_friendly")}</th>'
-                f'<th class="rec-val">{t_html(ctx, "player_goals")}</th>'
-                f'</tr></thead><tbody>{"".join(trs)}</tbody></table></div>{more_btn}'
-            )
-
-        players_panel_html = (
-            '<div class="nt-leaderboards-grid">'
-            f'<div class="records-box"><h4 class="records-box-header">{t_html(ctx, "nt_top_caps")}</h4>{_render_nt_caps_table(caps_sorted)}</div>'
-            f'<div class="records-box"><h4 class="records-box-header">{t_html(ctx, "nt_top_scorers")}</h4>{_render_nt_scorers_table(scorers_sorted)}</div>'
-            "</div>"
-        )
-
-        # H2H vs Countries table
-        h2h_rows = sorted(
-            h2h_map.items(),
-            key=lambda kv: (-kv[1][0], -kv[1][1], -(kv[1][4] - kv[1][5]), kv[0]),
-        )
-        if h2h_rows:
-            h2h_trs: list[str] = []
-            for opp_mk, st in h2h_rows:
-                gd_o = st[4] - st[5]
-                gd_o_str = f"+{gd_o}" if gd_o > 0 else str(gd_o)
-                h2h_trs.append(
-                    "<tr>"
-                    f'<td class="rec-main"><span class="nt-h2h-country">{get_logo_tag(ctx, opp_mk, css_class="mini-logo", width=18, height=18)}{entity_name_spans(ctx, opp_mk)}</span></td>'
-                    f'<td class="rec-val">{st[0]}</td>'
-                    f'<td class="rec-num">{st[1]}</td>'
-                    f'<td class="rec-num">{st[2]}</td>'
-                    f'<td class="rec-num">{st[3]}</td>'
-                    f'<td class="rec-num">{st[4]}:{st[5]}</td>'
-                    f'<td class="rec-num">{gd_o_str}</td>'
-                    "</tr>"
-                )
-            h2h_panel_html = (
-                '<div class="records-box"><div class="table-scroll-wrapper"><table class="records-table nt-h2h-table">'
-                "<thead><tr>"
-                f'<th>{t_html(ctx, "nt_col_country")}</th>'
-                f'<th class="rec-val">{t_html(ctx, "standings_p")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "standings_w")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "standings_d")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "standings_l")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "h2h_goals_balance")}</th>'
-                f'<th class="rec-num">{t_html(ctx, "standings_gd")}</th>'
-                f'</tr></thead><tbody>{"".join(h2h_trs)}</tbody></table></div></div>'
-            )
-        else:
-            h2h_panel_html = f'<p class="records-empty">{t_html(ctx, "records_no_data")}</p>'
-
-        kpi_strip = (
-            '<div class="nt-kpi-grid">'
-            f'<div class="nt-kpi-card"><span class="nt-kpi-val">{kpi_p}</span><span class="nt-kpi-lbl">{t_html(ctx, "referee_header_matches")}</span></div>'
-            f'<div class="nt-kpi-card"><span class="nt-kpi-val">{kpi_w}-{kpi_d}-{kpi_l}</span><span class="nt-kpi-lbl">{t_html(ctx, "standings_w")}-{t_html(ctx, "standings_d")}-{t_html(ctx, "standings_l")}</span></div>'
-            f'<div class="nt-kpi-card"><span class="nt-kpi-val">{kpi_gf}:{kpi_ga} <small>({gd_str})</small></span><span class="nt-kpi-lbl">{t_html(ctx, "h2h_goals_balance")}</span></div>'
-            f'<div class="nt-kpi-card"><span class="nt-kpi-val">{win_pct}</span><span class="nt-kpi-lbl">{t_html(ctx, "h2h_win_pct")}</span></div>'
-            "</div>"
-        )
-
-        subtabs_nav = (
-            '<div class="nt-subtabs-nav" role="tablist">'
-            f'<button type="button" class="nt-subtab-btn active" data-nt-subtab="matches">{t_html(ctx, "nt_tab_matches")}</button>'
-            f'<button type="button" class="nt-subtab-btn" data-nt-subtab="players">{t_html(ctx, "nt_tab_players")}</button>'
-            f'<button type="button" class="nt-subtab-btn" data-nt-subtab="h2h">{t_html(ctx, "nt_tab_h2h")}</button>'
-            "</div>"
-        )
-
-        cat_panels_html.append(
-            f'<div class="nt-cat-panel{" active" if is_first else ""}" data-nt-panel="{escape_html_attr(cat_slug)}">'
-            f"{kpi_strip}"
-            f"{upcoming_html}"
-            f"{subtabs_nav}"
-            f'<div class="nt-subtab-panel active" data-nt-subpanel="matches">{matches_panel_html}</div>'
-            f'<div class="nt-subtab-panel" data-nt-subpanel="players">{players_panel_html}</div>'
-            f'<div class="nt-subtab-panel" data-nt-subpanel="h2h">{h2h_panel_html}</div>'
-            "</div>"
-        )
-
-    hub_html = (
-        '<div class="nt-hub" id="nt-hub">'
-        '<header class="nt-hero">'
-        '<div class="nt-hero-left">'
-        f'{get_logo_tag(ctx, MAKEDONIJA_MK, css_class="nt-hero-flag", width=48, height=48)}'
-        '<div class="nt-hero-text">'
-        f'<h2>{comp_name_spans(ctx, comp_info)}</h2>'
-        f'<p class="nt-hero-sub">{t_html(ctx, "nt_hub_subtitle")}</p>'
-        "</div></div>"
-        "</header>"
-        f'<div class="nt-cat-tabs" id="nt-cat-tabs" role="tablist">{"".join(cat_tabs_html)}</div>'
-        f'{"".join(cat_panels_html)}'
-        "</div>"
-    )
-
+    menu_html = f'<h2>{comp_name_spans(ctx, comp_info)}</h2><div class="menu-container">{buttons}</div>'
     out[f"{cid}.html"] = crear_pagina_html(
         ctx,
-        hub_html,
+        menu_html,
         t_text(ctx, "site_title", "mk"),
         path_to_assets="..",
         current_page_id="national_team",
-        title_by_lang=title_map_for_comp(ctx, comp_info),
         page_meta=meta_reprezentacija(
             ctx,
             filename=f"{cid}.html",
@@ -1296,6 +875,58 @@ def _render_reprezentacija_pages(ctx: SiteContext, comp_info: dict[str, Any]) ->
             title_en=str(comp_info.get("nombre_completo_en") or ""),
         ),
     )
+
+    for cat in cats:
+        cat_matches = [p for p in nt_matches if p.get("categoria") == cat]
+        cat_matches.sort(
+            key=lambda p: (
+                (1, 0) if _parse_dmy(p.get("fecha")) is None else (0, -_parse_dmy(p.get("fecha")).toordinal())  # type: ignore[union-attr]
+            )
+        )
+        items_html: list[str] = []
+        for p in cat_matches:
+            pid = p.get("id_partido")
+            is_ph = pid is None
+            is_canc = bool(p.get("es_cancelado")) and not bool(p.get("es_resultado_oficial"))
+            if is_canc:
+                res_html = t_html(ctx, "match_cancelled")
+            elif is_ph:
+                res_html = "<span> - </span>"
+            else:
+                rb = f"{fmt_int(p.get('goles_local'))}-{fmt_int(p.get('goles_visitante'))}"
+                if p.get("penales_local") is not None:
+                    rb = f"{rb} ({fmt_int(p.get('penales_local'))}-{fmt_int(p.get('penales_visitante'))})"
+                if bool(p.get("es_resultado_oficial")):
+                    rb = f"{rb}*"
+                res_html = f"<span>{escape_html_text(rb)}</span>"
+            common = (
+                f'<span class="equipo equipo-local">{get_logo_tag(ctx, p.get("local"))}{entity_name_spans(ctx, p.get("local"))}</span>'
+                f'<span class="resultado">{res_html}</span>'
+                f'<span class="equipo equipo-visitante">{entity_name_spans(ctx, p.get("visitante"))}{get_logo_tag(ctx, p.get("visitante"))}</span>'
+            )
+            date_p = f'<p class="nat-match-date">{escape_html_text(str(p.get("fecha") or ""))}</p>'
+            if is_ph or is_canc:
+                cls = "partido-link-cancelled" if is_canc else "partido-link-placeholder"
+                items_html.append(f'{date_p}<div class="{cls}">{common}</div>')
+            else:
+                href = pjoin("..", CARPETAS["partidos"], f"{pid}.html")
+                items_html.append(f'{date_p}<a class="partido-link" href="{escape_html_attr(href)}">{common}</a>')
+
+        cat_body = f'<h2>{comp_name_spans(ctx, comp_info)} - {escape_html_text(cat)}</h2>{"".join(items_html)}'
+        cat_file = f"{cid}_{generar_id_seguro(cat, mapa_lat) or ''}.html"
+        out[cat_file] = crear_pagina_html(
+            ctx,
+            cat_body,
+            t_text(ctx, "site_title", "mk"),
+            path_to_assets="..",
+            current_page_id="national_team",
+            page_meta=meta_reprezentacija(
+                ctx,
+                filename=cat_file,
+                title_mk=f"{comp_info.get('nombre_completo_mk') or comp_info.get('competicion_nombre') or ''} - {cat}",
+                title_en=f"{comp_info.get('nombre_completo_en') or ''} - {cat}" if comp_info.get("nombre_completo_en") else None,
+            ),
+        )
     return out
 
 

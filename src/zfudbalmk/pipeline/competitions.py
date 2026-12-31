@@ -359,40 +359,6 @@ def apply_competition_disambiguation_and_build_unique(
             c["n_in_group"] = None
             c["es_anidada"] = False
 
-    # 8. Append synthetic National Team (`reprezentacija`) competition if any NT match is present
-    if any(p.get("es_partido_seleccion") is True for p in partidos_df):
-        textos = dicts.textos
-        nt_entry: dict[str, Any] = {
-            "competicion_nombre": _REPREZ,
-            "competicion_temporada": "",
-            "temporada_display": "",
-            "categoria": None,
-            "division": None,
-            "vid_natprevaruvanje": None,
-            "min_age": None,
-            "max_age": None,
-            "nombre_lower": _REPREZ.lower(),
-            "start_year": None,
-            "sort_year": None,
-            "importancia_score": 0.0,
-            "baraz_modifier": 0.0,
-            "final_score": 0.0,
-            "orden_primario": 0,
-            "competicion_nombre_clean": _REPREZ.lower(),
-            "vid_clean": None,
-            "competicion_id": "reprezentacija",
-            ".display_season": "",
-            "n_in_group": None,
-            "es_anidada": False,
-        }
-        for lg in langs:
-            lbl = textos.get(lg, {}).get("competition_reprezentacija") or _REPREZ
-            nt_entry[f"base_name_{lg}"] = lbl
-            nt_entry[f"vid_name_{lg}"] = None
-            nt_entry[f"nombre_completo_{lg}"] = lbl
-            nt_entry[f"vid_natprevaruvanje_{lg}"] = None
-        comps.append(nt_entry)
-
     return comps
 
 

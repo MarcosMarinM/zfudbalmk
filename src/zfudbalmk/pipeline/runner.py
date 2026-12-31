@@ -6,7 +6,6 @@ from typing import Any
 
 from ..ade import (
     apply_dob_eligibility_split,
-    link_national_team_appearances,
     merge_private_player_bios,
     process_player_bio,
     run_ade_clustering,
@@ -14,7 +13,7 @@ from ..ade import (
 from ..ade.id_resolution import EventIdResolver
 from ..bio_store import ApprovedPlayerBio, load_private_bio_file
 from ..db import Database
-from ..dictionaries import MAKEDONIJA_MK, Dictionaries, load_dictionaries
+from ..dictionaries import Dictionaries, load_dictionaries
 from ..overrides import OverridesBundle, load_overrides
 from ..text.names import str_squish
 from .competitions import (
@@ -71,14 +70,12 @@ def run_pipeline_from_matches(
     goles_raw, tarjetas_raw, penales_raw = build_raw_events(
         matches, partidos_by_id, ids_excluidos_stats, dicts
     )
-    arbitros_df = build_arbitros_df(matches, dicts, partidos_by_id=partidos_by_id)
+    arbitros_df = build_arbitros_df(matches, dicts)
     estadios_df = build_estadios_df(matches, partidos_by_id, dicts)
     staff_df = build_staff_df(matches, partidos_by_id, dicts)
 
-    # Step 10.3: Raw appearances + 3-phase ADE (domestic untouched -> Macedonia NT link -> foreign ephemeral)
-    ap_domestic_raw: list[dict[str, Any]] = []
-    ap_nt_mk_raw: list[dict[str, Any]] = []
-    ap_nt_opp_raw: list[dict[str, Any]] = []
+    # Step 10.3: Raw appearances + ADE clustering
+    apariciones_raw: list[dict[str, Any]] = []
     ade_row = 0
     for res in matches:
         pi = res.get("partido_info")
@@ -87,8 +84,6 @@ def run_pipeline_from_matches(
         mid = str(pi.get("id_partido"))
         if mid in ids_excluidos_stats:
             continue
-        p_row = partidos_by_id.get(mid)
-        is_nt = bool(p_row.get("es_partido_seleccion")) if p_row is not None else False
         for lkey, team in (("alineacion_local", pi.get("local")), ("alineacion_visitante", pi.get("visitante"))):
             for row in res.get(lkey) or ():
                 ade_row += 1
@@ -97,44 +92,14 @@ def run_pipeline_from_matches(
                 nr["equipo"] = team
                 nr["nombre"] = str_squish(nr.get("nombre"))
                 nr[".ade_row"] = ade_row
-                if not is_nt:
-                    ap_domestic_raw.append(nr)
-                elif team == MAKEDONIJA_MK:
-                    ap_nt_mk_raw.append(nr)
-                else:
-                    ap_nt_opp_raw.append(nr)
+                apariciones_raw.append(nr)
 
-    id_mapping_heuristic, apariciones_ade_dom = run_ade_clustering(
-        ap_domestic_raw, partidos_by_id, dicts, private_bios=private_bios
+    id_mapping_heuristic, apariciones_ade = run_ade_clustering(
+        apariciones_raw, partidos_by_id, dicts, private_bios=private_bios
     )
 
-    # Step 10.3.5: DOB eligibility split (domestic clubs)
-    apariciones_dob_dom, dob_split_ids = apply_dob_eligibility_split(apariciones_ade_dom, partidos_by_id, dicts)
-
-    # Step 10.4a: Domestic player bio reconciliation FIRST (so verified domestic DOBs guide NT linking
-    # and domestic bios can NEVER be perturbed by international appearances)
-    posiciones_procesadas_df = process_player_bio(
-        dicts,
-        id_mapping_heuristic,
-        apariciones=apariciones_dob_dom,
-        partidos_by_id=partidos_by_id,
-    )
-    if private_bios:
-        posiciones_procesadas_df = merge_private_player_bios(
-            posiciones_procesadas_df, private_bios, dicts
-        )
-
-    # Step 10.3.5b: National team linking (Phase 3 of 3-phase ADE using reconciled domestic DOBs)
-    ap_nt_mk_res, ap_nt_opp_res, nt_heuristic_extra = link_national_team_appearances(
-        ap_nt_mk_raw,
-        ap_nt_opp_raw,
-        apariciones_dob_dom,
-        partidos_by_id,
-        dicts,
-        private_bios=private_bios,
-        domestic_bios=posiciones_procesadas_df,
-    )
-    apariciones_dob = apariciones_dob_dom + ap_nt_mk_res + ap_nt_opp_res
+    # Step 10.3.5: DOB eligibility split
+    apariciones_dob, dob_split_ids = apply_dob_eligibility_split(apariciones_ade, partidos_by_id, dicts)
 
     # Step 10.3.6: 5-level event ID resolution
     resolver = EventIdResolver(apariciones_dob, dicts)
@@ -147,26 +112,21 @@ def run_pipeline_from_matches(
         matches, apariciones_dob, partidos_by_id, tarjetas_df, dicts
     )
 
-    # Step 10.4b: Append bio metadata for NT-only players (diaspora / pre-2013)
-    if nt_heuristic_extra:
-        existing_bio_ids = {str(b.get("id") or "") for b in posiciones_procesadas_df}
-        nt_only_bios = process_player_bio(
-            dicts,
-            nt_heuristic_extra,
-            apariciones=ap_nt_mk_res,
-            partidos_by_id=partidos_by_id,
+    # Step 10.4: Player bio data + homonym-safe ADE reconciliation + private approved bios overlay
+    posiciones_procesadas_df = process_player_bio(
+        dicts,
+        id_mapping_heuristic,
+        apariciones=apariciones_dob,
+        partidos_by_id=partidos_by_id,
+    )
+    if private_bios:
+        posiciones_procesadas_df = merge_private_player_bios(
+            posiciones_procesadas_df, private_bios, dicts
         )
-        if private_bios:
-            nt_only_bios = merge_private_player_bios(nt_only_bios, private_bios, dicts)
-        for b in nt_only_bios:
-            bid = str(b.get("id") or "")
-            if bid and bid not in existing_bio_ids:
-                existing_bio_ids.add(bid)
-                posiciones_procesadas_df.append(b)
 
     # Step 10.4.5: Staff reversed-name cleanup
     staff_df, staff_reversed_stale_slugs = normalize_reversed_staff_names(
-        staff_df, apariciones_df, arbitros_df, dicts, partidos_by_id=partidos_by_id
+        staff_df, apariciones_df, arbitros_df, dicts
     )
 
     # Step 10.5: Master entity translations table

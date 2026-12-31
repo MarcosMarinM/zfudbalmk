@@ -28,12 +28,10 @@ from .helpers import (
     entity_name_spans,
     etiqueta_jornada_por_clave,
     fmt_int,
+    get_club_logo_path,
     get_entity_name,
     get_logo_tag,
     get_national_team_iso,
-    get_team_media_url,
-    nt_category_spans,
-    nt_tournament_spans,
     pjoin,
     player_name_spans_from_row,
     render_role_label,
@@ -721,25 +719,15 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
 
     # Competition & round label
     comp_info = ctx.comp_by_name_season.get((cname, ctemp))
-    comp_id = str(comp_info["competicion_id"]) if comp_info is not None else ("reprezentacija" if is_nt_match else "")
-    if is_nt_match:
-        comp_name_spans_val = nt_tournament_spans(ctx, partido_info)
-        comp_name_base_val = comp_name_spans_val
-    else:
-        comp_name_spans_val = comp_name_spans(ctx, comp_info) if comp_info is not None else escape_html_text(cname)
-        comp_name_base_val = comp_name_spans(ctx, comp_info, season_override="") if comp_info is not None else escape_html_text(cname)
+    comp_id = str(comp_info["competicion_id"]) if comp_info is not None else ""
+    comp_name_spans_val = comp_name_spans(ctx, comp_info) if comp_info is not None else escape_html_text(cname)
+    comp_name_base_val = comp_name_spans(ctx, comp_info, season_override="") if comp_info is not None else escape_html_text(cname)
 
     is_cup_match = es_competicion_copa(cname)
     mapa_copa = crear_mapa_claves_ronda_copa(ctx.matches_by_comp_key.get((cname, ctemp), [])) if is_cup_match else {}
     jornada_val = partido_info.get("jornada")
     if is_nt_match:
-        nt_cat = str(partido_info.get("categoria") or "A")
-        nt_tipo = str(partido_info.get("nt_tipo") or "official")
-        nt_tipo_key = "nt_badge_friendly" if nt_tipo == "friendly" else "nt_badge_official"
-        jornada_texto = (
-            f'<span class="mp-nt-cat-badge">{nt_category_spans(ctx, nt_cat)}</span> '
-            f'<span class="nt-badge nt-badge--{escape_html_attr(nt_tipo)}">{t_html(ctx, nt_tipo_key)}</span>'
-        )
+        jornada_texto = escape_html_text(str(partido_info.get("categoria") or ""))
     elif is_cup_match:
         clave_jc = mapa_copa.get(str_squish(str(jornada_val or "")))
         jornada_texto = etiqueta_jornada_por_clave(ctx, clave_jc, jornada_val)
@@ -893,17 +881,6 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
     if goles_na_list:
         goles_local_list.extend(goles_na_list)
 
-    skip_players_set = set(ctx.stats.player_ids_to_skip)
-
-    def _can_link_player(pid_val: str | None) -> bool:
-        return bool(pid_val) and pid_val in ctx.player_by_id and pid_val not in skip_players_set
-
-    def _render_player_display(p_row: dict[str, Any] | None, fallback_name: Any, pid_val: str | None) -> str:
-        if p_row is not None:
-            return player_name_spans_from_row(ctx, p_row)
-        fb = _safe_val(fallback_name, pid_val) or "???"
-        return escape_html_text(fb)
-
     # Helper: render lineup for one team
     def _render_lineup_team(team_mk: str) -> str:
         df_eq = [ap for ap in alineacion_partido if ap.get("equipo") == team_mk]
@@ -916,7 +893,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
                 (1, 0.0) if r.get("dorsal") is None else (0, float(r["dorsal"]))
             )
         )
-        should_click_team = not is_nt_match or team_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
+        should_click = not is_nt_match or team_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
 
         def _render_list(rows: list[dict[str, Any]]) -> str:
             if not rows:
@@ -964,8 +941,8 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
 
                 badge_gk = f'<span class="mp-role-badge mp-role-gk">{t_html(ctx, "badge_gk")}</span>' if bool(row_j.get("es_portera")) else ""
                 badge_cap = f'<span class="mp-role-badge mp-role-cap">{t_html(ctx, "badge_cap")}</span>' if bool(row_j.get("es_capitana")) else ""
-                p_spans = _render_player_display(row_j["_player_row"], row_j.get("nombre") or row_j.get("nombre_latin"), pid)
-                if should_click_team and _can_link_player(pid):
+                p_spans = player_name_spans_from_row(ctx, row_j["_player_row"] or {"id": pid})
+                if should_click:
                     href_p = pjoin("..", CARPETAS["jugadoras"], f"{pid}.html")
                     p_el = f'<a href="{escape_html_attr(href_p)}" class="mp-lu-name">{p_spans}</a>'
                 else:
@@ -997,7 +974,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             gid = str(g["id"]) if g.get("id") is not None else None
             groups[(gid, str(g.get("tipo") or ""))].append(g)
 
-        grouped_rows: list[tuple[float, str | None, str, dict[str, Any] | None, Any, str]] = []
+        grouped_rows: list[tuple[float, str | None, str, dict[str, Any] | None, str]] = []
         for (gid, tipo), rows in groups.items():
             sorts = []
             mins_fmt = []
@@ -1011,15 +988,16 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
                 mins_fmt.append(_fmt_minute_html(ctx, m))
             primer_gol = min(sorts) if sorts else 999.0
             mins_str = "(" + ", ".join(mins_fmt) + ")"
-            grouped_rows.append((primer_gol, gid, tipo, rows[0]["_player_row"], rows[0].get("jugadora"), mins_str))
+            grouped_rows.append((primer_gol, gid, tipo, rows[0]["_player_row"] or {"id": gid}, mins_str))
 
         grouped_rows.sort(key=lambda t: (t[0], t[1] or "", t[2]))
+        should_link = not is_nt_match or local_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" or visit_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
 
         out_parts: list[str] = []
-        for _, gid, tipo, p_row, fb_nm, mins_str in grouped_rows:
+        for _, gid, tipo, p_row, mins_str in grouped_rows:
             og_el = f'<span class="mp-og-label">{t_html(ctx, "own_goal_label")}</span>' if tipo == "Autogol" else ""
-            p_spans = _render_player_display(p_row, fb_nm, gid)
-            if _can_link_player(gid):
+            p_spans = player_name_spans_from_row(ctx, p_row)
+            if should_link and gid is not None:
                 href_p = pjoin("..", CARPETAS["jugadoras"], f"{gid}.html")
                 p_el = f'<a href="{escape_html_attr(href_p)}"><span class="mp-goal-player">{p_spans}</span></a>'
             else:
@@ -1035,12 +1013,13 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
     def _render_timeline() -> str:
         if not cronologia:
             return f'<p class="mp-timeline-no-events">{t_html(ctx, "match_timeline_no_events")}</p>'
+        should_link = not is_nt_match or local_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" or visit_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
         ev_htmls: list[str] = []
         for e in cronologia:
             min_fmt = _fmt_minute_html(ctx, e["minuto"])
             p_name = e["jugadora_nombre"] or ""
             jid = e["jugadora_id"]
-            if _can_link_player(jid):
+            if should_link and jid:
                 p_el = f'<a href="{escape_html_attr(pjoin("..", CARPETAS["jugadoras"], f"{jid}.html"))}" class="player-name">{p_name}</a>'
             else:
                 p_el = f'<span class="player-name">{p_name}</span>'
@@ -1049,7 +1028,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             sub_el = ""
             if sub_name is not None:
                 sid = e["jugadora_sub_id"]
-                if _can_link_player(sid):
+                if should_link and sid:
                     sub_el = f'<a href="{escape_html_attr(pjoin("..", CARPETAS["jugadoras"], f"{sid}.html"))}" class="sub-name">{sub_name}</a>'
                 else:
                     sub_el = f'<span class="sub-name">{sub_name}</span>'
@@ -1130,8 +1109,6 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
     # Staff grid
     staff_html = ""
     if staff_raw:
-        staff_skip_set = set(ctx.stats.staff_names_to_skip)
-
         def _render_staff_side(team_mk: str) -> str:
             rows_s = [s for s in staff_raw if s.get("equipo") == team_mk]
             if not rows_s:
@@ -1140,10 +1117,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             for stf in rows_s:
                 snm = str(stf.get("nombre") or "")
                 sslug = generar_id_seguro(snm, mapa_lat) or ""
-                if (is_nt_match and team_mk != "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430") or snm in staff_skip_set or not sslug:
-                    slink = f"<span>{entity_name_spans(ctx, snm)}</span>"
-                else:
-                    slink = f'<a href="{escape_html_attr(pjoin("..", CARPETAS["staff"], f"{sslug}.html"))}">{entity_name_spans(ctx, snm)}</a>'
+                slink = f'<a href="{escape_html_attr(pjoin("..", CARPETAS["staff"], f"{sslug}.html"))}">{entity_name_spans(ctx, snm)}</a>'
                 lis_s.append(
                     f'<li class="staff-item"><span class="staff-role-label">{t_html(ctx, str(stf.get("rol") or ""))}:</span> {slink}</li>'
                 )
@@ -1178,16 +1152,9 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
         out_g: list[dict[str, Any]] = []
         for g in rows:
             m = g.get("minuto")
-            p_row = g.get("_player_row")
-            if p_row is not None:
-                p_html = player_name_spans_from_row(ctx, p_row)
-            elif g.get("jugadora") and str(g["jugadora"]).strip():
-                p_html = escape_html_text(str(g["jugadora"]).strip())
-            else:
-                p_html = player_name_spans_from_row(ctx, {"id": g.get("id")})
             out_g.append(
                 {
-                    "player": p_html,
+                    "player": player_name_spans_from_row(ctx, g["_player_row"] or {"id": g.get("id")}),
                     "minute": f"{fmt_int(m)}'" if m is not None else "",
                     "is_autogol": g.get("tipo") == "Autogol",
                 }
@@ -1219,8 +1186,8 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
         "local_slug": ctx.club_slug(local_mk),
         "visitante_slug": ctx.club_slug(visit_mk),
         "theme": tema_tarjeta_partido(cname),
-        "local_logo_path": get_team_media_url(ctx, local_mk, size="lg"),
-        "visitante_logo_path": get_team_media_url(ctx, visit_mk, size="lg"),
+        "local_logo_path": get_club_logo_path(ctx, local_mk, size="lg"),
+        "visitante_logo_path": get_club_logo_path(ctx, visit_mk, size="lg"),
         "translations": {
             "share_match": t_html(ctx, "share_match"),
             "result_title": {lg: textos.get(lg, {}).get("match_header_result") or "Result" for lg in langs},
@@ -1353,15 +1320,12 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
                     if r.get("resultado_penal") == "Gol"
                     else '<span class="mp-pen-badge is-missed">\u00d7</span>'
                 )
-                rpid = str(r.get("id") or "")
-                p_disp = _render_player_display(r["_player_row"], r.get("jugadora"), rpid)
-                if not rpid:
+                rpid = r.get("id")
+                if rpid is None:
                     pel = "NA"
-                elif _can_link_player(rpid):
-                    href_p = pjoin("..", CARPETAS["jugadoras"], f"{rpid}.html")
-                    pel = f'<a href="{escape_html_attr(href_p)}">{p_disp}</a>'
                 else:
-                    pel = f"<span>{p_disp}</span>"
+                    href_p = pjoin("..", CARPETAS["jugadoras"], f"{rpid}.html")
+                    pel = f'<a href="{escape_html_attr(href_p)}">{player_name_spans_from_row(ctx, r["_player_row"] or {"id": rpid})}</a>'
                 lis_p.append(
                     f'<li class="mp-pen-row">{badge}{pel}<span class="mp-pen-num">#{fmt_int(r.get("dorsal"))}</span></li>'
                 )
@@ -1376,24 +1340,14 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             "</div></section>"
         )
 
-    if is_nt_match:
-        nt_cat_slug = str(partido_info.get("categoria") or "A").strip().lower().replace(" ", "-")
-        comp_href = f'{pjoin("..", CARPETAS["competiciones"], "reprezentacija.html")}#cat-{nt_cat_slug}'
-        migas = crear_migas_pan(
-            [
-                (t_html(ctx, "menu_national_team"), pjoin("..", CARPETAS["competiciones"], "reprezentacija.html")),
-                (f"{entity_name_spans(ctx, local_mk)} - {entity_name_spans(ctx, visit_mk)}", None),
-            ]
-        )
-    else:
-        comp_href = pjoin("..", CARPETAS["competiciones"], f"{comp_id}.html")
-        migas = crear_migas_pan(
-            [
-                (t_html(ctx, "menu_competitions"), f"../{ARCHIVOS['archive']}.html"),
-                (comp_name_spans_val, comp_href),
-                (f"{entity_name_spans(ctx, local_mk)} - {entity_name_spans(ctx, visit_mk)}", None),
-            ]
-        )
+    comp_href = pjoin("..", CARPETAS["competiciones"], f"{comp_id}.html")
+    migas = crear_migas_pan(
+        [
+            (t_html(ctx, "menu_competitions"), f"../{ARCHIVOS['archive']}.html"),
+            (comp_name_spans_val, comp_href),
+            (f"{entity_name_spans(ctx, local_mk)} - {entity_name_spans(ctx, visit_mk)}", None),
+        ]
+    )
 
     fecha_hdr = partido_info.get("fecha")
     hdr_sub = (

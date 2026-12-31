@@ -12,12 +12,7 @@ from .aggregations import (
 )
 from .champions import compute_archive_and_champions
 from .models import StatsResult
-from .records import (
-    build_rec_honours_raw,
-    build_rec_nt_partidos_base,
-    build_rec_partidos_base,
-    compute_all_records_streaks,
-)
+from .records import build_rec_honours_raw, build_rec_partidos_base, compute_all_records_streaks
 
 
 def run_stats(pipe: PipelineResult, clock: Clock | None = None) -> StatsResult:
@@ -40,9 +35,8 @@ def run_stats(pipe: PipelineResult, clock: Clock | None = None) -> StatsResult:
 
     competiciones_archivo, champions = compute_archive_and_champions(pipe, standings, clk)
     rec_partidos_base = build_rec_partidos_base(pipe)
-    rec_nt_partidos_base = build_rec_nt_partidos_base(pipe)
     rec_honours_raw = build_rec_honours_raw(competiciones_archivo, champions, pipe)
-    records_streaks = compute_all_records_streaks(rec_partidos_base, rec_nt_partidos_base)
+    records_streaks = compute_all_records_streaks(rec_partidos_base)
 
     return StatsResult(
         jugadoras_stats_df=jugadoras_stats,
@@ -67,7 +61,6 @@ def run_stats(pipe: PipelineResult, clock: Clock | None = None) -> StatsResult:
         competiciones_archivo=competiciones_archivo,
         champions=champions,
         rec_partidos_base=rec_partidos_base,
-        rec_nt_partidos_base=rec_nt_partidos_base,
         rec_honours_raw=rec_honours_raw,
         records_streaks=records_streaks,
     )

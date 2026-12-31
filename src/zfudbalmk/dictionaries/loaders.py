@@ -11,7 +11,6 @@ from typing import Any
 import openpyxl
 
 from ..text.names import normalize_for_join, str_squish
-from .international import load_int_comps, load_int_matches, load_nt_player_links
 from .models import (
     CancelledMatchRule,
     ClassificationLegendEntry,
@@ -745,9 +744,6 @@ def load_dictionaries(root: Path) -> Dictionaries:
             )
 
     rangos_ids = load_rangos_ids(root)
-    int_comps = load_int_comps(root)
-    int_matches = load_int_matches(root, int_comps)
-    nt_player_links = load_nt_player_links(root)
 
     return Dictionaries(
         idiomas_soportados=idiomas_soportados,
@@ -785,7 +781,4 @@ def load_dictionaries(root: Path) -> Dictionaries:
         cancelled_matches_rules=cancelled_matches_rules,
         sanciones_clubes=sanciones_clubes,
         rangos_ids=rangos_ids,
-        int_comps=int_comps,
-        int_matches=int_matches,
-        nt_player_links=nt_player_links,
     )
