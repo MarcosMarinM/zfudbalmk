@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "id_partido": 1472132,
+  "reason": "FFM was showing 9'1\" as the goal minute (it was 10)",
+  "base_payload_hash": "sha256:7dd0525777d648359949154b9f4e441802b6840e49bb3b43f7eea56f59d36dca",
+  "goals": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Ирена Јованова",
+        "tipo": "Normal",
+        "minuto": "78",
+        "dorsal": 9
+      },
+      {
+        "side": "V",
+        "jugadora": "Симона Тасева",
+        "tipo": "Normal",
+        "minuto": "90",
+        "dorsal": 4
+      },
+      {
+        "side": "V",
+        "jugadora": "Елена Бошкоска",
+        "tipo": "Normal",
+        "minuto": "10",
+        "dorsal": 8
+      },
+      {
+        "side": "V",
+        "jugadora": "Катерина Милеска",
+        "tipo": "Normal",
+        "minuto": "43",
+        "dorsal": 10
+      },
+      {
+        "side": "V",
+        "jugadora": "Јована Ѓорѓиоска Блажеска",
+        "tipo": "Normal",
+        "minuto": "11",
+        "dorsal": 11
+      },
+      {
+        "side": "V",
+        "jugadora": "Јована Ѓорѓиоска Блажеска",
+        "tipo": "Normal",
+        "minuto": "20",
+        "dorsal": 11
+      }
+    ]
+  }
+}
