@@ -1395,12 +1395,6 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             ]
         )
 
-    nt_events_notice_html = (
-        f'<div class="mp-nt-events-note" role="note">{t_html(ctx, "nt_match_events_note")}</div>'
-        if is_nt_match
-        else ""
-    )
-
     fecha_hdr = partido_info.get("fecha")
     hdr_sub = (
         f"{jornada_texto} \u00b7 {escape_html_text(str(fecha_hdr))}"
@@ -1420,7 +1414,6 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
         f'<button id="mp-share-btn" class="mp-share-btn">{_SHARE_SVG_MATCH}<span>{t_html(ctx, "share_match")}</span></button>'
         f"{h2h_btn_html}</section>"
         f"{overview_html}"
-        f"{nt_events_notice_html}"
         '<section class="mp-lineups-section">'
         f'<h3 class="mp-section-title">{t_html(ctx, "lineups_title")}</h3>'
         '<div class="mp-lineups-grid">'

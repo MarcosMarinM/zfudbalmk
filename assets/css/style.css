@@ -4506,15 +4506,6 @@ a.nt-match-row.is-link:hover {
   background-color: var(--bg-surface-muted);
   color: var(--text-primary);
 }
-.mp-nt-events-note {
-  margin: 12px 0 4px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  border-left: 3px solid var(--accent-strong);
-  background-color: var(--bg-surface-muted);
-  font-size: 0.82rem;
-  color: var(--text-secondary);
-}
 .sp-nt-section {
   margin-top: 22px;
   padding-top: 16px;
