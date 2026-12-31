@@ -906,7 +906,8 @@ a.match-list-row:hover { text-decoration: none; }
     border-radius: var(--radius-pill);
   }
   .match-list-row .cell-goals::before { content: "\26bd "; font-size: 0.85em; }
-  .match-list-row .cell-minutes::after { content: "'"; }
+  .match-list-row .cell-minutes::after { content: " min"; }
+  html[lang="mk"] .match-list-row .cell-minutes::after { content: " \043c\0438\043d"; }
   .match-list-row .cell-cards:empty { display: none; }
 }
 

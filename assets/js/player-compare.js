@@ -26,7 +26,8 @@
       starts: "Стартер",
       mins: "Минути",
       goals: "Голови",
-      goals90: "Голови / 90'",
+      goals90: "Голови / 90 мин",
+      minUnit: "мин",
       yellows: "Жолти картони",
       reds: "Црвени картони",
       seasons: "Сезони",
@@ -70,7 +71,8 @@
       starts: "Titullare",
       mins: "Minuta",
       goals: "Gola",
-      goals90: "Gola / 90'",
+      goals90: "Gola / 90 min",
+      minUnit: "min",
       yellows: "Kartonë të verdhë",
       reds: "Kartonë të kuq",
       seasons: "Sezone",
@@ -114,7 +116,8 @@
       starts: "Titularidades",
       mins: "Minutos",
       goals: "Goles",
-      goals90: "Goles / 90'",
+      goals90: "Goles / 90 min",
+      minUnit: "min",
       yellows: "Amarillas",
       reds: "Rojas",
       seasons: "Temporadas",
@@ -158,7 +161,8 @@
       starts: "Starts",
       mins: "Minutes",
       goals: "Goals",
-      goals90: "Goals / 90'",
+      goals90: "Goals / 90 min",
+      minUnit: "min",
       yellows: "Yellow cards",
       reds: "Red cards",
       seasons: "Seasons",
@@ -476,7 +480,8 @@
   }
 
   function renderMatchBadges(appRow, nameShort) {
-    const parts = [`${appRow[3]}'`];
+    const t = tr();
+    const parts = [`${appRow[3]} ${t.minUnit}`];
     if (appRow[6] > 0) parts.push(`⚽ ${appRow[6]}`);
     if (appRow[7] > 0) parts.push(`🟨${appRow[7] > 1 ? appRow[7] : ""}`);
     if (appRow[8] > 0) parts.push("🟥");
@@ -660,7 +665,7 @@
           </div>
           <div class="pcmp-duel-kpis">
             <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.duelGoals)}</span><span class="pcmp-kpi-val">${gA} : ${gB}</span></div>
-            <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.duelMins)}</span><span class="pcmp-kpi-val">${fmtNumSpaced(mA)}' : ${fmtNumSpaced(mB)}'</span></div>
+            <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.duelMins)}</span><span class="pcmp-kpi-val">${fmtNumSpaced(mA)} ${esc(t.minUnit)} : ${fmtNumSpaced(mB)} ${esc(t.minUnit)}</span></div>
             <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.duelCards)}</span><span class="pcmp-kpi-val">${cA} : ${cB}</span></div>
           </div>
         </div>

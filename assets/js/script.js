@@ -1425,29 +1425,30 @@ function initializeTeamProfilePage() {
   };
   const getMinuteBucketsForDuration = (dur) => {
     const d = Number(dur);
+    const u = currentLang === 'mk' ? '\u043c\u0438\u043d' : 'min';
     if (d === 60) {
       return [
-        { label: "1-15'", min: 1, max: 15 },
-        { label: "16-30+'", min: 16, max: 30 },
-        { label: "31-45'", min: 31, max: 45 },
-        { label: "46-60+'", min: 46, max: 999 }
+        { label: `1-15 ${u}`, min: 1, max: 15 },
+        { label: `16-30+ ${u}`, min: 16, max: 30 },
+        { label: `31-45 ${u}`, min: 31, max: 45 },
+        { label: `46-60+ ${u}`, min: 46, max: 999 }
       ];
     }
     if (d === 80) {
       return [
-        { label: "1-20'", min: 1, max: 20 },
-        { label: "21-40+'", min: 21, max: 40 },
-        { label: "41-60'", min: 41, max: 60 },
-        { label: "61-80+'", min: 61, max: 999 }
+        { label: `1-20 ${u}`, min: 1, max: 20 },
+        { label: `21-40+ ${u}`, min: 21, max: 40 },
+        { label: `41-60 ${u}`, min: 41, max: 60 },
+        { label: `61-80+ ${u}`, min: 61, max: 999 }
       ];
     }
     return [
-      { label: "1-15'", min: 1, max: 15 },
-      { label: "16-30'", min: 16, max: 30 },
-      { label: "31-45+'", min: 31, max: 45 },
-      { label: "46-60'", min: 46, max: 60 },
-      { label: "61-75'", min: 61, max: 75 },
-      { label: "76-90+'", min: 76, max: 999 }
+      { label: `1-15 ${u}`, min: 1, max: 15 },
+      { label: `16-30 ${u}`, min: 16, max: 30 },
+      { label: `31-45+ ${u}`, min: 31, max: 45 },
+      { label: `46-60 ${u}`, min: 46, max: 60 },
+      { label: `61-75 ${u}`, min: 61, max: 75 },
+      { label: `76-90+ ${u}`, min: 76, max: 999 }
     ];
   };
   const renderMiniFormChipsHtml = (items, t, basePath) => {
