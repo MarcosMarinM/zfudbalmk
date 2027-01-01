@@ -1032,9 +1032,7 @@
       {
         label: "Actas con eventos sin minuto",
         val: String(s.anomaly_matches_count || 0),
-        sub:
-          `${s.missing_minute_goals || 0} goles · ${s.missing_minute_cards || 0} tarjetas` +
-          ((s.ignored_anomalies_count || 0) > 0 ? ` · ${s.ignored_anomalies_count} pos-partido` : ""),
+        sub: `${s.missing_minute_goals || 0} goles · ${s.missing_minute_cards || 0} tarjetas`,
         warn: (s.anomaly_matches_count || 0) > 0,
       },
       {
@@ -1142,48 +1140,6 @@
       }
     }
 
-    // A.bis Ignored / post-match dismissed anomalies
-    const ignDetails = $("health-ignored-details");
-    const ignCount = $("health-ignored-count");
-    const ignBody = $("health-ignored-tbody");
-    const ignored = dh.ignored_anomalies || [];
-    if (ignCount) ignCount.textContent = String(ignored.length);
-    if (ignDetails) ignDetails.classList.toggle("hidden", ignored.length === 0);
-    if (ignBody) {
-      clearNode(ignBody);
-      for (const ig of ignored) {
-        const parts = [];
-        if (ig.goals_no_min > 0) parts.push(`${ig.goals_no_min} gol(es)`);
-        if (ig.cards_no_min > 0) parts.push(`${ig.cards_no_min} tarjeta(s)`);
-        if (ig.kind === "shootout" || ig.shootout_label) parts.push(`Tanda (${ig.shootout_label || "pen."})`);
-        const btnRestore = el("button", { type: "button", class: "btn btn-sm", text: "Restaurar" });
-        btnRestore.addEventListener("click", () => {
-          const midStr = String(ig.id_partido);
-          state.healthStaged.set(`hi-del:${midStr}:${ig.kind}`, {
-            key: `hi-del:${midStr}:${ig.kind}`,
-            matchId: midStr,
-            path: "health_ignored.txt",
-            intent: { op: "delete", id_partido: midStr, kind: ig.kind },
-            label: `#${midStr} · ${ig.local} – ${ig.visitante}`,
-            summary: "Restaurar aviso en Salud de datos",
-            warnings: [],
-          });
-          renderDataHealthTab();
-        });
-        ignBody.appendChild(
-          el("tr", null, [
-            el("td", { class: "num", text: ig.id_partido }),
-            el("td", { text: ig.season }),
-            el("td", { text: ig.comp }),
-            el("td", { text: `${ig.local} – ${ig.visitante}` }),
-            el("td", { text: parts.join(" · ") }),
-            el("td", null, [el("span", { class: "note-lang-badge", text: ig.reason || "Pos-partido" })]),
-            el("td", null, [btnRestore]),
-          ])
-        );
-      }
-    }
-
     // A2. Penalty shootouts missing kicker detail
     const shBody = $("health-shootouts-tbody");
     const shCount = $("health-shootouts-count");
@@ -1215,7 +1171,7 @@
             type: "button",
             class: "btn btn-sm",
             text: "Sin datos en COMET",
-            title: "Ocultar esta tanda de Salud de datos (se puede restaurar luego)",
+            title: "Ocultar esta tanda de Salud de datos",
           });
           btnNoData.addEventListener("click", () => {
             const midStr = String(sh.id_partido);
