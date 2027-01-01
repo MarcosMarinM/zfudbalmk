@@ -18,7 +18,9 @@ from ..text.minutes import (
     calcular_minuto_sort,
     formatear_minuto_partido,
     is_after_match_minute,
+    is_before_match_minute,
     is_half_time_minute,
+    is_penalty_shootout_minute,
 )
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
@@ -111,6 +113,13 @@ def _safe_val(value: Any, fallback: Any = None) -> str | None:
     return None
 
 
+_BEFORE_MATCH_SPANS_HTML = (
+    '<span class="lang-mk">\u041f\u0440\u0435\u0434 \u043d\u0430\u0442\u043f\u0440\u0435\u0432\u0430\u0440\u043e\u0442</span>'
+    '<span class="lang-sq">Para ndeshjes</span>'
+    '<span class="lang-es">Antes del partido</span>'
+    '<span class="lang-en">Before the match</span>'
+)
+
 _HALF_TIME_SPANS_HTML = (
     '<span class="lang-mk">\u041d\u0430 \u043f\u043e\u043b\u0443\u0432\u0440\u0435\u043c\u0435</span>'
     '<span class="lang-sq">N\u00eb pushim</span>'
@@ -118,10 +127,21 @@ _HALF_TIME_SPANS_HTML = (
     '<span class="lang-en">At half-time</span>'
 )
 
+_PENALTY_SHOOTOUT_SPANS_HTML = (
+    '<span class="lang-mk">\u0417\u0430 \u0432\u0440\u0435\u043c\u0435 \u043d\u0430 \u043f\u0435\u043d\u0430\u043b\u0438</span>'
+    '<span class="lang-sq">Gjat\u00eb penalltive</span>'
+    '<span class="lang-es">En la tanda de penaltis</span>'
+    '<span class="lang-en">During penalty shootout</span>'
+)
+
 
 def _fmt_minute_html(ctx: SiteContext, minuto: Any) -> str:
+    if is_before_match_minute(minuto):
+        return _BEFORE_MATCH_SPANS_HTML
     if is_half_time_minute(minuto):
         return _HALF_TIME_SPANS_HTML
+    if is_penalty_shootout_minute(minuto):
+        return _PENALTY_SHOOTOUT_SPANS_HTML
     if minuto is None or isinstance(minuto, bool) or is_after_match_minute(minuto):
         return t_html(ctx, "match_timeline_after_match")
     try:
@@ -134,12 +154,26 @@ def _fmt_minute_html(ctx: SiteContext, minuto: Any) -> str:
 
 
 def _fmt_timeline_minute_html(ctx: SiteContext, minuto: Any) -> str:
+    if is_before_match_minute(minuto):
+        return (
+            '<span class="lang-mk" title="\u041f\u0440\u0435\u0434 \u043d\u0430\u0442\u043f\u0440\u0435\u0432\u0430\u0440\u043e\u0442">\u041f\u0420</span>'
+            '<span class="lang-sq" title="Para ndeshjes">PR</span>'
+            '<span class="lang-es" title="Antes del partido">AP</span>'
+            '<span class="lang-en" title="Before the match">BM</span>'
+        )
     if is_half_time_minute(minuto):
         return (
             '<span class="lang-mk" title="\u041d\u0430 \u043f\u043e\u043b\u0443\u0432\u0440\u0435\u043c\u0435">\u041f\u0412</span>'
             '<span class="lang-sq" title="N\u00eb pushim">PU</span>'
             '<span class="lang-es" title="En el descanso">DE</span>'
             '<span class="lang-en" title="At half-time">HT</span>'
+        )
+    if is_penalty_shootout_minute(minuto):
+        return (
+            '<span class="lang-mk" title="\u0417\u0430 \u0432\u0440\u0435\u043c\u0435 \u043d\u0430 \u043f\u0435\u043d\u0430\u043b\u0438">\u041f\u0415\u041d</span>'
+            '<span class="lang-sq" title="Gjat\u00eb penalltive">PEN</span>'
+            '<span class="lang-es" title="En la tanda de penaltis">PEN</span>'
+            '<span class="lang-en" title="During penalty shootout">PSO</span>'
         )
     if is_after_match_minute(minuto):
         return (
@@ -1102,16 +1136,34 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             return f'<p class="mp-timeline-no-events">{t_html(ctx, "match_timeline_no_events")}</p>'
         should_link = not is_nt_match or local_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" or visit_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
         ev_htmls: list[str] = []
+        shown_before_match_divider = False
         shown_half_time_divider = False
+        shown_pen_shootout_divider = False
         shown_after_match_divider = False
         for e in cronologia:
+            is_bm = is_before_match_minute(e["minuto"])
             is_ht = is_half_time_minute(e["minuto"])
+            is_dps = is_penalty_shootout_minute(e["minuto"])
             is_am = is_after_match_minute(e["minuto"])
+            if is_bm and not shown_before_match_divider:
+                shown_before_match_divider = True
+                ev_htmls.append(
+                    '<div class="mp-timeline-divider">'
+                    f"<span>{_BEFORE_MATCH_SPANS_HTML}</span>"
+                    "</div>"
+                )
             if is_ht and not shown_half_time_divider:
                 shown_half_time_divider = True
                 ev_htmls.append(
                     '<div class="mp-timeline-divider">'
                     f"<span>{_HALF_TIME_SPANS_HTML}</span>"
+                    "</div>"
+                )
+            if is_dps and not shown_pen_shootout_divider:
+                shown_pen_shootout_divider = True
+                ev_htmls.append(
+                    '<div class="mp-timeline-divider">'
+                    f"<span>{_PENALTY_SHOOTOUT_SPANS_HTML}</span>"
                     "</div>"
                 )
             if is_am and not shown_after_match_divider:
@@ -1122,7 +1174,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
                     "</div>"
                 )
             min_fmt = _fmt_timeline_minute_html(ctx, e["minuto"])
-            min_cls = "mp-minute is-after-match" if (is_am or is_ht) else "mp-minute"
+            min_cls = "mp-minute is-after-match" if (is_bm or is_ht or is_dps or is_am) else "mp-minute"
             p_name = e["jugadora_nombre"] or ""
             jid = e["jugadora_id"]
             if should_link and jid:

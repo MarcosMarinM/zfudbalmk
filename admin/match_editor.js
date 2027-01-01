@@ -77,6 +77,16 @@
     };
   }
 
+  function _normCardMinute(raw) {
+    const mRaw = cleanStr(raw);
+    const up = mRaw.toUpperCase();
+    if (up === "BM") return "BM";
+    if (up === "DB" || up === "HT") return "DB";
+    if (up === "DPS" || up === "PSO") return "DPS";
+    if (up === "AM") return "AM";
+    return mRaw;
+  }
+
   function normalizeEditorState(src) {
     const base = createEmptyEditorState();
     if (!src || typeof src !== "object") return base;
@@ -107,18 +117,13 @@
       dorsal: toOptInt(g.dorsal),
       tipo: ["Normal", "Penal", "Autogol"].includes(g.tipo) ? g.tipo : "Normal",
     }));
-    base.cards = (src.cards || []).map((c) => {
-      const mRaw = cleanStr(c.minuto);
-      const mUp = mRaw.toUpperCase();
-      const normMin = mUp === "AM" ? "AM" : mUp === "DB" || mUp === "HT" ? "DB" : mRaw;
-      return {
-        side: c.side === "V" ? "V" : "L",
-        jugadora: cleanStr(c.jugadora),
-        minuto: normMin,
-        dorsal: toOptInt(c.dorsal),
-        tipo: ["Amarilla", "Roja", "Doble Amarilla"].includes(c.tipo) ? c.tipo : "Amarilla",
-      };
-    });
+    base.cards = (src.cards || []).map((c) => ({
+      side: c.side === "V" ? "V" : "L",
+      jugadora: cleanStr(c.jugadora),
+      minuto: _normCardMinute(c.minuto),
+      dorsal: toOptInt(c.dorsal),
+      tipo: ["Amarilla", "Roja", "Doble Amarilla"].includes(c.tipo) ? c.tipo : "Amarilla",
+    }));
     base.lineups = (src.lineups || []).map((l) => ({
       side: l.side === "V" ? "V" : "L",
       nombre: cleanStr(l.nombre),
@@ -155,11 +160,8 @@
 
   function _cleanCardItem(c) {
     const out = { side: c.side, jugadora: cleanStr(c.jugadora), tipo: c.tipo || "Amarilla" };
-    const m = cleanStr(c.minuto);
-    if (m) {
-      const up = m.toUpperCase();
-      out.minuto = up === "AM" ? "AM" : up === "DB" || up === "HT" ? "DB" : m;
-    }
+    const m = _normCardMinute(c.minuto);
+    if (m) out.minuto = m;
     if (toOptInt(c.dorsal) !== null) out.dorsal = toOptInt(c.dorsal);
     return out;
   }
@@ -602,27 +604,35 @@
         placeholder: "Nombre de la jugadora",
         class: "ed-input-name",
       });
-      const mUp = cleanStr(c.minuto).toUpperCase();
-      const isDb = mUp === "DB" || mUp === "HT";
-      const isAm = mUp === "AM";
+      const normCur = _normCardMinute(c.minuto);
       const inpMin = _el("input", {
         type: "text",
-        value: isDb ? "DB" : isAm ? "AM" : c.minuto || "",
-        placeholder: "55, DB o AM",
+        value: normCur,
+        placeholder: "55, DB, DPS, AM",
         class: "ed-input-xs",
       });
-      const btnDb = _el("button", {
-        type: "button",
-        class: `btn btn-sm btn-am${isDb ? " is-active" : ""}`,
-        text: "DB",
-        title: "En el descanso (During Break)",
+      const phaseSpecs = [
+        { code: "BM", title: "Antes del partido (Before Match)" },
+        { code: "DB", title: "En el descanso (During Break)" },
+        { code: "DPS", title: "En la tanda de penaltis (During Penalty Shootout)" },
+        { code: "AM", title: "Después del partido (After Match)" },
+      ];
+      const phaseBtns = phaseSpecs.map((sp) => {
+        const b = _el("button", {
+          type: "button",
+          class: `btn btn-sm btn-am${normCur === sp.code ? " is-active" : ""}`,
+          text: sp.code,
+          title: sp.title,
+        });
+        b.dataset.phaseCode = sp.code;
+        return b;
       });
-      const btnAm = _el("button", {
-        type: "button",
-        class: `btn btn-sm btn-am${isAm ? " is-active" : ""}`,
-        text: "AM",
-        title: "Después del partido (After Match)",
-      });
+      const syncPhaseBtns = (val) => {
+        const n = _normCardMinute(val);
+        for (const b of phaseBtns) {
+          b.classList.toggle("is-active", n === b.dataset.phaseCode);
+        }
+      };
       const inpDorsal = _el("input", {
         type: "number",
         min: "0",
@@ -654,30 +664,19 @@
         onChange();
       });
       inpMin.addEventListener("input", () => {
-        const val = inpMin.value.trim();
-        const up = val.toUpperCase();
-        c.minuto = up === "AM" ? "AM" : up === "DB" || up === "HT" ? "DB" : inpMin.value;
-        btnDb.classList.toggle("is-active", up === "DB" || up === "HT");
-        btnAm.classList.toggle("is-active", up === "AM");
+        c.minuto = _normCardMinute(inpMin.value);
+        syncPhaseBtns(c.minuto);
         onChange();
       });
-      btnDb.addEventListener("click", () => {
-        const curUp = cleanStr(c.minuto).toUpperCase();
-        const active = curUp === "DB" || curUp === "HT";
-        c.minuto = active ? "" : "DB";
-        inpMin.value = c.minuto;
-        btnDb.classList.toggle("is-active", !active);
-        btnAm.classList.remove("is-active");
-        onChange();
-      });
-      btnAm.addEventListener("click", () => {
-        const active = cleanStr(c.minuto).toUpperCase() === "AM";
-        c.minuto = active ? "" : "AM";
-        inpMin.value = c.minuto;
-        btnAm.classList.toggle("is-active", !active);
-        btnDb.classList.remove("is-active");
-        onChange();
-      });
+      for (const b of phaseBtns) {
+        b.addEventListener("click", () => {
+          const code = b.dataset.phaseCode;
+          c.minuto = _normCardMinute(c.minuto) === code ? "" : code;
+          inpMin.value = c.minuto;
+          syncPhaseBtns(c.minuto);
+          onChange();
+        });
+      }
       inpDorsal.addEventListener("input", () => {
         c.dorsal = toOptInt(inpDorsal.value);
         onChange();
@@ -698,7 +697,7 @@
         _el("tr", null, [
           _el("td", null, [selSide]),
           _el("td", null, [inpPlayer]),
-          _el("td", null, [_el("div", { class: "ed-min-wrap" }, [inpMin, btnDb, btnAm])]),
+          _el("td", null, [_el("div", { class: "ed-min-wrap" }, [inpMin, ...phaseBtns])]),
           _el("td", null, [inpDorsal]),
           _el("td", null, [selTipo]),
           _el("td", null, [btnDel]),

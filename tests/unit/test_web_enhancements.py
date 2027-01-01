@@ -617,56 +617,71 @@ def test_after_match_am_card_override_rendering_and_editor() -> None:
     from zfudbalmk.site.pages_matches import render_match_page
     from zfudbalmk.text.minutes import (
         AFTER_MATCH_MINUTE,
+        BEFORE_MATCH_MINUTE,
         HALF_TIME_MINUTE,
+        PENALTY_SHOOTOUT_MINUTE,
         calcular_minuto_sort,
         formatear_minuto_partido,
         is_after_match_minute,
+        is_before_match_minute,
         is_half_time_minute,
+        is_penalty_shootout_minute,
     )
 
-    # 1. Minute helpers & Pydantic validation: AM & DB/HT valid on cards, rejected on goals
-    assert parse_override_minute("AM", allow_after_match=True) == AFTER_MATCH_MINUTE
-    assert parse_override_minute("am", allow_after_match=True) == AFTER_MATCH_MINUTE
+    # 1. Minute helpers & Pydantic validation: BM, DB/HT, DPS/PSO, AM valid on cards, rejected on goals
+    assert parse_override_minute("BM", allow_after_match=True) == BEFORE_MATCH_MINUTE
     assert parse_override_minute("DB", allow_after_match=True) == HALF_TIME_MINUTE
     assert parse_override_minute("ht", allow_after_match=True) == HALF_TIME_MINUTE
-    assert is_after_match_minute(AFTER_MATCH_MINUTE)
-    assert is_after_match_minute("AM")
-    assert is_half_time_minute(HALF_TIME_MINUTE)
-    assert is_half_time_minute("DB")
-    assert formatear_minuto_partido(AFTER_MATCH_MINUTE, after_match_label="After the match") == "After the match"
+    assert parse_override_minute("DPS", allow_after_match=True) == PENALTY_SHOOTOUT_MINUTE
+    assert parse_override_minute("pso", allow_after_match=True) == PENALTY_SHOOTOUT_MINUTE
+    assert parse_override_minute("AM", allow_after_match=True) == AFTER_MATCH_MINUTE
+    assert parse_override_minute("am", allow_after_match=True) == AFTER_MATCH_MINUTE
+    assert is_before_match_minute(BEFORE_MATCH_MINUTE) and is_before_match_minute("BM")
+    assert is_half_time_minute(HALF_TIME_MINUTE) and is_half_time_minute("DB")
+    assert is_penalty_shootout_minute(PENALTY_SHOOTOUT_MINUTE) and is_penalty_shootout_minute("DPS")
+    assert is_after_match_minute(AFTER_MATCH_MINUTE) and is_after_match_minute("AM")
+    assert formatear_minuto_partido(BEFORE_MATCH_MINUTE, before_match_label="Before the match") == "Before the match"
     assert formatear_minuto_partido(HALF_TIME_MINUTE, half_time_label="At half-time") == "At half-time"
-    assert calcular_minuto_sort(AFTER_MATCH_MINUTE) == 999.0
+    assert formatear_minuto_partido(PENALTY_SHOOTOUT_MINUTE, penalty_shootout_label="During penalty shootout") == "During penalty shootout"
+    assert formatear_minuto_partido(AFTER_MATCH_MINUTE, after_match_label="After the match") == "After the match"
+    assert calcular_minuto_sort(BEFORE_MATCH_MINUTE) == -1.0
     assert calcular_minuto_sort(HALF_TIME_MINUTE, duracion_partido=90.0) == 45.99
     assert calcular_minuto_sort(HALF_TIME_MINUTE, duracion_partido=60.0) == 30.99
-    assert _fmt_editor_minute(AFTER_MATCH_MINUTE) == "AM"
+    assert calcular_minuto_sort(PENALTY_SHOOTOUT_MINUTE) == 997.0
+    assert calcular_minuto_sort(AFTER_MATCH_MINUTE) == 999.0
+    assert _fmt_editor_minute(BEFORE_MATCH_MINUTE) == "BM"
     assert _fmt_editor_minute(HALF_TIME_MINUTE) == "DB"
+    assert _fmt_editor_minute(PENALTY_SHOOTOUT_MINUTE) == "DPS"
+    assert _fmt_editor_minute(AFTER_MATCH_MINUTE) == "AM"
 
-    card_ok = CardItem(side="L", jugadora="Тест", minuto="AM", tipo="Roja")
-    card_db = CardItem(side="V", jugadora="Тест 2", minuto="DB", tipo="Amarilla")
-    assert card_ok.minuto == "AM"
-    assert card_db.minuto == "DB"
+    card_bm = CardItem(side="L", jugadora="Тест 0", minuto="BM", tipo="Amarilla")
+    card_db = CardItem(side="V", jugadora="Тест 1", minuto="DB", tipo="Amarilla")
+    card_dps = CardItem(side="L", jugadora="Тест 2", minuto="DPS", tipo="Roja")
+    card_ok = CardItem(side="L", jugadora="Тест 3", minuto="AM", tipo="Roja")
+    assert (card_bm.minuto, card_db.minuto, card_dps.minuto, card_ok.minuto) == ("BM", "DB", "DPS", "AM")
     ov = MatchOverride.model_validate(
         {
             "schema": 1,
             "id_partido": 9950256,
-            "reason": "Post-match & half-time cards",
+            "reason": "Special phase cards",
             "cards": {
                 "mode": "replace",
                 "items": [
-                    {"side": "L", "jugadora": "Тест", "minuto": "AM", "tipo": "Roja"},
-                    {"side": "V", "jugadora": "Тест 2", "minuto": "DB", "tipo": "Amarilla"},
+                    {"side": "L", "jugadora": "Тест 0", "minuto": "BM", "tipo": "Amarilla"},
+                    {"side": "V", "jugadora": "Тест 1", "minuto": "DB", "tipo": "Amarilla"},
+                    {"side": "L", "jugadora": "Тест 2", "minuto": "DPS", "tipo": "Roja"},
+                    {"side": "L", "jugadora": "Тест 3", "minuto": "AM", "tipo": "Roja"},
                 ],
             },
         }
     )
-    assert ov.cards is not None and ov.cards.items and ov.cards.items[1].minuto == "DB"
+    assert ov.cards is not None and ov.cards.items and ov.cards.items[2].minuto == "DPS"
 
-    with pytest.raises(ValueError, match="Invalid minute format"):
-        GoalItem(side="L", jugadora="Тест", minuto="AM", tipo="Normal")
-    with pytest.raises(ValueError, match="Invalid minute format"):
-        GoalItem(side="L", jugadora="Тест", minuto="DB", tipo="Normal")
+    for bad_code in ("BM", "DB", "DPS", "AM"):
+        with pytest.raises(ValueError, match="Invalid minute format"):
+            GoalItem(side="L", jugadora="Тест", minuto=bad_code, tipo="Normal")
 
-    # 2. Rendered match page displays AM & DB cards in timeline with dividers + localized short badges
+    # 2. Rendered match page displays BM, DB, DPS, and AM cards in timeline order with dividers + badges
     clk = Clock.fixed("2026-12-31T12:00:00+01:00")
     pipe = run_pipeline(DB_PATH, REPO_ROOT)
     stats = run_stats(pipe, clk)
@@ -678,26 +693,33 @@ def test_after_match_am_card_override_rendering_and_editor() -> None:
         logos_64_existentes=set(),
     )
 
-    match_row = next(p for p in pipe.partidos_df if str(p.get("id_partido")) == "9950256")
-    cards_for_match = ctx.tarjetas_by_match_id.get("9950256", [])
-    assert len(cards_for_match) >= 2
+    target_mid = next(mid for mid, cs in ctx.tarjetas_by_match_id.items() if len(cs) >= 4)
+    match_row = next(p for p in pipe.partidos_df if str(p.get("id_partido")) == target_mid)
+    cards_for_match = ctx.tarjetas_by_match_id[target_mid]
     orig_mins = [c.get("minuto") for c in cards_for_match]
     try:
-        null_cards = [c for c in cards_for_match if c.get("minuto") is None]
-        assert len(null_cards) >= 2
-        null_cards[0]["minuto"] = AFTER_MATCH_MINUTE
-        null_cards[1]["minuto"] = HALF_TIME_MINUTE
+        cards_for_match[0]["minuto"] = AFTER_MATCH_MINUTE
+        cards_for_match[1]["minuto"] = HALF_TIME_MINUTE
+        cards_for_match[2]["minuto"] = PENALTY_SHOOTOUT_MINUTE
+        cards_for_match[3]["minuto"] = BEFORE_MATCH_MINUTE
         html = render_match_page(ctx, match_row)
         assert 'class="mp-timeline-divider"' in html
         assert 'class="mp-minute is-after-match"' in html
-        assert '<span class="lang-es" title="Después del partido">DP</span>' in html
-        assert '<span class="lang-en" title="After the match">AM</span>' in html
+        assert '<span class="lang-es" title="Antes del partido">AP</span>' in html
+        assert '<span class="lang-en" title="Before the match">BM</span>' in html
         assert '<span class="lang-es" title="En el descanso">DE</span>' in html
         assert '<span class="lang-en" title="At half-time">HT</span>' in html
-        assert "En el descanso" in html
-        assert "Después del partido" in html
-        # Half-time card must render BEFORE after-match card in timeline order
-        assert html.index("En el descanso") < html.index("Después del partido")
+        assert '<span class="lang-es" title="En la tanda de penaltis">PEN</span>' in html
+        assert '<span class="lang-en" title="During penalty shootout">PSO</span>' in html
+        assert '<span class="lang-es" title="Después del partido">DP</span>' in html
+        assert '<span class="lang-en" title="After the match">AM</span>' in html
+        # Strict chronological order in timeline: BM < DB < DPS < AM
+        assert (
+            html.index("Antes del partido")
+            < html.index("En el descanso")
+            < html.index("En la tanda de penaltis")
+            < html.index("Después del partido")
+        )
     finally:
         for c, om in zip(cards_for_match, orig_mins):
             c["minuto"] = om

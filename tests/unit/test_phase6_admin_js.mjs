@@ -213,16 +213,18 @@ async function testValidators() {
   assert.equal(ovWarn.ok, true);
   assert.equal(ovWarn.warnings.length, 1);
 
-  // After-match ("AM") and During-break ("DB"/"HT") minutes accepted for cards and rejected for goals
+  // Special card phases (BM, DB/HT, DPS/PSO, AM) accepted for cards and rejected for goals
   const ovAmCard = V.validateMatchOverride({
     schema: 1,
     id_partido: 9950256,
-    reason: "Post-match & half-time cards",
+    reason: "Special phase cards",
     cards: {
       mode: "replace",
       items: [
-        { side: "L", jugadora: "Хава Мустафа", minuto: "AM", tipo: "Roja" },
+        { side: "L", jugadora: "Хава Мустафа", minuto: "BM", tipo: "Amarilla" },
         { side: "V", jugadora: "Драгана Костова", minuto: "DB", tipo: "Amarilla" },
+        { side: "L", jugadora: "Хава Мустафа", minuto: "DPS", tipo: "Roja" },
+        { side: "V", jugadora: "Драгана Костова", minuto: "AM", tipo: "Roja" },
       ],
     },
   });
@@ -231,32 +233,38 @@ async function testValidators() {
   const ovAmGoal = V.validateMatchOverride({
     schema: 1,
     id_partido: 9950256,
-    reason: "Invalid AM/DB goal",
+    reason: "Invalid special phase goal",
     goals: {
       mode: "replace",
-      items: [{ side: "L", jugadora: "A", minuto: "DB", tipo: "Normal" }],
+      items: [{ side: "L", jugadora: "A", minuto: "DPS", tipo: "Normal" }],
     },
   });
   assert.equal(ovAmGoal.ok, false);
 
   const builtAm = Editor.buildMatchOverridePayload({
     id_partido: 9950256,
-    reason: "Post-match & half-time cards",
+    reason: "Special phase cards",
     initial: {
       cards: [
         { side: "L", jugadora: "Хава Мустафа", minuto: "", dorsal: 7, tipo: "Roja" },
         { side: "V", jugadora: "Драгана Костова", minuto: "", dorsal: 9, tipo: "Amarilla" },
+        { side: "L", jugadora: "Тест 3", minuto: "", dorsal: 4, tipo: "Amarilla" },
+        { side: "V", jugadora: "Тест 4", minuto: "", dorsal: 5, tipo: "Roja" },
       ],
     },
     current: {
       cards: [
         { side: "L", jugadora: "Хава Мустафа", minuto: "am", dorsal: 7, tipo: "Roja" },
         { side: "V", jugadora: "Драгана Костова", minuto: "ht", dorsal: 9, tipo: "Amarilla" },
+        { side: "L", jugadora: "Тест 3", minuto: "bm", dorsal: 4, tipo: "Amarilla" },
+        { side: "V", jugadora: "Тест 4", minuto: "pso", dorsal: 5, tipo: "Roja" },
       ],
     },
   });
   assert.equal(builtAm.payload.cards.items[0].minuto, "AM");
   assert.equal(builtAm.payload.cards.items[1].minuto, "DB");
+  assert.equal(builtAm.payload.cards.items[2].minuto, "BM");
+  assert.equal(builtAm.payload.cards.items[3].minuto, "DPS");
 
   // Manual match ID < 900000000 rejected
   const mmBad = V.validateManualMatch({

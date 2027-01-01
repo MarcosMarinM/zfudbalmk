@@ -139,8 +139,8 @@
         if (c.minuto !== null && c.minuto !== undefined && String(c.minuto).trim() !== "") {
           const m = String(c.minuto).trim().replace(/'$/, "");
           const up = m.toUpperCase();
-          if (up !== "AM" && up !== "DB" && up !== "HT" && !RE_MINUTE.test(m)) {
-            errors.push(`Formato de minuto no válido en tarjeta: '${c.minuto}' (usa p. ej. 55, 90+1, DB o AM).`);
+          if (up !== "BM" && up !== "DB" && up !== "HT" && up !== "DPS" && up !== "PSO" && up !== "AM" && !RE_MINUTE.test(m)) {
+            errors.push(`Formato de minuto no válido en tarjeta: '${c.minuto}' (usa p. ej. 55, 90+1, BM, DB, DPS o AM).`);
           }
         }
         if (!["Amarilla", "Roja", "Doble Amarilla"].includes(c.tipo)) {

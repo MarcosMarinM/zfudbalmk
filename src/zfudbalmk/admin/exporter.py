@@ -45,7 +45,13 @@ from ..dictionaries.models import CancelledMatchRule
 from ..overrides import export_json_schemas, load_overrides
 from ..pipeline.models import PipelineResult
 from ..stats.models import StatsResult
-from ..text.minutes import formatear_minuto_partido, is_after_match_minute, is_half_time_minute
+from ..text.minutes import (
+    formatear_minuto_partido,
+    is_after_match_minute,
+    is_before_match_minute,
+    is_half_time_minute,
+    is_penalty_shootout_minute,
+)
 from ..text.names import normalize_for_join, reordenar_nombre_idempotente, str_squish
 from ..text.slug import generar_id_seguro
 from ..text.translit import is_latin, latin_to_cyrillic_pipeline
@@ -83,8 +89,12 @@ _REFEREE_FIELD_TO_ROLE: tuple[tuple[str, str], ...] = (
 def _fmt_editor_minute(val: Any) -> str:
     if val is None or val == "":
         return ""
+    if is_before_match_minute(val):
+        return "BM"
     if is_half_time_minute(val):
         return "DB"
+    if is_penalty_shootout_minute(val):
+        return "DPS"
     if is_after_match_minute(val):
         return "AM"
     if isinstance(val, str):
