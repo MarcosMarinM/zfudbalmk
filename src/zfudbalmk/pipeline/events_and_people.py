@@ -160,6 +160,7 @@ def build_raw_events(
             eq = p_ev.get("equipo")
             if continuity:
                 eq = aplicar_club_continuity_valor(eq, temp, continuity)
+            res_pen = p_ev.get("resultado_penal") or p_ev.get("tipo") or "Gol"
             penales.append(
                 {
                     "id_partido": mid,
@@ -167,7 +168,8 @@ def build_raw_events(
                     "equipo": eq,
                     "dorsal": p_ev.get("dorsal"),
                     "minuto": p_ev.get("minuto"),
-                    "tipo": p_ev.get("tipo"),
+                    "tipo": res_pen,
+                    "resultado_penal": res_pen,
                     "es_cancelado": es_canc,
                 }
             )

@@ -17,6 +17,7 @@ Side = Literal["L", "V"]
 GoalType = Literal["Normal", "Penal", "Autogol"]
 CardType = Literal["Amarilla", "Roja", "Doble Amarilla"]
 LineupRole = Literal["Titular", "Suplente"]
+PenaltyOutcome = Literal["Gol", "Fallado"]
 
 _RE_MINUTE_TEXT = re.compile(r"^(\d{1,3})(?:\+(\d{1,2}))?$")
 
@@ -334,6 +335,19 @@ class StaffOverride(_StrictModel):
         return self
 
 
+class PenaltyShootoutItem(_StrictModel):
+    side: Side
+    jugadora: str = Field(min_length=1)
+    dorsal: int | None = Field(None, ge=0)
+    resultado: PenaltyOutcome = "Gol"
+    equipo: str | None = None
+
+
+class PenaltyShootoutOverride(_StrictModel):
+    mode: Literal["replace"] = "replace"
+    items: list[PenaltyShootoutItem] = Field(default_factory=list)
+
+
 class MatchOverride(_StrictModel):
     """Declarative patch for an existing match report in overrides/matches/<id>.json."""
 
@@ -351,6 +365,7 @@ class MatchOverride(_StrictModel):
     substitutions: SubstitutionsOverride | None = None
     referees: RefereesPatch | None = None
     staff: StaffOverride | None = None
+    penalties: PenaltyShootoutOverride | None = None
 
 
 class ManualMatch(_StrictModel):
@@ -381,3 +396,4 @@ class ManualMatch(_StrictModel):
     substitutions: list[SubstitutionItem] = Field(default_factory=list)
     referees: RefereesPatch | None = None
     staff: list[StaffItem] = Field(default_factory=list)
+    penalties: list[PenaltyShootoutItem] = Field(default_factory=list)

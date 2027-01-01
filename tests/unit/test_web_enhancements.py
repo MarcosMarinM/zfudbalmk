@@ -803,6 +803,96 @@ def test_rjsmin_preserves_html_classes_and_spacing_in_js_assets() -> None:
         )
 
 
+def test_penalty_shootout_override_and_admin_health_list(tmp_path: Path) -> None:
+    from zfudbalmk.admin.exporter import build_admin_bundle
+    from zfudbalmk.overrides import MatchOverride, OverridesBundle
+    from zfudbalmk.pipeline.events_and_people import build_raw_events
+    from zfudbalmk.pipeline.overrides_apply import apply_overrides_to_matches
+    from zfudbalmk.site.pages_matches import render_match_page
+
+    # 1. Pydantic validation + override application + raw events extraction
+    ov = MatchOverride.model_validate(
+        {
+            "schema": 1,
+            "id_partido": 6056169,
+            "reason": "Add shootout kickers from COMET",
+            "penalties": {
+                "mode": "replace",
+                "items": [
+                    {"side": "L", "jugadora": "Катерина Милеска", "dorsal": 10, "resultado": "Gol"},
+                    {"side": "V", "jugadora": "Сара Ѓорѓиева", "dorsal": 9, "resultado": "Fallado"},
+                ],
+            },
+        }
+    )
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+
+    base_rec = next(r for r in pipe.resultados_exitosos if str(r.get("id_partido")) == "6056169")
+    patched = apply_overrides_to_matches([base_rec], OverridesBundle(match_overrides={"6056169": ov}))
+    assert len(patched[0]["penales"]) == 2
+    assert patched[0]["penales"][0]["resultado_penal"] == "Gol"
+    assert patched[0]["penales"][1]["resultado_penal"] == "Fallado"
+
+    partidos_by_id = {str(p["id_partido"]): p for p in pipe.partidos_df if p.get("id_partido") is not None}
+    _, _, pen_rows = build_raw_events(patched, partidos_by_id, set(), pipe.dictionaries)
+    assert len(pen_rows) == 2
+    assert pen_rows[0]["resultado_penal"] == "Gol"
+    assert pen_rows[1]["resultado_penal"] == "Fallado"
+
+    # 2. Match page renders mp-penales-section with scored and missed badges
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+    m_row = next(p for p in pipe.partidos_df if str(p.get("id_partido")) == "6056169")
+    orig_pen = ctx.penales_by_match_id.get("6056169")
+    try:
+        ctx.penales_by_match_id["6056169"] = [
+            {
+                "id": "katerina_mileska",
+                "jugadora": "Катерина Милеска",
+                "equipo": m_row["local"],
+                "dorsal": 10,
+                "resultado_penal": "Gol",
+            },
+            {
+                "id": "sara_gjorgjieva",
+                "jugadora": "Сара Ѓорѓиева",
+                "equipo": m_row["visitante"],
+                "dorsal": 9,
+                "resultado_penal": "Fallado",
+            },
+        ]
+        html = render_match_page(ctx, m_row)
+        assert 'class="mp-penales-section"' in html
+        assert 'class="mp-pen-badge is-scored"' in html
+        assert 'class="mp-pen-badge is-missed"' in html
+    finally:
+        if orig_pen is None:
+            ctx.penales_by_match_id.pop("6056169", None)
+        else:
+            ctx.penales_by_match_id["6056169"] = orig_pen
+
+    # 3. Admin bundle exports shootouts_without_detail in data_health
+    build_admin_bundle(
+        REPO_ROOT,
+        tmp_path / "admin",
+        pipe=pipe,
+        stats=stats,
+        db_path=DB_PATH,
+        current_season=clk.current_season(),
+    )
+    meta = json.loads((tmp_path / "admin" / "data" / "meta.json").read_text(encoding="utf-8"))
+    shootouts = meta["data_health"]["shootouts_without_detail"]
+    assert any(s["id_partido"] == "6056169" for s in shootouts)
+
+
+
 
 
 

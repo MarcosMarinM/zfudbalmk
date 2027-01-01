@@ -261,6 +261,64 @@
       "title": "LineupItem",
       "type": "object"
     },
+    "PenaltyShootoutItem": {
+      "additionalProperties": false,
+      "properties": {
+        "side": {
+          "enum": [
+            "L",
+            "V"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "jugadora": {
+          "minLength": 1,
+          "title": "Jugadora",
+          "type": "string"
+        },
+        "dorsal": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dorsal"
+        },
+        "resultado": {
+          "default": "Gol",
+          "enum": [
+            "Gol",
+            "Fallado"
+          ],
+          "title": "Resultado",
+          "type": "string"
+        },
+        "equipo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equipo"
+        }
+      },
+      "required": [
+        "side",
+        "jugadora"
+      ],
+      "title": "PenaltyShootoutItem",
+      "type": "object"
+    },
     "RefereesPatch": {
       "additionalProperties": false,
       "properties": {
@@ -717,6 +775,13 @@
         "$ref": "#/$defs/StaffItem"
       },
       "title": "Staff",
+      "type": "array"
+    },
+    "penalties": {
+      "items": {
+        "$ref": "#/$defs/PenaltyShootoutItem"
+      },
+      "title": "Penalties",
       "type": "array"
     }
   },

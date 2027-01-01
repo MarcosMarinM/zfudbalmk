@@ -503,6 +503,7 @@
     const cur = state.editorCurrent;
     $("ed-cnt-goals").textContent = String(cur.goals.length);
     $("ed-cnt-cards").textContent = String(cur.cards.length);
+    if ($("ed-cnt-penalties")) $("ed-cnt-penalties").textContent = String((cur.penalties || []).length);
     $("ed-cnt-lineups").textContent = String(cur.lineups.length);
     $("ed-cnt-subs").textContent = String(cur.substitutions.length);
 
@@ -543,6 +544,9 @@
 
     Editor.renderGoalsEditor($("msub-goals"), { state: cur, prefix: "ed", allPlayers, onChange });
     Editor.renderCardsEditor($("msub-cards"), { state: cur, prefix: "ed", allPlayers, onChange });
+    if ($("msub-penalties")) {
+      Editor.renderPenaltiesEditor($("msub-penalties"), { state: cur, prefix: "ed", allPlayers, onChange });
+    }
     Editor.renderLineupsEditor($("msub-lineups"), { state: cur, prefix: "ed", allPlayers, onChange });
     Editor.renderSubsEditor($("msub-subs"), { state: cur, prefix: "ed", allPlayers, onChange });
     Editor.renderRefsAndStaffEditor($("msub-refs"), { state: cur, onChange });
@@ -636,7 +640,7 @@
     for (const btn of $("match-subtabs").querySelectorAll(".subtab-btn")) {
       btn.classList.toggle("active", btn.getAttribute("data-subtab") === name);
     }
-    const allSubs = ["general", "goals", "cards", "lineups", "subs", "refs", "official", "raw"];
+    const allSubs = ["general", "goals", "cards", "penalties", "lineups", "subs", "refs", "official", "raw"];
     for (const sub of allSubs) {
       $(`msub-${sub}`).classList.toggle("hidden", sub !== name);
     }
@@ -1179,6 +1183,56 @@
       }
     }
 
+    // A2. Penalty shootouts missing kicker detail
+    const shBody = $("health-shootouts-tbody");
+    const shCount = $("health-shootouts-count");
+    const shootouts = dh.shootouts_without_detail || [];
+    if (shCount) shCount.textContent = `${shootouts.length} tandas`;
+    if (shBody) {
+      clearNode(shBody);
+      if (shootouts.length === 0) {
+        shBody.appendChild(
+          el("tr", null, [el("td", { colspan: "7", class: "muted", text: "Todas las tandas de penaltis tienen sus lanzadoras registradas." })])
+        );
+      } else {
+        for (const sh of shootouts) {
+          const btnImp = el("button", { type: "button", class: "btn btn-sm btn-primary", text: "Importar tanda" });
+          btnImp.addEventListener("click", async () => {
+            const selSeason = $("f-season");
+            if (selSeason && sh.season_slug) selSeason.value = sh.season_slug;
+            await selectSeason(sh.season_slug);
+            const idxRows = state.seasonIndex.get(sh.season_slug) || [];
+            const matchSum = idxRows.find((m) => String(m.id_partido) === String(sh.id_partido));
+            if (matchSum) {
+              await openMatchModal(matchSum);
+              switchMatchSubtab("penalties");
+            } else {
+              showBanner(`No se encontró el partido #${sh.id_partido} en el índice de ${sh.season}.`, "warn");
+            }
+          });
+          const scoreTd = el("td", { class: "num" });
+          scoreTd.appendChild(
+            document.createTextNode(`${sh.goles_local}-${sh.goles_visitante} (${sh.penales_local}-${sh.penales_visitante} p.)`)
+          );
+          if (isMatchStagedInHealth(sh.id_partido)) {
+            scoreTd.appendChild(document.createTextNode(" "));
+            scoreTd.appendChild(el("span", { class: "tag tag-staged", text: "En lote" }));
+          }
+          shBody.appendChild(
+            el("tr", null, [
+              el("td", { class: "num", text: sh.id_partido }),
+              el("td", { text: sh.season }),
+              el("td", { text: sh.comp }),
+              el("td", { text: sh.fecha || "-" }),
+              el("td", { text: `${sh.local} – ${sh.visitante}` }),
+              scoreTd,
+              el("td", null, [btnImp]),
+            ])
+          );
+        }
+      }
+    }
+
     // B. Incomplete Prva players
     renderHealthPlayersTable();
 
@@ -1331,6 +1385,14 @@
       const payload = opObj.intent && opObj.intent.payload;
       if (!payload || !payload.id_partido) continue;
       const mid = String(payload.id_partido);
+      if (
+        payload.penalties &&
+        Array.isArray(payload.penalties.items) &&
+        payload.penalties.items.length > 0 &&
+        Array.isArray(dh.shootouts_without_detail)
+      ) {
+        dh.shootouts_without_detail = dh.shootouts_without_detail.filter((s) => String(s.id_partido) !== mid);
+      }
       const idx = dh.event_anomalies.findIndex((a) => String(a.id_partido) === mid);
       if (idx === -1) continue;
       const cur = { ...dh.event_anomalies[idx] };
@@ -1663,6 +1725,9 @@
         });
         if (!reason && changedSections.length === 1 && changedSections[0].startsWith("Tarjetas")) {
           reason = "Update card minutes (AM/DB)";
+          $("ed-reason").value = reason;
+        } else if (!reason && changedSections.length === 1 && changedSections[0].startsWith("Tanda pen.")) {
+          reason = "Add penalty shootout kickers from COMET";
           $("ed-reason").value = reason;
         }
         const payload = { ...probePayload, reason };

@@ -1060,6 +1060,84 @@
       "title": "MatchFieldsPatch",
       "type": "object"
     },
+    "PenaltyShootoutItem": {
+      "additionalProperties": false,
+      "properties": {
+        "side": {
+          "enum": [
+            "L",
+            "V"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "jugadora": {
+          "minLength": 1,
+          "title": "Jugadora",
+          "type": "string"
+        },
+        "dorsal": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dorsal"
+        },
+        "resultado": {
+          "default": "Gol",
+          "enum": [
+            "Gol",
+            "Fallado"
+          ],
+          "title": "Resultado",
+          "type": "string"
+        },
+        "equipo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equipo"
+        }
+      },
+      "required": [
+        "side",
+        "jugadora"
+      ],
+      "title": "PenaltyShootoutItem",
+      "type": "object"
+    },
+    "PenaltyShootoutOverride": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "replace",
+          "default": "replace",
+          "title": "Mode",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/PenaltyShootoutItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "title": "PenaltyShootoutOverride",
+      "type": "object"
+    },
     "RefereesPatch": {
       "additionalProperties": false,
       "properties": {
@@ -1692,6 +1770,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/StaffOverride"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "penalties": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PenaltyShootoutOverride"
         },
         {
           "type": "null"

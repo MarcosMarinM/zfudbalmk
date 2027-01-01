@@ -642,6 +642,30 @@
           </details>
         </div>
 
+        <!-- A2. Tandas de penaltis sin detalle de lanzadoras -->
+        <div class="section-card">
+          <div class="health-section-head">
+            <h3>Tandas de penaltis sin detalle de lanzadoras</h3>
+            <span id="health-shootouts-count" class="muted"></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Temp.</th>
+                  <th>Competición</th>
+                  <th>Fecha</th>
+                  <th>Partido</th>
+                  <th>Tanda</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="health-shootouts-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- B. Jugadoras activas de Primera con ficha incompleta -->
         <div class="section-card">
           <div class="health-section-head">
@@ -1245,6 +1269,7 @@
         <button type="button" class="subtab-btn active" data-subtab="general">Datos y marcador</button>
         <button type="button" class="subtab-btn" data-subtab="goals">Goles (<span id="ed-cnt-goals">0</span>)</button>
         <button type="button" class="subtab-btn" data-subtab="cards">Tarjetas (<span id="ed-cnt-cards">0</span>)</button>
+        <button type="button" class="subtab-btn" data-subtab="penalties">Tanda pen. (<span id="ed-cnt-penalties">0</span>)</button>
         <button type="button" class="subtab-btn" data-subtab="lineups">Alineaciones (<span id="ed-cnt-lineups">0</span>)</button>
         <button type="button" class="subtab-btn" data-subtab="subs">Cambios (<span id="ed-cnt-subs">0</span>)</button>
         <button type="button" class="subtab-btn" data-subtab="refs">Árbitros y staff</button>
@@ -1314,6 +1339,7 @@
       <!-- Visual subtabs mounted by ZfMatchEditor -->
       <div id="msub-goals" class="hidden"></div>
       <div id="msub-cards" class="hidden"></div>
+      <div id="msub-penalties" class="hidden"></div>
       <div id="msub-lineups" class="hidden"></div>
       <div id="msub-subs" class="hidden"></div>
       <div id="msub-refs" class="hidden"></div>

@@ -160,6 +160,27 @@
       }
     };
 
+    const checkPenalties = (items) => {
+      let pL = 0;
+      let pV = 0;
+      for (const p of items) {
+        if (!p.jugadora || !String(p.jugadora).trim()) {
+          errors.push("Todos los lanzamientos de tanda deben indicar jugadora.");
+        }
+        if (p.side !== "L" && p.side !== "V") {
+          errors.push(`Equipo no válido en tanda de penaltis: ${p.side}`);
+        }
+        if (!["Gol", "Fallado"].includes(p.resultado || "Gol")) {
+          errors.push(`Resultado no válido en tanda de penaltis: ${p.resultado}`);
+        }
+        if ((p.resultado || "Gol") === "Gol") {
+          if (p.side === "L") pL += 1;
+          else if (p.side === "V") pV += 1;
+        }
+      }
+      return { pL, pV };
+    };
+
     if (Array.isArray(payload.lineups)) {
       checkLineups(payload.lineups);
     } else if (payload.lineups && payload.lineups.mode === "replace" && Array.isArray(payload.lineups.items)) {
@@ -193,6 +214,12 @@
       Array.isArray(payload.substitutions.items)
     ) {
       checkSubs(payload.substitutions.items);
+    }
+
+    if (Array.isArray(payload.penalties)) {
+      checkPenalties(payload.penalties);
+    } else if (payload.penalties && payload.penalties.mode === "replace" && Array.isArray(payload.penalties.items)) {
+      checkPenalties(payload.penalties.items);
     }
 
     // Score vs goals coherence warning

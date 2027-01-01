@@ -10,6 +10,7 @@ from ..overrides import (
     ManualMatch,
     MatchOverride,
     OverridesBundle,
+    PenaltyShootoutItem,
     StaffItem,
     SubstitutionItem,
     parse_override_minute,
@@ -82,6 +83,18 @@ def _staff_item_to_dict(item: StaffItem) -> dict[str, Any]:
     return {
         "rol": item.rol,
         "nombre": item.nombre,
+    }
+
+
+def _penalty_item_to_dict(mid: str, pi: dict[str, Any], item: PenaltyShootoutItem) -> dict[str, Any]:
+    return {
+        "id_partido": mid,
+        "jugadora": item.jugadora,
+        "equipo": item.equipo or _side_team(pi, item.side),
+        "dorsal": item.dorsal,
+        "minuto": None,
+        "tipo": item.resultado,
+        "resultado_penal": item.resultado,
     }
 
 
@@ -343,6 +356,10 @@ def _apply_match_override(rec: dict[str, Any], ov: MatchOverride) -> dict[str, A
                         lst.append({**_staff_item_to_dict(item), "_override_no_reorder": True})
                 rec[key] = lst
 
+    # 9. Penalty shootout kickers
+    if ov.penalties is not None:
+        rec["penales"] = [_penalty_item_to_dict(mid, pi, p_item) for p_item in (ov.penalties.items or [])]
+
     return rec
 
 
@@ -382,7 +399,7 @@ def _manual_match_to_record(mm: ManualMatch) -> dict[str, Any]:
         "estadio": mm.estadio,
         "goles": [_goal_item_to_dict(mid, pi, g) for g in mm.goals],
         "tarjetas": [_card_item_to_dict(mid, pi, c) for c in mm.cards],
-        "penales": [],
+        "penales": [_penalty_item_to_dict(mid, pi, p_item) for p_item in mm.penalties],
         "alineacion_local": [_lineup_item_to_dict(x) for x in mm.lineups if x.side == "L"],
         "alineacion_visitante": [_lineup_item_to_dict(x) for x in mm.lineups if x.side == "V"],
         "cambios_local": [_sub_item_to_dict(s) for s in mm.substitutions if s.side == "L"],

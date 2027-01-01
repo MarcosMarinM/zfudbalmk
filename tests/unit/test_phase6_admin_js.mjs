@@ -266,6 +266,42 @@ async function testValidators() {
   assert.equal(builtAm.payload.cards.items[2].minuto, "BM");
   assert.equal(builtAm.payload.cards.items[3].minuto, "DPS");
 
+  // COMET `events` JSON shootout parser + visual override builder
+  const cometJson = JSON.stringify([
+    { id: 6243235, matchPhaseId: 103, type: { id: 38, name: "Промашил" }, person: { shortName: "С. Ѓорѓиева" } },
+    { id: 6243204, matchPhaseId: 103, type: { id: 37, name: "Погодил" }, person: { shortName: "С. Евтинџиоска" } },
+    { id: 6243184, matchPhaseId: 103, type: { id: 37, name: "Погодил" }, person: { shortName: "К. Милеска" } },
+    { id: 6243246, matchPhaseId: 103, type: { id: 4, name: "Жолт картон", fcdName: "YELLOW" }, person: { shortName: "В. Панчурова" } },
+  ]);
+  const parsedSho = Editor.parseCometShootoutEvents(cometJson, {
+    lineups: [
+      { side: "L", nombre: "Катерина Милеска", dorsal: 10, rol: "Titular" },
+      { side: "L", nombre: "Сара Евтинџиоска", dorsal: 7, rol: "Titular" },
+      { side: "V", nombre: "Сара Ѓорѓиева", dorsal: 9, rol: "Titular" },
+    ],
+  });
+  assert.equal(parsedSho.items.length, 3);
+  assert.equal(parsedSho.dpsCardsCount, 1);
+  assert.equal(parsedSho.homeGoals, 2);
+  assert.equal(parsedSho.awayGoals, 0);
+  assert.equal(parsedSho.items[0].jugadora, "Катерина Милеска");
+  assert.equal(parsedSho.items[0].side, "L");
+  assert.equal(parsedSho.items[0].dorsal, 10);
+  assert.equal(parsedSho.items[0].resultado, "Gol");
+  assert.equal(parsedSho.items[2].jugadora, "Сара Ѓорѓиева");
+  assert.equal(parsedSho.items[2].side, "V");
+  assert.equal(parsedSho.items[2].resultado, "Fallado");
+
+  const builtPen = Editor.buildMatchOverridePayload({
+    id_partido: 6056169,
+    reason: "Add shootout kickers from COMET",
+    initial: { penalties: [] },
+    current: { penalties: parsedSho.items },
+  });
+  assert.equal(builtPen.payload.penalties.mode, "replace");
+  assert.equal(builtPen.payload.penalties.items.length, 3);
+  assert.equal(V.validateMatchOverride(builtPen.payload).ok, true);
+
   // Manual match ID < 900000000 rejected
   const mmBad = V.validateManualMatch({
     schema: 1,

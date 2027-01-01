@@ -167,6 +167,7 @@ def _build_editor_snapshot(
     *,
     eff_goals_list: list[dict[str, Any]],
     eff_cards_list: list[dict[str, Any]],
+    eff_penales_list: list[dict[str, Any]],
     eff_lineups_list: list[dict[str, Any]],
     eff_refs_list: list[dict[str, Any]],
     eff_staff_list: list[dict[str, Any]],
@@ -383,6 +384,43 @@ def _build_editor_snapshot(
             }
         )
 
+    # 7. Penalty shootout kickers
+    penalties: list[dict[str, Any]] = []
+    if eff_penales_list:
+        for p_ev in eff_penales_list:
+            res_p = str(p_ev.get("resultado_penal") or p_ev.get("tipo") or "Gol")
+            if res_p not in ("Gol", "Fallado"):
+                res_p = "Gol"
+            penalties.append(
+                {
+                    "side": _side_from_team(p_ev.get("equipo"), local_nm, visit_nm),
+                    "jugadora": _canon_player(p_ev.get("id"), p_ev.get("jugadora")),
+                    "dorsal": p_ev.get("dorsal"),
+                    "resultado": res_p,
+                }
+            )
+    else:
+        for p_ev in rec.get("penales") or ():
+            res_p = str(p_ev.get("resultado_penal") or p_ev.get("tipo") or "Gol")
+            if res_p not in ("Gol", "Fallado"):
+                res_p = "Gol"
+            side = _side_from_team(p_ev.get("equipo"), rec_local, rec_visit)
+            penalties.append(
+                {
+                    "side": side,
+                    "jugadora": _resolve_sub_player_name(
+                        str(p_ev.get("jugadora") or ""),
+                        p_ev.get("dorsal"),
+                        side,
+                        lineup_by_side_dorsal,
+                        lineup_names_by_norm,
+                        name_corr,
+                    ),
+                    "dorsal": p_ev.get("dorsal"),
+                    "resultado": res_p,
+                }
+            )
+
     return {
         "match": {
             "fecha": idx_item.get("fecha") or "",
@@ -402,6 +440,7 @@ def _build_editor_snapshot(
         },
         "goals": goals,
         "cards": cards,
+        "penalties": penalties,
         "lineups": lineups,
         "substitutions": substitutions,
         "referees": referees,
@@ -757,6 +796,20 @@ def export_admin_data(
                     "tipo": c.get("tipo"),
                 }
             )
+    eff_penales: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for p_ev in pipe.penales_df_unificado:
+        mid = str(p_ev.get("id_partido") or "")
+        if mid:
+            pid = p_ev.get("id")
+            eff_penales[mid].append(
+                {
+                    "jugadora": player_name_by_id.get(str(pid), p_ev.get("jugadora")) if pid else p_ev.get("jugadora"),
+                    "id": pid,
+                    "equipo": p_ev.get("equipo"),
+                    "dorsal": p_ev.get("dorsal"),
+                    "resultado_penal": p_ev.get("resultado_penal") or p_ev.get("tipo") or "Gol",
+                }
+            )
     eff_lineups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for a in pipe.apariciones_df:
         mid = str(a.get("id_partido") or "")
@@ -916,6 +969,7 @@ def export_admin_data(
             post_by_id.get(mid),
             eff_goals_list=eff_goals.get(mid, []),
             eff_cards_list=eff_cards.get(mid, []),
+            eff_penales_list=eff_penales.get(mid, []),
             eff_lineups_list=eff_lineups.get(mid, []),
             eff_refs_list=eff_refs.get(mid, []),
             eff_staff_list=eff_staff.get(mid, []),
@@ -946,6 +1000,7 @@ def export_admin_data(
                 **idx_item,
                 "goles": eff_goals.get(mid, []),
                 "tarjetas": eff_cards.get(mid, []),
+                "penales": eff_penales.get(mid, []),
                 "alineaciones": eff_lineups.get(mid, []),
                 "arbitros": eff_refs.get(mid, []),
                 "staff": eff_staff.get(mid, []),
@@ -1215,6 +1270,37 @@ def export_admin_data(
                     }
                 )
 
+    shootouts_without_detail: list[dict[str, Any]] = []
+    for mid, pm in sorted(
+        played_match_by_id.items(),
+        key=lambda kv: (
+            str(kv[1].get("competicion_temporada") or ""),
+            int(kv[0]) if kv[0].isdigit() else 0,
+        ),
+        reverse=True,
+    ):
+        pl_s = pm.get("penales_local")
+        pv_s = pm.get("penales_visitante")
+        if (pl_s is not None or pv_s is not None) and len(eff_penales.get(mid, [])) == 0:
+            seas = str(pm.get("competicion_temporada") or "")
+            gl_s = pm.get("goles_local")
+            gv_s = pm.get("goles_visitante")
+            shootouts_without_detail.append(
+                {
+                    "id_partido": mid,
+                    "season": seas,
+                    "season_slug": _season_slug(seas),
+                    "comp": str(pm.get("competicion_nombre") or ""),
+                    "fecha": str(pm.get("fecha") or ""),
+                    "local": str(pm.get("local") or ""),
+                    "visitante": str(pm.get("visitante") or ""),
+                    "goles_local": int(gl_s) if gl_s is not None and float(gl_s).is_integer() else gl_s,
+                    "goles_visitante": int(gv_s) if gv_s is not None and float(gv_s).is_integer() else gv_s,
+                    "penales_local": int(pl_s) if pl_s is not None else None,
+                    "penales_visitante": int(pv_s) if pv_s is not None else None,
+                }
+            )
+
     # Clubs missing logo files in Logos/
     logos_dir = root_dir / "Logos"
     logo_slugs_existing: set[str] = set()
@@ -1286,11 +1372,13 @@ def export_admin_data(
             "missing_minute_cards": sum(a["cards_no_min"] for a in event_anomalies),
             "anomaly_matches_count": len(event_anomalies),
             "ignored_anomalies_count": len(ignored_anomalies),
+            "shootouts_without_detail_count": len(shootouts_without_detail),
             "missing_logos_count": len(clubs_without_logo),
             "untranslated_stadiums_count": len(untranslated_stadiums),
         },
         "event_anomalies": event_anomalies,
         "ignored_anomalies": ignored_anomalies,
+        "shootouts_without_detail": shootouts_without_detail,
         "prva_incomplete_players": prva_incomplete_players,
         "clubs_without_logo": clubs_without_logo,
         "untranslated_stadiums": untranslated_stadiums[:80],

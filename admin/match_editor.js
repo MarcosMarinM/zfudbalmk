@@ -70,6 +70,7 @@
       },
       goals: [],
       cards: [],
+      penalties: [],
       lineups: [],
       substitutions: [],
       referees: refs,
@@ -124,6 +125,12 @@
       dorsal: toOptInt(c.dorsal),
       tipo: ["Amarilla", "Roja", "Doble Amarilla"].includes(c.tipo) ? c.tipo : "Amarilla",
     }));
+    base.penalties = (src.penalties || []).map((p) => ({
+      side: p.side === "V" ? "V" : "L",
+      jugadora: cleanStr(p.jugadora),
+      dorsal: toOptInt(p.dorsal),
+      resultado: p.resultado === "Fallado" ? "Fallado" : "Gol",
+    }));
     base.lineups = (src.lineups || []).map((l) => ({
       side: l.side === "V" ? "V" : "L",
       nombre: cleanStr(l.nombre),
@@ -163,6 +170,16 @@
     const m = _normCardMinute(c.minuto);
     if (m) out.minuto = m;
     if (toOptInt(c.dorsal) !== null) out.dorsal = toOptInt(c.dorsal);
+    return out;
+  }
+
+  function _cleanPenaltyItem(p) {
+    const out = {
+      side: p.side === "V" ? "V" : "L",
+      jugadora: cleanStr(p.jugadora),
+      resultado: p.resultado === "Fallado" ? "Fallado" : "Gol",
+    };
+    if (toOptInt(p.dorsal) !== null) out.dorsal = toOptInt(p.dorsal);
     return out;
   }
 
@@ -311,6 +328,13 @@
     if (staffChanged || prev.staff) {
       payload.staff = { mode: "replace", items: cur.staff.map(_cleanStaffItem) };
       changedSections.push(`Cuerpo técnico (${cur.staff.length})`);
+    }
+
+    // 9. Penalty shootout kickers
+    const penaltiesChanged = JSON.stringify(cur.penalties) !== JSON.stringify(init.penalties);
+    if (penaltiesChanged || prev.penalties) {
+      payload.penalties = { mode: "replace", items: cur.penalties.map(_cleanPenaltyItem) };
+      changedSections.push(`Tanda pen. (${cur.penalties.length})`);
     }
 
     return { payload, changedSections };
@@ -1129,6 +1153,369 @@
     );
   }
 
+  /* -------------------------------------------------------------------------
+   * COMET `events` JSON parser + Visual Penalty Shootout Editor
+   * ------------------------------------------------------------------------- */
+  function _normMatchName(s) {
+    return cleanStr(s).toLowerCase().replace(/[.,]+/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function _extractCometEventPerson(ev) {
+    const pObj = ev.person || ev.player || ev.matchPerson || ev.player1 || null;
+    let rawName = "";
+    let dorsal = toOptInt(
+      ev.shirtNumber ?? ev.jerseyNumber ?? ev.dorsal ?? (pObj && (pObj.shirtNumber ?? pObj.jerseyNumber ?? pObj.dorsal))
+    );
+    if (pObj && typeof pObj === "object") {
+      if (pObj.fullName || pObj.name || pObj.displayName || pObj.shortName) {
+        rawName = cleanStr(pObj.fullName || pObj.name || pObj.displayName || pObj.shortName);
+      } else if (pObj.firstName || pObj.lastName) {
+        rawName = `${cleanStr(pObj.firstName)} ${cleanStr(pObj.lastName)}`.trim();
+      } else if (pObj.internationalFirstName || pObj.internationalLastName) {
+        rawName = `${cleanStr(pObj.internationalFirstName)} ${cleanStr(pObj.internationalLastName)}`.trim();
+      }
+    }
+    if (!rawName) {
+      rawName = cleanStr(
+        ev.personName ||
+          ev.playerName ||
+          ev.fullName ||
+          ev.shortName ||
+          `${cleanStr(ev.firstName)} ${cleanStr(ev.lastName)}`.trim()
+      );
+    }
+    return { rawName, dorsal };
+  }
+
+  function _extractCometEventSide(ev) {
+    if (ev.home === true || ev.isHome === true || ev.homeTeam === true) return "L";
+    if (ev.home === false || ev.isHome === false || ev.homeTeam === false) return "V";
+    const sRaw = cleanStr(ev.side || ev.teamSide || ev.teamType || (ev.team && (ev.team.side || ev.team.type))).toUpperCase();
+    if (sRaw === "H" || sRaw === "L" || sRaw === "HOME" || sRaw === "LOCAL") return "L";
+    if (sRaw === "A" || sRaw === "V" || sRaw === "AWAY" || sRaw === "VISITOR" || sRaw === "GUEST") return "V";
+    return null;
+  }
+
+  function _matchLineupPlayer(lineups, rawName, dorsal, sideHint) {
+    const pool = sideHint ? lineups.filter((l) => l.side === sideHint) : lineups;
+    const searchPools = sideHint ? [pool, lineups] : [lineups];
+    const normRaw = _normMatchName(rawName);
+    const rawTokens = normRaw ? normRaw.split(" ") : [];
+
+    for (const list of searchPools) {
+      if (dorsal !== null && sideHint) {
+        const byDorsal = list.find((l) => l.side === sideHint && toOptInt(l.dorsal) === dorsal);
+        if (byDorsal) return byDorsal;
+      }
+      if (!normRaw) continue;
+      // 1. Exact full name (either order: First Last or Last First)
+      const revRaw = rawTokens.length === 2 ? `${rawTokens[1]} ${rawTokens[0]}` : "";
+      for (const l of list) {
+        const ln = _normMatchName(l.nombre);
+        if (ln === normRaw || (revRaw && ln === revRaw)) return l;
+      }
+      // 2. Initial + Surname ("С. Ѓорѓиева" -> "Сара Ѓорѓиева" or "Ѓорѓиева Сара")
+      if (rawTokens.length >= 2 && rawTokens[0].length === 1) {
+        const initCh = rawTokens[0];
+        const sur = rawTokens.slice(1).join(" ");
+        const cand = list.find((l) => {
+          const lt = _normMatchName(l.nombre).split(" ");
+          return lt.length >= 2 && lt.some((w) => w === sur) && lt.some((w) => w.startsWith(initCh));
+        });
+        if (cand) return cand;
+      }
+      // 3. Unique surname match
+      const lastTok = rawTokens[rawTokens.length - 1];
+      if (lastTok && lastTok.length >= 3) {
+        const cands = list.filter((l) => _normMatchName(l.nombre).split(" ").includes(lastTok));
+        if (cands.length === 1) return cands[0];
+      }
+    }
+    return null;
+  }
+
+  function parseCometShootoutEvents(rawText, { lineups = [] } = {}) {
+    let parsed;
+    try {
+      parsed = JSON.parse(String(rawText || "").trim());
+    } catch (_err) {
+      throw new Error("El texto pegado no es un JSON válido (usa «Copy response» en la petición events de COMET).");
+    }
+    const arr = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed && parsed.events)
+      ? parsed.events
+      : Array.isArray(parsed && parsed.data)
+      ? parsed.data
+      : Array.isArray(parsed && parsed.items)
+      ? parsed.items
+      : null;
+    if (!arr) {
+      throw new Error("No se encontró un array de eventos en el JSON pegado.");
+    }
+
+    const shootoutRaw = [];
+    let dpsCardsCount = 0;
+
+    for (let i = 0; i < arr.length; i += 1) {
+      const ev = arr[i];
+      if (!ev || typeof ev !== "object") continue;
+      const typeObj = ev.type && typeof ev.type === "object" ? ev.type : {};
+      const typeId = toOptInt(typeObj.id ?? ev.eventTypeId ?? ev.typeId);
+      const typeText = `${cleanStr(typeObj.name)} ${cleanStr(typeObj.fcdName)} ${cleanStr(ev.eventType)}`.toLowerCase();
+      const phaseId = toOptInt(ev.matchPhaseId ?? (ev.matchPhase && ev.matchPhase.phaseTypeId));
+      const phaseName = cleanStr(ev.phase || (ev.matchPhase && (ev.matchPhase.code || ev.matchPhase.name))).toUpperCase();
+      const isDpsPhase = phaseId === 103 || phaseName === "DPS";
+
+      const isCard =
+        typeId === 4 ||
+        typeId === 5 ||
+        typeId === 6 ||
+        /жолт|црвен|картон|yellow|red|card|sub|замена|измена/.test(typeText);
+      if (isCard) {
+        if (isDpsPhase) dpsCardsCount += 1;
+        continue;
+      }
+
+      const isScored =
+        typeId === 37 || /погодил|penalty_shootout_goal|shootout_goal|pen_goal|\bscored\b/.test(typeText);
+      const isMissed =
+        typeId === 38 || /промашил|одбранет|penalty_shootout_miss|shootout_miss|pen_miss|\bmissed\b|\bsaved\b/.test(typeText);
+
+      if (!isScored && !isMissed && !isDpsPhase) continue;
+
+      const outcome = isMissed ? "Fallado" : "Gol";
+      const { rawName, dorsal } = _extractCometEventPerson(ev);
+      const sideHint = _extractCometEventSide(ev);
+      const matched = _matchLineupPlayer(lineups, rawName, dorsal, sideHint);
+
+      shootoutRaw.push({
+        origIdx: i,
+        orderNumber: toOptInt(ev.orderNumber),
+        id: toOptInt(ev.id),
+        side: (matched && matched.side) || sideHint || "L",
+        jugadora: (matched && matched.nombre) || rawName || "?",
+        dorsal: matched && toOptInt(matched.dorsal) !== null ? toOptInt(matched.dorsal) : dorsal,
+        resultado: outcome,
+        matched: Boolean(matched),
+      });
+    }
+
+    // COMET `events` is usually reverse-chronological; sort by orderNumber if all present, else reverse order
+    const allHaveOrder = shootoutRaw.length > 0 && shootoutRaw.every((x) => x.orderNumber !== null);
+    if (allHaveOrder) {
+      shootoutRaw.sort((a, b) => a.orderNumber - b.orderNumber);
+    } else {
+      shootoutRaw.reverse();
+    }
+
+    const items = shootoutRaw.map((x) => ({
+      side: x.side,
+      jugadora: x.jugadora,
+      dorsal: x.dorsal,
+      resultado: x.resultado,
+    }));
+    const homeGoals = items.filter((x) => x.side === "L" && x.resultado === "Gol").length;
+    const awayGoals = items.filter((x) => x.side === "V" && x.resultado === "Gol").length;
+    const homeTotal = items.filter((x) => x.side === "L").length;
+    const awayTotal = items.filter((x) => x.side === "V").length;
+    const unmatchedNames = shootoutRaw.filter((x) => !x.matched).map((x) => x.jugadora);
+
+    return { items, homeGoals, awayGoals, homeTotal, awayTotal, unmatchedNames, dpsCardsCount };
+  }
+
+  function renderPenaltiesEditor(container, { state, prefix, allPlayers, onChange }) {
+    _clear(container);
+    _syncLineupDatalists(prefix, state, allPlayers);
+    const localNm = state.match.local || "Local";
+    const awayNm = state.match.visitante || "Visitante";
+
+    // COMET JSON Paste Importer box
+    const txtPaste = _el("textarea", {
+      placeholder: 'Pega aquí el JSON de «Copy response» de la petición events en COMET (p. ej. [{"id":6243235,"matchPhaseId":103,"type":{"id":38,"name":"Промашил"},...}])',
+    });
+    const feedback = _el("div", { class: "muted" });
+    const btnParse = _el("button", { type: "button", class: "btn btn-primary btn-sm", text: "Detectar lanzamientos desde COMET" });
+    btnParse.addEventListener("click", () => {
+      try {
+        const res = parseCometShootoutEvents(txtPaste.value, { lineups: state.lineups || [] });
+        if (!res.items.length) {
+          feedback.className = "banner warn";
+          feedback.textContent = "No se detectaron lanzamientos de tanda (matchPhaseId 103 / Погодил / Промашил) en el JSON.";
+          return;
+        }
+        state.penalties = res.items;
+        renderPenaltiesEditor(container, { state, prefix, allPlayers, onChange });
+        onChange();
+        const fbNode = container.querySelector(".ed-comet-feedback");
+        if (fbNode) {
+          const extras = [];
+          if (res.unmatchedNames.length) {
+            extras.push(`Sin emparejar en alineación: ${res.unmatchedNames.join(", ")}`);
+          }
+          if (res.dpsCardsCount > 0) {
+            extras.push(`${res.dpsCardsCount} tarjeta(s) en DPS detectada(s)`);
+          }
+          fbNode.className = res.unmatchedNames.length ? "banner warn ed-comet-feedback" : "banner ok ed-comet-feedback";
+          fbNode.textContent =
+            `Detectados ${res.items.length} lanzamientos: ${localNm} ${res.homeGoals}/${res.homeTotal} – ${res.awayGoals}/${res.awayTotal} ${awayNm}.` +
+            (extras.length ? ` (${extras.join(" · ")})` : "") +
+            " Revisa abajo y pulsa «Añadir al lote» o «Guardar».";
+        }
+      } catch (err) {
+        feedback.className = "banner err";
+        feedback.textContent = err.message;
+      }
+    });
+
+    const importDetails = _el("details", { class: "note-i18n-details" }, [
+      _el("summary", { text: "Importar tanda automáticamente desde JSON de COMET (Copy response de events)" }),
+      _el("div", { class: "note-i18n-grid" }, [
+        _el("div", { class: "field" }, [txtPaste]),
+        _el("div", { class: "row-inline" }, [btnParse]),
+        feedback,
+      ]),
+    ]);
+    importDetails.open = state.penalties.length === 0;
+    container.appendChild(importDetails);
+    container.appendChild(_el("div", { class: "ed-comet-feedback" }));
+
+    const homeScored = state.penalties.filter((p) => p.side === "L" && p.resultado === "Gol").length;
+    const awayScored = state.penalties.filter((p) => p.side === "V" && p.resultado === "Gol").length;
+    const homeTot = state.penalties.filter((p) => p.side === "L").length;
+    const awayTot = state.penalties.filter((p) => p.side === "V").length;
+
+    container.appendChild(
+      _el("div", { class: "ed-summary-bar" }, [
+        _el("span", {
+          text: `Lanzamientos: ${state.penalties.length} (${localNm} ${homeScored}/${homeTot} – ${awayScored}/${awayTot} ${awayNm})`,
+        }),
+        (() => {
+          const btn = _el("button", { type: "button", class: "btn btn-primary btn-sm", text: "+ Añadir lanzamiento" });
+          btn.addEventListener("click", () => {
+            state.penalties.push({ side: "L", jugadora: "", dorsal: null, resultado: "Gol" });
+            renderPenaltiesEditor(container, { state, prefix, allPlayers, onChange });
+            onChange();
+          });
+          return btn;
+        })(),
+      ])
+    );
+
+    if (!state.penalties.length) {
+      container.appendChild(_el("p", { class: "muted", text: "Sin lanzamientos de tanda registrados todavía." }));
+      return;
+    }
+
+    const tbody = _el("tbody");
+    state.penalties.forEach((p, idx) => {
+      const inpPlayer = _el("input", {
+        type: "text",
+        value: p.jugadora || "",
+        list: `${prefix}-dl-${p.side}`,
+        placeholder: "Nombre de la jugadora",
+        class: "ed-input-name",
+      });
+      const inpDorsal = _el("input", {
+        type: "number",
+        min: "0",
+        max: "99",
+        value: p.dorsal !== null && p.dorsal !== undefined ? String(p.dorsal) : "",
+        placeholder: "#",
+        class: "ed-input-xs",
+      });
+      const selRes = _el("select", null, [
+        _el("option", { value: "Gol", text: "✓ Gol" }),
+        _el("option", { value: "Fallado", text: "× Fallado" }),
+      ]);
+      selRes.value = p.resultado === "Fallado" ? "Fallado" : "Gol";
+
+      const selSide = _sideSelect(p.side, localNm, awayNm, (val) => {
+        p.side = val;
+        inpPlayer.setAttribute("list", `${prefix}-dl-${val}`);
+        renderPenaltiesEditor(container, { state, prefix, allPlayers, onChange });
+        onChange();
+      });
+
+      inpPlayer.addEventListener("input", () => {
+        p.jugadora = inpPlayer.value;
+        const foundDorsal = _lookupDorsal(state.lineups, p.side, p.jugadora);
+        if (foundDorsal !== null && inpDorsal.value === "") {
+          p.dorsal = foundDorsal;
+          inpDorsal.value = String(foundDorsal);
+        }
+        onChange();
+      });
+      inpDorsal.addEventListener("input", () => {
+        p.dorsal = toOptInt(inpDorsal.value);
+        onChange();
+      });
+      selRes.addEventListener("change", () => {
+        p.resultado = selRes.value;
+        renderPenaltiesEditor(container, { state, prefix, allPlayers, onChange });
+        onChange();
+      });
+
+      const btnUp = _el("button", { type: "button", class: "btn btn-sm", text: "↑", title: "Subir" });
+      btnUp.disabled = idx === 0;
+      btnUp.addEventListener("click", () => {
+        if (idx === 0) return;
+        const tmp = state.penalties[idx - 1];
+        state.penalties[idx - 1] = state.penalties[idx];
+        state.penalties[idx] = tmp;
+        renderPenaltiesEditor(container, { state, prefix, allPlayers, onChange });
+        onChange();
+      });
+
+      const btnDown = _el("button", { type: "button", class: "btn btn-sm", text: "↓", title: "Bajar" });
+      btnDown.disabled = idx === state.penalties.length - 1;
+      btnDown.addEventListener("click", () => {
+        if (idx >= state.penalties.length - 1) return;
+        const tmp = state.penalties[idx + 1];
+        state.penalties[idx + 1] = state.penalties[idx];
+        state.penalties[idx] = tmp;
+        renderPenaltiesEditor(container, { state, prefix, allPlayers, onChange });
+        onChange();
+      });
+
+      const btnDel = _el("button", { type: "button", class: "btn btn-danger btn-sm", text: "×", title: "Eliminar lanzamiento" });
+      btnDel.addEventListener("click", () => {
+        state.penalties.splice(idx, 1);
+        renderPenaltiesEditor(container, { state, prefix, allPlayers, onChange });
+        onChange();
+      });
+
+      tbody.appendChild(
+        _el("tr", null, [
+          _el("td", { class: "num", text: String(idx + 1) }),
+          _el("td", null, [selSide]),
+          _el("td", null, [inpPlayer]),
+          _el("td", null, [inpDorsal]),
+          _el("td", null, [selRes]),
+          _el("td", { class: "row-inline" }, [btnUp, btnDown, btnDel]),
+        ])
+      );
+    });
+
+    container.appendChild(
+      _el("div", { class: "table-wrap" }, [
+        _el("table", null, [
+          _el("thead", null, [
+            _el("tr", null, [
+              _el("th", { text: "#" }),
+              _el("th", { text: "Equipo" }),
+              _el("th", { text: "Jugadora" }),
+              _el("th", { text: "Dorsal" }),
+              _el("th", { text: "Resultado" }),
+              _el("th", { text: "" }),
+            ]),
+          ]),
+          tbody,
+        ]),
+      ])
+    );
+  }
+
   return {
     REFEREE_FIELDS,
     STAFF_ROLES,
@@ -1137,8 +1524,10 @@
     normalizeEditorState,
     buildMatchOverridePayload,
     buildManualMatchPayload,
+    parseCometShootoutEvents,
     renderGoalsEditor,
     renderCardsEditor,
+    renderPenaltiesEditor,
     renderLineupsEditor,
     renderSubsEditor,
     renderRefsAndStaffEditor,
