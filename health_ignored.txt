@@ -1,1 +1,7 @@
 id_partido,kind,reason
+8372791,cards,"Pos-partido"
+6961889,cards,"Pos-partido"
+6961850,cards,"Pos-partido"
+4426310,cards,"Pos-partido"
+4426304,cards,"Pos-partido"
+4426279,cards,"Pos-partido"

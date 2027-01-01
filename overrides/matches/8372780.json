@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id_partido": 8372780,
+  "reason": "Update card minutes (AM/DB)",
+  "base_payload_hash": "sha256:c84ce7bcc588a0e85117f3430d68dd6b4eebad53c0e6026e41c7d2238256b68a",
+  "cards": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Ема Неделкова",
+        "tipo": "Amarilla",
+        "minuto": "DB",
+        "dorsal": 2
+      }
+    ]
+  }
+}

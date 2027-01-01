@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id_partido": 8372785,
+  "reason": "Update card minutes (AM/DB)",
+  "base_payload_hash": "sha256:0cafa1c73e531671a3e96069f75939b7138d2760c9aef704fd73d6a80b28d35f",
+  "cards": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Ива Салтирова",
+        "tipo": "Amarilla",
+        "minuto": "DB",
+        "dorsal": 14
+      }
+    ]
+  }
+}
