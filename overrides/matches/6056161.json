@@ -44,8 +44,9 @@
       },
       {
         "side": "V",
-        "jugadora": "Сара Синани",
-        "resultado": "Fallado"
+        "jugadora": "Сара Мена",
+        "resultado": "Fallado",
+        "dorsal": 17
       },
       {
         "side": "L",

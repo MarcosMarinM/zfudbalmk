@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import Any
 
 from ..dictionaries import Dictionaries
-from ..text.names import str_squish
+from ..text.names import reordenar_nombre_idempotente, str_squish
 from ..text.slug import generar_id_seguro
 
 
@@ -23,6 +23,19 @@ class EventIdResolver:
 
     def __init__(self, apariciones: list[dict[str, Any]], dicts: Dictionaries) -> None:
         self._mapa_lat = dicts.mapa_nombres_latinos
+        # Name alias lookup from conversions.txt (supports both raw "Surname First" and reordered "First Surname")
+        self._conv_name: dict[str, str] = {}
+        for src_raw, dst_raw in (dicts.mapa_conversiones or {}).items():
+            s_raw = str_squish(src_raw).lower()
+            d_raw = str_squish(dst_raw)
+            if not s_raw or not d_raw:
+                continue
+            d_reord = str_squish(reordenar_nombre_idempotente(d_raw))
+            s_reord = str_squish(reordenar_nombre_idempotente(s_raw)).lower()
+            if s_raw != d_reord.lower():
+                self._conv_name.setdefault(s_raw, d_reord)
+            if s_reord and s_reord != d_reord.lower():
+                self._conv_name.setdefault(s_reord, d_reord)
 
         # 1. id_mapping: (nombre_key, equipo_key) -> canonical_id (only if unique)
         by_nm_eq: dict[tuple[str, str], set[str]] = defaultdict(set)
@@ -83,6 +96,14 @@ class EventIdResolver:
 
             nm_key = str_squish(str(jug)) if jug is not None else ""
             eq_key = str_squish(str(eq_val)) if eq_val is not None else ""
+            if (
+                nm_key
+                and nm_key.lower() in self._conv_name
+                and (nm_key, eq_key) not in self.id_mapping
+                and (mid, nm_key) not in self.id_mapping_partido_nombre
+            ):
+                nm_key = self._conv_name[nm_key.lower()]
+                jug = nm_key
 
             c1 = self.id_mapping.get((nm_key, eq_key)) if (nm_key and eq_key) else None
             c2_list = (
