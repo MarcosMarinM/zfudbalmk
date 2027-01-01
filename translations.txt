@@ -423,6 +423,21 @@ search_recent_title,Последно прегледани,Të shikuara së fundm
 search_recent_clear,Исчисти,Pastro,Borrar,Clear
 stadium_map_title,Локација,Vendndodhja,Ubicación,Location
 stadium_open_maps,Отвори во Google Maps,Hap në Google Maps,Abrir en Google Maps,Open in Google Maps
+share_preview_btn,Слика за најава,Imazh paralajmërues,Imagen previa,Match preview image
+story_preview_title,НАЈАВА,PARALAJMËRIM,PREVIA,MATCH PREVIEW
+preview_form_label,Последни 5,5 ndeshjet e fundit,Últimos 5,Last 5
+preview_h2h_first,Прв меѓусебен натпревар,Përballja e parë direkte,Primer enfrentamiento,First recorded meeting
+player_milestones_title,Кариерни пресвртници,Pika kyçe të karrierës,Hitos de carrera,Career milestones
+milestone_senior_debut,Сениорско деби,Debutimi te seniore,Debut sénior,Senior debut
+milestone_first_senior_goal,Прв сениорски гол,Goli i parë te seniore,Primer gol sénior,First senior goal
+milestone_senior_apps,Сениорски настап,Paraqitje te seniore,Partido sénior,Senior appearance
+milestone_hat_tricks,Хет-трикови (3+ гола),Het-trikë (3+ gola),Hat-tricks (3+ goles),Hat-tricks (3+ goals)
+milestone_scoring_streak,Најдолга голгетерска серија,Seria më e gjatë me gola,Mayor racha goleadora,Longest scoring streak
+records_scoring_streaks,Најдолги серии со постигнат гол,Seritë më të gjata me gol,Mayores rachas marcando,Longest scoring streaks
+records_clean_sheet_streaks,Најдолги серии без примен гол,Seritë më të gjata pa pësuar gol,Mayores rachas sin encajar,Longest clean-sheet streaks
+records_player_scoring_streaks,Најдолги голгетерски серии,Seritë më të gjata të golashënueseve,Mayores rachas goleadoras,Longest scoring streaks
+records_hat_tricks,Најмногу хет-трикови (3+ гола),Më së shumti het-trikë (3+ gola),Más hat-tricks (3+ goles),Most hat-tricks (3+ goals)
+
 
 
 

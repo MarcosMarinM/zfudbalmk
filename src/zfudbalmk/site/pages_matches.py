@@ -847,6 +847,78 @@ def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, An
         else ""
     )
 
+    # Preview PNG snapshot payload (9:16 editorial card)
+    j_str_p = str(jornada_val) if jornada_val is not None else ""
+    langs_p = dicts.idiomas_soportados
+    textos_p = dicts.textos
+    if not is_cup_match and _RE_DIGITS.match(j_str_p):
+        round_lbl_prev = "\n".join(
+            f'<span class="lang-{lg}">{escape_html_text(f"{j_str_p}. {(textos_p.get(lg, {}).get("round_prefix") or "").lower()}" if lg == "mk" else f"{(textos_p.get(lg, {}).get("round_prefix") or "").lower()} {j_str_p}")}</span>'
+            for lg in langs_p
+        )
+    else:
+        round_lbl_prev = jornada_texto
+
+    def _team_preview_snap(team_mk: str, top_scorers: list[dict[str, Any]]) -> dict[str, Any]:
+        st = st_by_team.get(team_mk)
+        f_list = sorted(forma_by_team.get(team_mk, []), key=lambda r: int(r.get("pos_in_form") or 0))[:5]
+        form_codes = [str(fr.get("result") or "").upper() for fr in f_list if str(fr.get("result") or "").upper() in ("W", "D", "L")]
+        top_sc = None
+        if top_scorers:
+            s0 = top_scorers[0]
+            spid0 = str(s0.get("id") or "")
+            pl0 = ctx.player_by_id.get(spid0) or {"id": spid0, "PlayerName_mk": s0.get("PlayerName_mk") or spid0}
+            top_sc = {
+                "name": player_name_spans_from_row(ctx, pl0),
+                "goals": round(float(s0.get("Goals") or 0)),
+            }
+        return {
+            "name": entity_name_spans(ctx, team_mk),
+            "slug": ctx.club_slug(team_mk),
+            "logo": get_club_logo_path(ctx, team_mk, size="lg"),
+            "pos": round(float(st["Pos"])) if (st and st.get("Pos") is not None) else None,
+            "pts": round(float(st["Pts"])) if (st and st.get("Pts") is not None) else None,
+            "played": round(float(st["P"])) if (st and st.get("P") is not None) else None,
+            "gd": round(float(st["GD"])) if (st and st.get("GD") is not None) else None,
+            "form": form_codes,
+            "top_scorer": top_sc,
+        }
+
+    preview_snap_payload = {
+        "comp_name": comp_name_spans_val,
+        "comp_name_base": comp_name_spans(ctx, comp_info, season_override="") if comp_info is not None else comp_name_spans_val,
+        "round_label": round_lbl_prev,
+        "date": partido_info.get("fecha"),
+        "time": partido_info.get("hora"),
+        "stadium": entity_name_spans(ctx, est_mk) if est_mk else "",
+        "home": _team_preview_snap(local_mk, loc_top3),
+        "away": _team_preview_snap(visit_mk, vis_top3),
+        "h2h": {
+            "total": len(h2h_matches),
+            "home_wins": w_loc,
+            "draws": d_h2h,
+            "away_wins": w_vis,
+        },
+        "translations": {
+            "title": {lg: textos_p.get(lg, {}).get("story_preview_title") or "MATCH PREVIEW" for lg in langs_p},
+            "share_label": t_html(ctx, "share_preview_btn"),
+            "form": {lg: textos_p.get(lg, {}).get("preview_form_label") or "Last 5" for lg in langs_p},
+            "form_w": {lg: textos_p.get(lg, {}).get("form_w") or "W" for lg in langs_p},
+            "form_d": {lg: textos_p.get(lg, {}).get("form_d") or "D" for lg in langs_p},
+            "form_l": {lg: textos_p.get(lg, {}).get("form_l") or "L" for lg in langs_p},
+            "pts": {lg: textos_p.get(lg, {}).get("mini_standings_pts") or "pts" for lg in langs_p},
+            "h2h_title": {lg: textos_p.get(lg, {}).get("team_tab_h2h") or "Head to Head" for lg in langs_p},
+            "h2h_draws": {lg: textos_p.get(lg, {}).get("h2h_draws") or "Draws" for lg in langs_p},
+            "h2h_first": {lg: textos_p.get(lg, {}).get("preview_h2h_first") or "First recorded meeting" for lg in langs_p},
+            "scorers": {lg: textos_p.get(lg, {}).get("scorers_title") or "Top scorers" for lg in langs_p},
+            "goals_short": {"mk": "г.", "sq": "g.", "es": "g.", "en": "g."},
+        },
+    }
+    preview_share_btn = (
+        f'<button id="mp-preview-share-btn" type="button" class="mp-share-btn">'
+        f'{_SHARE_SVG_MATCH}<span>{t_html(ctx, "share_preview_btn")}</span></button>'
+    )
+
     migas = crear_migas_pan(
         [
             (t_html(ctx, "menu_competitions"), f"../{ARCHIVOS['archive']}.html"),
@@ -855,6 +927,7 @@ def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, An
         ]
     )
     contenido = (
+        f'<script type="application/json" id="match-preview-snapshot-data">{json_dumps_safe(preview_snap_payload)}</script>'
         f"{migas}"
         '<div class="mp-container">'
         '<section class="mp-competition-header">'
@@ -863,7 +936,7 @@ def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, An
         "</section>"
         f"{scoreboard_html}"
         f"{stad_row_html}"
-        f'<section class="mp-share-section mp-share-section--preview">{h2h_btn}{cal_btn}</section>'
+        f'<section class="mp-share-section mp-share-section--preview">{preview_share_btn}{h2h_btn}{cal_btn}</section>'
         '<section class="mp-prev-grid">'
         '<div class="mp-info-box mp-prev-box">'
         f'<h3 class="mp-prev-box-title">{t_html(ctx, "standings_title")} &amp; {t_html(ctx, "standings_form")}</h3>'
@@ -1347,11 +1420,28 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
     pl = partido_info.get("penales_local")
     pv = partido_info.get("penales_visitante")
 
+    def _snap_penalties(team_mk: str) -> list[dict[str, Any]]:
+        out_p: list[dict[str, Any]] = []
+        for r in penales_partido:
+            if r.get("equipo") != team_mk:
+                continue
+            out_p.append(
+                {
+                    "player": player_name_spans_from_row(ctx, r["_player_row"] or {"id": r.get("id")}),
+                    "scored": r.get("resultado_penal") == "Gol",
+                }
+            )
+        return out_p
+
     snapshot_payload = {
         "homeTeam": entity_name_spans(ctx, local_mk),
         "awayTeam": entity_name_spans(ctx, visit_mk),
         "homeScore": fmt_int(gl) if gl is not None else "0",
         "awayScore": fmt_int(gv) if gv is not None else "0",
+        "penHome": fmt_int(pl) if pl is not None else "",
+        "penAway": fmt_int(pv) if pv is not None else "",
+        "homePenalties": _snap_penalties(local_mk) if (pl is not None and penales_partido) else [],
+        "awayPenalties": _snap_penalties(visit_mk) if (pl is not None and penales_partido) else [],
         "homeGoals": _snap_goals(goles_local_list),
         "awayGoals": _snap_goals(goles_visit_list),
         "stadium": estadio_name_spans if est_mk is not None else "",
@@ -1373,6 +1463,8 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             "share_match": t_html(ctx, "share_match"),
             "result_title": {lg: textos.get(lg, {}).get("match_header_result") or "Result" for lg in langs},
             "own_goal": {lg: textos.get(lg, {}).get("own_goal_label") or "(OG)" for lg in langs},
+            "penalties_short": {lg: textos.get(lg, {}).get("penalties_short") or "pen." for lg in langs},
+            "penalties_title": {lg: textos.get(lg, {}).get("penalties_title") or "Penalties" for lg in langs},
             "referee_note_title": {
                 lg: textos.get(lg, {}).get("officials_notes") or "\u0417\u0430\u0431\u0435\u043b\u0435\u0448\u043a\u0430 \u043d\u0430 \u0441\u0443\u0434\u0438\u0458\u0430\u0442\u0430"
                 for lg in langs

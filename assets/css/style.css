@@ -3022,6 +3022,70 @@ a.mp-team-link:hover .mp-team-name { color: var(--accent-strong); }
   color: var(--text-primary);
 }
 
+/* Hitos de carrera sénior (perfil de jugadora) */
+.player-milestones-section {
+  margin: 0 0 22px;
+}
+.player-milestones-title {
+  margin: 0 0 10px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.player-milestones-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.player-milestone-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-raised);
+  min-width: 0;
+}
+.player-milestone-item .ms-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--accent-strong);
+}
+.player-milestone-item .ms-main {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.player-milestone-item .ms-age {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.player-milestone-item .ms-sub {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+.player-milestone-item .ms-club {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+.player-milestone-item .ms-match-link {
+  color: var(--text-primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+.player-milestone-item .ms-match-link:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+}
+
 /* Rivales más goleados (plegable sobrio en perfil de jugadora) */
 .player-rivals-details {
   margin: 0 0 24px;

@@ -916,18 +916,75 @@ def test_penalty_shootout_override_and_admin_health_list(tmp_path: Path) -> None
         else:
             ctx.penales_by_match_id["6056169"] = orig_pen
 
-    # 3. Admin bundle exports shootouts_without_detail in data_health
-    build_admin_bundle(
-        REPO_ROOT,
-        tmp_path / "admin",
-        pipe=pipe,
-        stats=stats,
-        db_path=DB_PATH,
-        current_season=clk.current_season(),
-    )
+    # 3. Admin bundle exports shootouts_without_detail in data_health (check with cleared penales_df_unificado)
+    orig_pen_df = pipe.penales_df_unificado
+    pipe.penales_df_unificado = [r for r in orig_pen_df if str(r.get("id_partido")) != "6056169"]
+    try:
+        build_admin_bundle(
+            REPO_ROOT,
+            tmp_path / "admin",
+            pipe=pipe,
+            stats=stats,
+            db_path=DB_PATH,
+            current_season=clk.current_season(),
+        )
+    finally:
+        pipe.penales_df_unificado = orig_pen_df
     meta = json.loads((tmp_path / "admin" / "data" / "meta.json").read_text(encoding="utf-8"))
     shootouts = meta["data_health"]["shootouts_without_detail"]
     assert any(s["id_partido"] == "6056169" for s in shootouts)
+
+
+def test_preview_png_senior_milestones_and_records_streaks() -> None:
+    from zfudbalmk.site.pages_matches import render_match_page
+    from zfudbalmk.site.pages_players import render_player_page
+    from zfudbalmk.site.pages_records import render_records_page
+    from zfudbalmk.stats.records import rec_compute_streaks
+
+    clk = Clock.fixed("2027-01-01T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+
+    # 1. Scheduled match preview page includes preview PNG button and JSON payload
+    sched = next(p for p in pipe.partidos_df if bool(p.get("es_programado")))
+    prev_html = render_match_page(ctx, sched)
+    assert 'id="mp-preview-share-btn"' in prev_html
+    assert 'id="match-preview-snapshot-data"' in prev_html
+    assert "Imagen previa" in prev_html
+
+    # 2. Played shootout match (#6056169) includes penHome/penAway + homePenalties in snapshot JSON
+    m_so = next(p for p in pipe.partidos_df if str(p.get("id_partido")) == "6056169")
+    so_html = render_match_page(ctx, m_so)
+    assert '"penHome":"4"' in so_html
+    assert '"penAway":"3"' in so_html or '"penAway":"2"' in so_html
+    assert '"homePenalties":[' in so_html
+
+    # 3. Senior player profile renders career milestones with Senior debut
+    senior_pl = ctx.player_by_id["eli_jakovska"]
+    pl_html = render_player_page(ctx, senior_pl)
+    assert 'class="player-milestones-section"' in pl_html
+    assert "Debut sénior" in pl_html
+    assert "Primer gol sénior" in pl_html
+    assert "Hat-tricks (3+ goles)" in pl_html
+    assert "Mayor racha goleadora" in pl_html
+
+    # 4. Records page includes club scoring/clean-sheet streaks and player scoring streaks/hat-tricks
+    prva_clean = [m for m in stats.rec_partidos_base if m.get("is_prva") and m.get("is_clean_played")]
+    assert len(rec_compute_streaks(prva_clean, "scoring", 8)) >= 1
+    assert len(rec_compute_streaks(prva_clean, "clean_sheet", 8)) >= 1
+    rec_html = render_records_page(ctx)
+    assert "Mayores rachas marcando" in rec_html
+    assert "Mayores rachas sin encajar" in rec_html
+    assert "Mayores rachas goleadoras" in rec_html
+    assert "Más hat-tricks (3+ goles)" in rec_html
+
 
 
 

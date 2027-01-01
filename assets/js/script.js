@@ -117,6 +117,12 @@ document.addEventListener('DOMContentLoaded', function() {
       matchShareBtn.addEventListener('click', () => runSnapshotAction('shareMatchSnapshot', matchShareBtn));
     }
   }
+  if (document.getElementById('match-preview-snapshot-data')) {
+    const previewShareBtn = document.getElementById('mp-preview-share-btn');
+    if (previewShareBtn) {
+      previewShareBtn.addEventListener('click', () => runSnapshotAction('shareMatchPreviewSnapshot', previewShareBtn));
+    }
+  }
   if (document.getElementById('scorers-snapshot-data')) {
     const scorersShareBtn = document.getElementById('scorers-share-btn');
     if (scorersShareBtn) {

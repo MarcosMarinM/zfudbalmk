@@ -8,7 +8,7 @@ from collections import defaultdict
 from typing import Any
 
 from ..bio_store import is_under_16, parse_iso_date_strict
-from ..dictionaries import resolver_club_canonico
+from ..dictionaries import obtener_clave_categoria_partido, resolver_club_canonico
 from .charts import render_player_career_chart
 from .context import ARCHIVOS, CARPETAS, SiteContext
 from .escape import escape_html_attr, escape_html_text, json_dumps_safe
@@ -35,6 +35,7 @@ from .seo import meta_player
 
 _RE_DMY = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
 _RE_EXCLUDE_CURRENT_COMP = re.compile(r"\u041f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438|\u0411\u0430\u0440\u0430\u0436")
+_RE_FRIENDLY_COMP = re.compile(r"\u043f\u0440\u0438\u0458\u0430\u0442\u0435\u043b\u0441\u043a\u0438", re.IGNORECASE)
 _RE_NON_ALNUM = re.compile(r"[^a-z0-9]")
 
 _GLOBE_SVG = (
@@ -652,6 +653,215 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
                     "</details>"
                 )
 
+    # --- 2c. SENIOR CAREER MILESTONES (debut, first goal, 50/100+ apps, hat-tricks, scoring streak) ---
+    milestones_html = ""
+    if ap_rows:
+        sen_by_mid: dict[str, dict[str, Any]] = {}
+        for ap in ap_rows:
+            mid = ap.get("id_partido")
+            if mid is None:
+                continue
+            mid_s = str(mid)
+            if mid_s in sen_by_mid:
+                continue
+            p = ctx.partidos_by_id.get(mid_s)
+            if p is None:
+                continue
+            if bool(p.get("es_partido_seleccion")):
+                continue
+            if bool(p.get("es_cancelado")) or bool(p.get("es_resultado_oficial")) or bool(p.get("es_programado")):
+                continue
+            cn = str(p.get("competicion_nombre") or "")
+            if _RE_FRIENDLY_COMP.search(cn):
+                continue
+            if obtener_clave_categoria_partido(p.get("categoria"), cn) != "category_senior":
+                continue
+            eq = str(ap.get("equipo") or "").strip()
+            loc = str(p.get("local") or "")
+            vis = str(p.get("visitante") or "")
+            opp = vis if eq == loc else (loc if eq == vis else (vis or loc))
+            ct = str(p.get("competicion_temporada") or "")
+            f_str = str(p.get("fecha") or "").strip()
+            f_dt = _parse_dmy(f_str)
+            g_list_m = [
+                g for g in ctx.goles_by_match_player.get((mid_s, id_j), ())
+                if g.get("tipo") == "Normal" and not bool(g.get("es_cancelado"))
+            ]
+            sen_by_mid[mid_s] = {
+                "id_partido": mid_s,
+                "equipo": eq,
+                "opponent": opp,
+                "fecha": f_str,
+                "fecha_date": f_dt,
+                "season": ct,
+                "season_num": _season_start_int(ct) or 9999,
+                "goals": len(g_list_m),
+                "goal_mins": sorted(
+                    int(float(g["minuto"])) for g in g_list_m if g.get("minuto") is not None
+                ),
+            }
+
+        sen_matches = sorted(
+            sen_by_mid.values(),
+            key=lambda m: (
+                1 if m["fecha_date"] is None else 0,
+                m["fecha_date"] or dt.date.max,
+                m["season_num"],
+                int(m["id_partido"]) if m["id_partido"].isdigit() else 0,
+            ),
+        )
+
+        if sen_matches:
+            def _ms_match_link(m: dict[str, Any]) -> str:
+                mid_s = m["id_partido"]
+                opp_sp = entity_name_spans(ctx, m["opponent"])
+                label = f"vs {opp_sp}"
+                if mid_s in ctx.generated_match_ids:
+                    href = pjoin("..", CARPETAS["partidos"], f"{mid_s}.html")
+                    return f'<a href="{escape_html_attr(href)}" class="ms-match-link">{label}</a>'
+                return label
+
+            def _age_at_date_spans(on_date: dt.date | None) -> str:
+                if dob_date_obj is None or hide_minor_personal or on_date is None:
+                    return ""
+                age_d = on_date.year - dob_date_obj.year - (
+                    (on_date.month, on_date.day) < (dob_date_obj.month, dob_date_obj.day)
+                )
+                if age_d < 10 or age_d > 65:
+                    return ""
+                spans = "".join(
+                    f'<span class="lang-{lg}">({age_d} {escape_html_text(textos.get(lg, {}).get("today_turns_age") or "years old")})</span>'
+                    for lg in langs
+                )
+                return f' <span class="ms-age">{spans}</span>'
+
+            ms_cards: list[str] = []
+
+            # 1. Senior debut
+            deb = sen_matches[0]
+            deb_date = escape_html_text(deb["fecha"] or deb["season"])
+            deb_club = (
+                f'<span class="ms-club">{get_logo_tag(ctx, deb["equipo"], css_class="mini-logo", size="sm", width=15, height=15)}'
+                f'{entity_name_spans(ctx, deb["equipo"])}</span>'
+                if deb["equipo"]
+                else ""
+            )
+            ms_cards.append(
+                '<div class="player-milestone-item">'
+                f'<span class="ms-label">{t_html(ctx, "milestone_senior_debut")}</span>'
+                f'<span class="ms-main">{deb_date}{_age_at_date_spans(deb["fecha_date"])}</span>'
+                f'<span class="ms-sub">{deb_club}{" · " if deb_club else ""}{_ms_match_link(deb)}</span>'
+                "</div>"
+            )
+
+            # 2. First senior goal
+            first_goal_m = next((m for m in sen_matches if m["goals"] > 0), None)
+            if first_goal_m is not None:
+                fg_date = escape_html_text(first_goal_m["fecha"] or first_goal_m["season"])
+                fg_min = ""
+                if first_goal_m["goal_mins"]:
+                    m0 = first_goal_m["goal_mins"][0]
+                    fg_min_sp = "".join(
+                        f'<span class="lang-{lg}">{m0} {"мин" if lg == "mk" else "min"}</span>'
+                        for lg in langs
+                    )
+                    fg_min = f" · {fg_min_sp}"
+                ms_cards.append(
+                    '<div class="player-milestone-item">'
+                    f'<span class="ms-label">{t_html(ctx, "milestone_first_senior_goal")}</span>'
+                    f'<span class="ms-main">{fg_date}{fg_min}</span>'
+                    f'<span class="ms-sub">{_ms_match_link(first_goal_m)}</span>'
+                    "</div>"
+                )
+
+            # 3. 50 / 100 / 150 / 200 senior appearance milestone
+            if len(sen_matches) >= 50:
+                step_n = (len(sen_matches) // 50) * 50
+                m_step = sen_matches[step_n - 1]
+                st_date = escape_html_text(m_step["fecha"] or m_step["season"])
+                ord_spans = (
+                    f'<span class="lang-mk">{step_n}.</span>'
+                    f'<span class="lang-sq">{step_n}.</span>'
+                    f'<span class="lang-es">{step_n}.º</span>'
+                    f'<span class="lang-en">{step_n}th</span>'
+                )
+                ms_cards.append(
+                    '<div class="player-milestone-item">'
+                    f'<span class="ms-label">{ord_spans} {t_html(ctx, "milestone_senior_apps")}</span>'
+                    f'<span class="ms-main">{st_date}</span>'
+                    f'<span class="ms-sub">{_ms_match_link(m_step)}</span>'
+                    "</div>"
+                )
+
+            # 4. Senior hat-tricks (3+ goals in one match)
+            ht_matches = [m for m in sen_matches if m["goals"] >= 3]
+            if ht_matches:
+                best_ht = max(
+                    ht_matches,
+                    key=lambda m: (
+                        m["goals"],
+                        -(m["fecha_date"].toordinal() if m["fecha_date"] is not None else 9999999),
+                    ),
+                )
+                max_lbl = (
+                    f'<span class="lang-mk">макс. {best_ht["goals"]}</span>'
+                    f'<span class="lang-sq">maks. {best_ht["goals"]}</span>'
+                    f'<span class="lang-es">máx. {best_ht["goals"]}</span>'
+                    f'<span class="lang-en">best {best_ht["goals"]}</span>'
+                )
+                ms_cards.append(
+                    '<div class="player-milestone-item">'
+                    f'<span class="ms-label">{t_html(ctx, "milestone_hat_tricks")}</span>'
+                    f'<span class="ms-main">{len(ht_matches)}</span>'
+                    f'<span class="ms-sub">{max_lbl} · {_ms_match_link(best_ht)}</span>'
+                    "</div>"
+                )
+
+            # 5. Longest senior scoring streak (>= 3 consecutive played senior matches)
+            best_run_len = 0
+            best_run_goals = 0
+            best_run_period = ""
+            cur_len = 0
+            cur_goals = 0
+            cur_start_s = ""
+            for m in sen_matches:
+                if m["goals"] > 0:
+                    if cur_len == 0:
+                        cur_start_s = m["season"]
+                    cur_len += 1
+                    cur_goals += m["goals"]
+                    if cur_len > best_run_len or (cur_len == best_run_len and cur_goals > best_run_goals):
+                        best_run_len = cur_len
+                        best_run_goals = cur_goals
+                        s_end = m["season"]
+                        best_run_period = cur_start_s if cur_start_s == s_end else f"{cur_start_s}\u2013{s_end}"
+                else:
+                    cur_len = 0
+                    cur_goals = 0
+            if best_run_len >= 3:
+                run_sub = (
+                    f'<span class="lang-mk">{best_run_len} натп. по ред · {best_run_goals} гола</span>'
+                    f'<span class="lang-sq">{best_run_len} ndeshje radhazi · {best_run_goals} gola</span>'
+                    f'<span class="lang-es">{best_run_len} partidos seguidos · {best_run_goals} goles</span>'
+                    f'<span class="lang-en">{best_run_len} matches in a row · {best_run_goals} goals</span>'
+                )
+                per_txt = f" ({escape_html_text(best_run_period)})" if best_run_period else ""
+                ms_cards.append(
+                    '<div class="player-milestone-item">'
+                    f'<span class="ms-label">{t_html(ctx, "milestone_scoring_streak")}</span>'
+                    f'<span class="ms-main">{best_run_len}{per_txt}</span>'
+                    f'<span class="ms-sub">{run_sub}</span>'
+                    "</div>"
+                )
+
+            if ms_cards:
+                milestones_html = (
+                    '<section class="player-milestones-section">'
+                    f'<h3 class="player-milestones-title">{t_html(ctx, "player_milestones_title")}</h3>'
+                    f'<div class="player-milestones-grid">{"".join(ms_cards)}</div>'
+                    "</section>"
+                )
+
     # --- 3. SEASON ACCORDION ---
     career_accordion_html = ""
     if player_career:
@@ -1161,6 +1371,7 @@ def render_player_page(ctx: SiteContext, jugadora: dict[str, Any]) -> str:
         "</div>"
         f"{stats_summary_card_html}"
         f"{career_summary_table_html}"
+        f"{milestones_html}"
         f"{top_opponents_html}"
         f"{career_accordion_html}"
         f"{player_compare_html}"

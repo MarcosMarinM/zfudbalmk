@@ -164,7 +164,7 @@ def rec_compute_streaks(
     mode: str = "win",
     top_n: int = 8,
 ) -> list[dict[str, Any]]:
-    """Compute all-time winning and unbeaten streaks per scope."""
+    """Compute all-time winning, unbeaten, scoring, and clean-sheet streaks per scope."""
     if not p_df:
         return []
 
@@ -172,8 +172,14 @@ def rec_compute_streaks(
     for p in p_df:
         gl = float(p["goles_local"])
         gv = float(p["goles_visitante"])
-        ok_l = (gl > gv) if mode == "win" else (gl >= gv)
-        ok_v = (gv > gl) if mode == "win" else (gv >= gl)
+        if mode == "win":
+            ok_l, ok_v = (gl > gv), (gv > gl)
+        elif mode == "scoring":
+            ok_l, ok_v = (gl > 0), (gv > 0)
+        elif mode == "clean_sheet":
+            ok_l, ok_v = (gv == 0), (gl == 0)
+        else:
+            ok_l, ok_v = (gl >= gv), (gv >= gl)
         common = {
             "fecha_date": p.get("fecha_date"),
             "season": str(p.get("competicion_temporada") or ""),
