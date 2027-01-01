@@ -266,18 +266,18 @@ async function testValidators() {
   assert.equal(builtAm.payload.cards.items[2].minuto, "BM");
   assert.equal(builtAm.payload.cards.items[3].minuto, "DPS");
 
-  // COMET `events` JSON shootout parser + visual override builder
+  // COMET `events` JSON shootout parser (real `matchRole` + `displayMinute` shape) + visual override builder
   const cometJson = JSON.stringify([
-    { id: 6243235, matchPhaseId: 103, type: { id: 38, name: "Промашил" }, person: { shortName: "С. Ѓорѓиева" } },
-    { id: 6243204, matchPhaseId: 103, type: { id: 37, name: "Погодил" }, person: { shortName: "С. Евтинџиоска" } },
-    { id: 6243184, matchPhaseId: 103, type: { id: 37, name: "Погодил" }, person: { shortName: "К. Милеска" } },
-    { id: 6243246, matchPhaseId: 103, type: { id: 4, name: "Жолт картон", fcdName: "YELLOW" }, person: { shortName: "В. Панчурова" } },
+    { id: 6243235, matchPhaseId: 103, type: { id: 38, name: "Промашил" }, orderNumber: 18, matchRole: { name: "Слаѓана,Ѓорѓиева", shortName: "С. Ѓорѓиева" }, displayMinute: "DPS", home: false },
+    { id: 6243204, matchPhaseId: 103, type: { id: 37, name: "Погодил" }, orderNumber: 16, matchRole: { name: "Сара,Евтинџиоска", shortName: "С. Евтинџиоска" }, displayMinute: "DPS", home: true },
+    { id: 6243184, matchPhaseId: 103, type: { id: 37, name: "Погодил" }, orderNumber: 10, matchRole: { name: "Катерина,Милеска", shortName: "К. Милеска" }, displayMinute: "DPS", home: true },
+    { id: 6243246, matchPhase: {}, type: { id: 4, name: "Жолт картон", fcdName: "YELLOW" }, orderNumber: 9, matchRole: { name: "Викторија,Панчурова", shortName: "В. Панчурова" }, displayMinute: "DPS", home: false },
   ]);
   const parsedSho = Editor.parseCometShootoutEvents(cometJson, {
     lineups: [
       { side: "L", nombre: "Катерина Милеска", dorsal: 10, rol: "Titular" },
       { side: "L", nombre: "Сара Евтинџиоска", dorsal: 7, rol: "Titular" },
-      { side: "V", nombre: "Сара Ѓорѓиева", dorsal: 9, rol: "Titular" },
+      { side: "V", nombre: "Слаѓана Ѓорѓиева", dorsal: 9, rol: "Titular" },
     ],
   });
   assert.equal(parsedSho.items.length, 3);
@@ -288,7 +288,7 @@ async function testValidators() {
   assert.equal(parsedSho.items[0].side, "L");
   assert.equal(parsedSho.items[0].dorsal, 10);
   assert.equal(parsedSho.items[0].resultado, "Gol");
-  assert.equal(parsedSho.items[2].jugadora, "Сара Ѓорѓиева");
+  assert.equal(parsedSho.items[2].jugadora, "Слаѓана Ѓорѓиева");
   assert.equal(parsedSho.items[2].side, "V");
   assert.equal(parsedSho.items[2].resultado, "Fallado");
 

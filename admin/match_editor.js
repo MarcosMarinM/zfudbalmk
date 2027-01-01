@@ -1161,7 +1161,7 @@
   }
 
   function _extractCometEventPerson(ev) {
-    const pObj = ev.person || ev.player || ev.matchPerson || ev.player1 || null;
+    const pObj = ev.matchRole || ev.person || ev.player || ev.matchPerson || ev.player1 || null;
     let rawName = "";
     let dorsal = toOptInt(
       ev.shirtNumber ?? ev.jerseyNumber ?? ev.dorsal ?? (pObj && (pObj.shirtNumber ?? pObj.jerseyNumber ?? pObj.dorsal))
@@ -1184,6 +1184,8 @@
           `${cleanStr(ev.firstName)} ${cleanStr(ev.lastName)}`.trim()
       );
     }
+    // COMET `matchRole.name` often uses "First,Last" (comma without space)
+    rawName = rawName.replace(/,\s*/g, " ").replace(/\s+/g, " ").trim();
     return { rawName, dorsal };
   }
 
@@ -1264,7 +1266,9 @@
       const typeId = toOptInt(typeObj.id ?? ev.eventTypeId ?? ev.typeId);
       const typeText = `${cleanStr(typeObj.name)} ${cleanStr(typeObj.fcdName)} ${cleanStr(ev.eventType)}`.toLowerCase();
       const phaseId = toOptInt(ev.matchPhaseId ?? (ev.matchPhase && ev.matchPhase.phaseTypeId));
-      const phaseName = cleanStr(ev.phase || (ev.matchPhase && (ev.matchPhase.code || ev.matchPhase.name))).toUpperCase();
+      const phaseName = cleanStr(
+        ev.displayMinute || ev.phase || (ev.matchPhase && (ev.matchPhase.code || ev.matchPhase.name))
+      ).toUpperCase();
       const isDpsPhase = phaseId === 103 || phaseName === "DPS";
 
       const isCard =
