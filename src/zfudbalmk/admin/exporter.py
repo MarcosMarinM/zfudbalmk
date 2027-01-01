@@ -1285,21 +1285,33 @@ def export_admin_data(
             seas = str(pm.get("competicion_temporada") or "")
             gl_s = pm.get("goles_local")
             gv_s = pm.get("goles_visitante")
-            shootouts_without_detail.append(
-                {
-                    "id_partido": mid,
-                    "season": seas,
-                    "season_slug": _season_slug(seas),
-                    "comp": str(pm.get("competicion_nombre") or ""),
-                    "fecha": str(pm.get("fecha") or ""),
-                    "local": str(pm.get("local") or ""),
-                    "visitante": str(pm.get("visitante") or ""),
-                    "goles_local": int(gl_s) if gl_s is not None and float(gl_s).is_integer() else gl_s,
-                    "goles_visitante": int(gv_s) if gv_s is not None and float(gv_s).is_integer() else gv_s,
-                    "penales_local": int(pl_s) if pl_s is not None else None,
-                    "penales_visitante": int(pv_s) if pv_s is not None else None,
-                }
-            )
+            sh_row = {
+                "id_partido": mid,
+                "season": seas,
+                "season_slug": _season_slug(seas),
+                "comp": str(pm.get("competicion_nombre") or ""),
+                "fecha": str(pm.get("fecha") or ""),
+                "local": str(pm.get("local") or ""),
+                "visitante": str(pm.get("visitante") or ""),
+                "goles_local": int(gl_s) if gl_s is not None and float(gl_s).is_integer() else gl_s,
+                "goles_visitante": int(gv_s) if gv_s is not None and float(gv_s).is_integer() else gv_s,
+                "penales_local": int(pl_s) if pl_s is not None else None,
+                "penales_visitante": int(pv_s) if pv_s is not None else None,
+            }
+            if (mid, "shootout") in ignored_by_mid_kind or (mid, "all") in ignored_by_mid_kind:
+                ign_k = "shootout" if (mid, "shootout") in ignored_by_mid_kind else "all"
+                ignored_anomalies.append(
+                    {
+                        **sh_row,
+                        "goals_no_min": 0,
+                        "cards_no_min": 0,
+                        "kind": ign_k,
+                        "reason": ignored_by_mid_kind.get((mid, ign_k)) or "Sin datos en COMET",
+                        "shootout_label": f"{sh_row['penales_local']}-{sh_row['penales_visitante']} p.",
+                    }
+                )
+            else:
+                shootouts_without_detail.append(sh_row)
 
     # Clubs missing logo files in Logos/
     logos_dir = root_dir / "Logos"

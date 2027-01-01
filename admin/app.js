@@ -1155,6 +1155,7 @@
         const parts = [];
         if (ig.goals_no_min > 0) parts.push(`${ig.goals_no_min} gol(es)`);
         if (ig.cards_no_min > 0) parts.push(`${ig.cards_no_min} tarjeta(s)`);
+        if (ig.kind === "shootout" || ig.shootout_label) parts.push(`Tanda (${ig.shootout_label || "pen."})`);
         const btnRestore = el("button", { type: "button", class: "btn btn-sm", text: "Restaurar" });
         btnRestore.addEventListener("click", () => {
           const midStr = String(ig.id_partido);
@@ -1210,6 +1211,30 @@
               showBanner(`No se encontró el partido #${sh.id_partido} en el índice de ${sh.season}.`, "warn");
             }
           });
+          const btnNoData = el("button", {
+            type: "button",
+            class: "btn btn-sm",
+            text: "Sin datos en COMET",
+            title: "Ocultar esta tanda de Salud de datos (se puede restaurar luego)",
+          });
+          btnNoData.addEventListener("click", () => {
+            const midStr = String(sh.id_partido);
+            state.healthStaged.set(`hi:${midStr}:shootout`, {
+              key: `hi:${midStr}:shootout`,
+              matchId: midStr,
+              path: "health_ignored.txt",
+              intent: {
+                op: "upsert",
+                id_partido: midStr,
+                kind: "shootout",
+                reason: "Sin datos en COMET",
+              },
+              label: `#${midStr} · ${sh.local} – ${sh.visitante}`,
+              summary: "Marcar tanda sin datos en COMET",
+              warnings: [],
+            });
+            renderDataHealthTab();
+          });
           const scoreTd = el("td", { class: "num" });
           scoreTd.appendChild(
             document.createTextNode(`${sh.goles_local}-${sh.goles_visitante} (${sh.penales_local}-${sh.penales_visitante} p.)`)
@@ -1226,7 +1251,7 @@
               el("td", { text: sh.fecha || "-" }),
               el("td", { text: `${sh.local} – ${sh.visitante}` }),
               scoreTd,
-              el("td", null, [btnImp]),
+              el("td", { class: "row-inline" }, [btnImp, btnNoData]),
             ])
           );
         }
@@ -1413,7 +1438,24 @@
       const it = opObj.intent || {};
       const mid = String(it.id_partido || "").trim();
       const kind = String(it.kind || "cards").trim().toLowerCase();
-      if (it.op === "upsert") {
+      if (it.op === "upsert" && kind === "shootout") {
+        dh.shootouts_without_detail = Array.isArray(dh.shootouts_without_detail) ? dh.shootouts_without_detail : [];
+        const sIdx = dh.shootouts_without_detail.findIndex((s) => String(s.id_partido) === mid);
+        if (sIdx !== -1) {
+          const cur = dh.shootouts_without_detail.splice(sIdx, 1)[0];
+          dh.ignored_anomalies = dh.ignored_anomalies.filter(
+            (ig) => !(String(ig.id_partido) === mid && ig.kind === "shootout")
+          );
+          dh.ignored_anomalies.unshift({
+            ...cur,
+            goals_no_min: 0,
+            cards_no_min: 0,
+            kind: "shootout",
+            reason: it.reason || "Sin datos en COMET",
+            shootout_label: `${cur.penales_local}-${cur.penales_visitante} p.`,
+          });
+        }
+      } else if (it.op === "upsert") {
         const idx = dh.event_anomalies.findIndex((a) => String(a.id_partido) === mid);
         if (idx !== -1) {
           const cur = dh.event_anomalies[idx];
@@ -1443,26 +1485,45 @@
         );
         if (idx !== -1) {
           const cur = dh.ignored_anomalies.splice(idx, 1)[0];
-          const existingIdx = dh.event_anomalies.findIndex((a) => String(a.id_partido) === mid);
-          if (existingIdx !== -1) {
-            const ex = dh.event_anomalies[existingIdx];
-            dh.event_anomalies[existingIdx] = {
-              ...ex,
-              goals_no_min: (ex.goals_no_min || 0) + (cur.goals_no_min || 0),
-              cards_no_min: (ex.cards_no_min || 0) + (cur.cards_no_min || 0),
-            };
+          if (kind === "shootout") {
+            dh.shootouts_without_detail = Array.isArray(dh.shootouts_without_detail) ? dh.shootouts_without_detail : [];
+            if (!dh.shootouts_without_detail.some((s) => String(s.id_partido) === mid)) {
+              dh.shootouts_without_detail.unshift({
+                id_partido: cur.id_partido,
+                season: cur.season,
+                season_slug: cur.season_slug,
+                comp: cur.comp,
+                fecha: cur.fecha,
+                local: cur.local,
+                visitante: cur.visitante,
+                goles_local: cur.goles_local,
+                goles_visitante: cur.goles_visitante,
+                penales_local: cur.penales_local,
+                penales_visitante: cur.penales_visitante,
+              });
+            }
           } else {
-            dh.event_anomalies.unshift({
-              id_partido: cur.id_partido,
-              season: cur.season,
-              season_slug: cur.season_slug,
-              comp: cur.comp,
-              fecha: cur.fecha,
-              local: cur.local,
-              visitante: cur.visitante,
-              goals_no_min: cur.goals_no_min || 0,
-              cards_no_min: cur.cards_no_min || 0,
-            });
+            const existingIdx = dh.event_anomalies.findIndex((a) => String(a.id_partido) === mid);
+            if (existingIdx !== -1) {
+              const ex = dh.event_anomalies[existingIdx];
+              dh.event_anomalies[existingIdx] = {
+                ...ex,
+                goals_no_min: (ex.goals_no_min || 0) + (cur.goals_no_min || 0),
+                cards_no_min: (ex.cards_no_min || 0) + (cur.cards_no_min || 0),
+              };
+            } else {
+              dh.event_anomalies.unshift({
+                id_partido: cur.id_partido,
+                season: cur.season,
+                season_slug: cur.season_slug,
+                comp: cur.comp,
+                fecha: cur.fecha,
+                local: cur.local,
+                visitante: cur.visitante,
+                goals_no_min: cur.goals_no_min || 0,
+                cards_no_min: cur.cards_no_min || 0,
+              });
+            }
           }
         }
       }
@@ -1472,6 +1533,7 @@
     dh.summary.missing_minute_cards = dh.event_anomalies.reduce((s, a) => s + (a.cards_no_min || 0), 0);
     dh.summary.anomaly_matches_count = dh.event_anomalies.length;
     dh.summary.ignored_anomalies_count = dh.ignored_anomalies.length;
+    dh.summary.shootouts_without_detail_count = (dh.shootouts_without_detail || []).length;
     renderDataHealthTab();
   }
 

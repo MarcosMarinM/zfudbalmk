@@ -930,7 +930,7 @@
   }
 
   /* 16. health_ignored.txt */
-  const VALID_HEALTH_IGNORE_KINDS = new Set(["cards", "goals", "all"]);
+  const VALID_HEALTH_IGNORE_KINDS = new Set(["cards", "goals", "all", "shootout"]);
 
   function parseHealthIgnored(raw) {
     const tnl = countTrailingNewlines(raw);

@@ -531,27 +531,12 @@ def test_health_ignored_dismiss_and_restore(tmp_path: Path) -> None:
     assert doc.entries[0].reason == "Pos-partido"
     assert doc.render() == hi_p.read_text(encoding="utf-8")
 
-    # 2. Exporter filters dismissed match from event_anomalies into ignored_anomalies
+    # 2. Exporter filters dismissed matches (cards + shootout) into ignored_anomalies
     clk = Clock.fixed("2026-12-31T12:00:00+01:00")
     pipe = run_pipeline(DB_PATH, REPO_ROOT)
     stats = run_stats(pipe, clk)
 
-    # Baseline export
-    build_admin_bundle(
-        REPO_ROOT,
-        tmp_path / "admin_before",
-        pipe=pipe,
-        stats=stats,
-        db_path=DB_PATH,
-        current_season=clk.current_season(),
-    )
-    meta_before = json.loads((tmp_path / "admin_before" / "data" / "meta.json").read_text(encoding="utf-8"))
-    anomalies_before = meta_before["data_health"]["event_anomalies"]
-    assert len(anomalies_before) >= 1
-    target_a = next(a for a in anomalies_before if a["cards_no_min"] > 0 and a["goals_no_min"] == 0)
-    target_mid = target_a["id_partido"]
-
-    # Create a lightweight mirror root with health_ignored.txt dismissing target_mid
+    # Create a lightweight mirror root with NO health_ignored.txt for a clean baseline
     fake_root = tmp_path / "root_with_ignored"
     fake_root.mkdir()
     for fname in (
@@ -574,37 +559,90 @@ def test_health_ignored_dismiss_and_restore(tmp_path: Path) -> None:
         if src_f.is_file():
             shutil.copy2(src_f, fake_root / fname)
     shutil.copytree(REPO_ROOT / "admin", fake_root / "admin")
-    apply_intent(
-        fake_root,
-        {
-            "kind": "health_ignored",
-            "op": "upsert",
-            "id_partido": target_mid,
-            "ignore_kind": "cards",
-            "reason": "Pos-partido",
-        },
-    )
 
-    build_admin_bundle(
-        fake_root,
-        tmp_path / "admin_after",
-        pipe=pipe,
-        stats=stats,
-        db_path=DB_PATH,
-        current_season=clk.current_season(),
+    # Inject a synthetic missing-minute card on a real played match so the test does not
+    # depend on unfixed anomalies existing in the live repo.
+    played_mids = {
+        str(p.get("id_partido"))
+        for p in pipe.partidos_df
+        if p.get("id_partido") is not None
+        and not p.get("es_programado")
+        and not p.get("es_cancelado")
+        and not p.get("es_resultado_oficial")
+    }
+    card_row = next(
+        c for c in pipe.tarjetas_df_unificado if str(c.get("id_partido") or "") in played_mids and c.get("minuto") is not None
     )
-    meta_after = json.loads((tmp_path / "admin_after" / "data" / "meta.json").read_text(encoding="utf-8"))
-    dh_after = meta_after["data_health"]
-    assert dh_after["summary"]["anomaly_matches_count"] == len(anomalies_before) - 1
-    assert dh_after["summary"]["ignored_anomalies_count"] == 1
-    assert all(a["id_partido"] != target_mid for a in dh_after["event_anomalies"])
-    assert dh_after["ignored_anomalies"][0]["id_partido"] == target_mid
-    assert dh_after["ignored_anomalies"][0]["reason"] == "Pos-partido"
+    target_mid = str(card_row["id_partido"])
+    orig_minuto = card_row["minuto"]
+    card_row["minuto"] = None
+    try:
+        build_admin_bundle(
+            fake_root,
+            tmp_path / "admin_before",
+            pipe=pipe,
+            stats=stats,
+            db_path=DB_PATH,
+            current_season=clk.current_season(),
+        )
+        meta_before = json.loads((tmp_path / "admin_before" / "data" / "meta.json").read_text(encoding="utf-8"))
+        anomalies_before = meta_before["data_health"]["event_anomalies"]
+        assert any(a["id_partido"] == target_mid and a["cards_no_min"] >= 1 for a in anomalies_before)
+        shootouts_before = meta_before["data_health"]["shootouts_without_detail"]
+        assert len(shootouts_before) >= 1
+        target_so_mid = shootouts_before[0]["id_partido"]
 
-    # 3. Deleting entry restores cleanly
+        apply_intent(
+            fake_root,
+            {
+                "kind": "health_ignored",
+                "op": "upsert",
+                "id_partido": target_mid,
+                "ignore_kind": "cards",
+                "reason": "Pos-partido",
+            },
+        )
+        apply_intent(
+            fake_root,
+            {
+                "kind": "health_ignored",
+                "op": "upsert",
+                "id_partido": target_so_mid,
+                "ignore_kind": "shootout",
+                "reason": "Sin datos en COMET",
+            },
+        )
+
+        build_admin_bundle(
+            fake_root,
+            tmp_path / "admin_after",
+            pipe=pipe,
+            stats=stats,
+            db_path=DB_PATH,
+            current_season=clk.current_season(),
+        )
+        meta_after = json.loads((tmp_path / "admin_after" / "data" / "meta.json").read_text(encoding="utf-8"))
+        dh_after = meta_after["data_health"]
+        assert dh_after["summary"]["anomaly_matches_count"] == len(anomalies_before) - 1
+        assert dh_after["summary"]["shootouts_without_detail_count"] == len(shootouts_before) - 1
+        assert dh_after["summary"]["ignored_anomalies_count"] == 2
+        assert all(a["id_partido"] != target_mid for a in dh_after["event_anomalies"])
+        assert all(s["id_partido"] != target_so_mid for s in dh_after["shootouts_without_detail"])
+        ign_by_key = {(ig["id_partido"], ig["kind"]): ig for ig in dh_after["ignored_anomalies"]}
+        assert ign_by_key[(target_mid, "cards")]["reason"] == "Pos-partido"
+        assert ign_by_key[(target_so_mid, "shootout")]["reason"] == "Sin datos en COMET"
+        assert ign_by_key[(target_so_mid, "shootout")]["shootout_label"].endswith(" p.")
+    finally:
+        card_row["minuto"] = orig_minuto
+
+    # 3. Deleting entries restores cleanly
     apply_intent(
         fake_root,
         {"kind": "health_ignored", "op": "delete", "id_partido": target_mid, "ignore_kind": "cards"},
+    )
+    apply_intent(
+        fake_root,
+        {"kind": "health_ignored", "op": "delete", "id_partido": target_so_mid, "ignore_kind": "shootout"},
     )
     assert HealthIgnoredFile.read(fake_root / "health_ignored.txt").entries == []
 

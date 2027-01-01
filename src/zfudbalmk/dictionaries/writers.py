@@ -24,7 +24,7 @@ _RE_RANGO_LINE = re.compile(r"^(\d+)\s*,\s*(\d+)$")
 VALID_PERSON_LINK_PAIR_TYPES: frozenset[str] = frozenset(
     {"all", "player_staff", "player_referee", "referee_staff"}
 )
-VALID_HEALTH_IGNORE_KINDS: frozenset[str] = frozenset({"cards", "goals", "all"})
+VALID_HEALTH_IGNORE_KINDS: frozenset[str] = frozenset({"cards", "goals", "all", "shootout"})
 
 
 def _count_trailing_newlines(text: str) -> int:

@@ -155,6 +155,16 @@ async function testRoundTripAllSixTxtFiles() {
     kind: "cards",
   });
   assert.equal(hiRestored, 'id_partido,kind,reason\n8613597,cards,"Pos-partido"\n');
+  const hiShootout = S.applyIntentToText("health_ignored.txt", hiRestored, {
+    op: "upsert",
+    id_partido: "12237793",
+    kind: "shootout",
+    reason: "Sin datos en COMET",
+  });
+  assert.equal(
+    hiShootout,
+    'id_partido,kind,reason\n8613597,cards,"Pos-partido"\n12237793,shootout,"Sin datos en COMET"\n'
+  );
 }
 
 async function testValidators() {
