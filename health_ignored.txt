@@ -5,3 +5,7 @@ id_partido,kind,reason
 4426310,cards,"Pos-partido"
 4426304,cards,"Pos-partido"
 4426279,cards,"Pos-partido"
+12237793,shootout,"Sin datos en COMET"
+7427333,shootout,"Sin datos en COMET"
+1200993,shootout,"Sin datos en COMET"
+1200992,shootout,"Sin datos en COMET"
