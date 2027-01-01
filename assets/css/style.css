@@ -906,7 +906,17 @@ a.match-list-row:hover { text-decoration: none; }
     padding: 2px 9px;
     border-radius: var(--radius-pill);
   }
-  .match-list-row .cell-goals::before { content: "\26bd "; font-size: 0.85em; }
+  .match-list-row .cell-goals::before {
+    content: "";
+    display: inline-block;
+    width: 0.9em;
+    height: 0.9em;
+    margin-right: 4px;
+    vertical-align: -0.12em;
+    background-color: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='none' stroke='%23000' stroke-width='2'/%3E%3Cpolygon points='12,7.6 15.8,10.4 14.3,14.8 9.7,14.8 8.2,10.4' fill='%23000'/%3E%3Cpath d='M12 7.6V2.2M15.8 10.4l5.2-1.7M14.3 14.8l3.2 4.4M9.7 14.8l-3.2 4.4M8.2 10.4L3 8.7' stroke='%23000' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='none' stroke='%23000' stroke-width='2'/%3E%3Cpolygon points='12,7.6 15.8,10.4 14.3,14.8 9.7,14.8 8.2,10.4' fill='%23000'/%3E%3Cpath d='M12 7.6V2.2M15.8 10.4l5.2-1.7M14.3 14.8l3.2 4.4M9.7 14.8l-3.2 4.4M8.2 10.4L3 8.7' stroke='%23000' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center / contain;
+  }
   .match-list-row .cell-minutes::after { content: " min"; }
   html[lang="mk"] .match-list-row .cell-minutes::after { content: " \043c\0438\043d"; }
   .match-list-row .cell-cards:empty { display: none; }
@@ -3689,7 +3699,9 @@ input:focus-visible {
   border-bottom: 1px solid var(--border-subtle);
 }
 .pcmp-opt-duel {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   margin-right: 6px;
   padding: 1px 6px;
   border-radius: 4px;
@@ -4098,6 +4110,9 @@ a.mp-prev-h2h-row:hover {
   background-color: var(--bg-surface-muted);
 }
 .mp-prev-scorer-goals {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-weight: 700;
   color: var(--accent-strong);
   font-variant-numeric: tabular-nums;
@@ -4732,6 +4747,57 @@ a.mp-prev-h2h-row:hover {
     display: block !important;
   }
 }
+
+/* ==========================================================================
+ * Inline SVG UI icons & CSS loading spinner (zero emoji dependencies)
+ * ========================================================================== */
+.zf-ico {
+  display: inline-block;
+  vertical-align: -0.15em;
+  flex-shrink: 0;
+}
+.zf-ico-ball {
+  color: currentColor;
+}
+.zf-ico-og {
+  color: var(--accent-strong);
+}
+.zf-ico-sub .zf-sub-in {
+  stroke: var(--status-sub-in);
+}
+.zf-ico-sub .zf-sub-out {
+  stroke: var(--status-sub-out);
+}
+.pcmp-ico-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.pcmp-card-ico {
+  width: 9px;
+  height: 12px;
+  margin-left: 0;
+  border-radius: 1.5px;
+}
+@keyframes zf-spin {
+  to { transform: rotate(360deg); }
+}
+.zf-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: zf-spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .zf-spinner {
+    animation-duration: 1.8s;
+  }
+}
+
 
 
 

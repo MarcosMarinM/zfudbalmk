@@ -76,6 +76,26 @@ _SHARE_SVG_MATCH = (
     '<line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>'
     '<line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>'
 )
+_BALL_SVG_HTML = (
+    '<svg class="zf-ico zf-ico-ball" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">'
+    '<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.9"></circle>'
+    '<polygon points="12,7.6 15.8,10.4 14.3,14.8 9.7,14.8 8.2,10.4" fill="currentColor"></polygon>'
+    '<path d="M12 7.6V2.2M15.8 10.4l5.2-1.7M14.3 14.8l3.2 4.4M9.7 14.8l-3.2 4.4M8.2 10.4L3 8.7" '
+    'stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>'
+)
+_BALL_SVG_OG_HTML = (
+    '<svg class="zf-ico zf-ico-ball zf-ico-og" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">'
+    '<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.9"></circle>'
+    '<polygon points="12,7.6 15.8,10.4 14.3,14.8 9.7,14.8 8.2,10.4" fill="currentColor"></polygon>'
+    '<path d="M12 7.6V2.2M15.8 10.4l5.2-1.7M14.3 14.8l3.2 4.4M9.7 14.8l-3.2 4.4M8.2 10.4L3 8.7" '
+    'stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>'
+)
+_SUB_SVG_HTML = (
+    '<svg class="zf-ico zf-ico-sub" viewBox="0 0 24 24" width="16" height="16" fill="none" '
+    'stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path class="zf-sub-in" d="M8 19V5M4 9l4-4 4 4"></path>'
+    '<path class="zf-sub-out" d="M16 5v14M12 15l4 4 4-4"></path></svg>'
+)
 _H2H_SVG = (
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
@@ -390,7 +410,7 @@ def _generar_cronologia(
         eventos.append(
             {
                 "minuto": gol.get("minuto"),
-                "icono": "\u26bd",
+                "icono": _BALL_SVG_OG_HTML if gol.get("tipo") == "Autogol" else _BALL_SVG_HTML,
                 "equipo_canonico_mk": ea_final,
                 "tipo_evento": "autogol" if gol.get("tipo") == "Autogol" else "gol",
                 "jugadora_id": gid,
@@ -468,7 +488,7 @@ def _generar_cronologia(
             eventos.append(
                 {
                     "minuto": cb.get("minuto"),
-                    "icono": "\U0001F504",
+                    "icono": _SUB_SVG_HTML,
                     "equipo_canonico_mk": team_mk,
                     "tipo_evento": "cambio",
                     "jugadora_id": id_entra,
@@ -804,7 +824,7 @@ def _render_scheduled_match_preview(ctx: SiteContext, partido_info: dict[str, An
             lis.append(
                 f'<li class="mp-prev-scorer-row">'
                 f'<a href="{escape_html_attr(p_href)}">{player_name_spans_from_row(ctx, pl_row)}</a>'
-                f'<span class="mp-prev-scorer-goals">⚽ {fmt_int(s.get("Goals"))}</span></li>'
+                f'<span class="mp-prev-scorer-goals">{_BALL_SVG_HTML} {fmt_int(s.get("Goals"))}</span></li>'
             )
         return f'<ul class="mp-prev-scorers-list">{"".join(lis)}</ul>'
 
@@ -1033,10 +1053,10 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
                         m_html = _fmt_minute_html(ctx, gol.get("minuto"))
                         if gol.get("tipo") == "Autogol":
                             ev_parts.append(
-                                f'<span class="player-event own-goal">\u26bd\ufe0e {m_html} {t_html(ctx, "own_goal_label")}</span>'
+                                f'<span class="player-event own-goal">{_BALL_SVG_HTML} {m_html} {t_html(ctx, "own_goal_label")}</span>'
                             )
                         else:
-                            ev_parts.append(f'<span class="player-event goal">\u26bd\ufe0e {m_html}</span>')
+                            ev_parts.append(f'<span class="player-event goal">{_BALL_SVG_HTML} {m_html}</span>')
 
                 tj_pl = [tj for tj in tarjetas_partido if str(tj.get("id") or "") == pid]
                 if tj_pl:

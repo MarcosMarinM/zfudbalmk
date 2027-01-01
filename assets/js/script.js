@@ -175,7 +175,7 @@ function runSnapshotAction(fnName, btn, ...args) {
   const origHtml = btn ? btn.innerHTML : '';
   if (btn && !window.zfSnapshots) {
     btn.disabled = true;
-    btn.textContent = '\u23F3';
+    btn.innerHTML = '<span class="zf-spinner" aria-hidden="true"></span>';
   }
   ensureSnapshotsLoaded()
     .then((api) => {

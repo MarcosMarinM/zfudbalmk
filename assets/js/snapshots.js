@@ -1487,15 +1487,27 @@ async function deliverSnapshotCanvas(canvas, filename, titleText) {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+function _setShareBtnLoading(btn, labelText) {
+    if (!btn) return;
+    btn.disabled = true;
+    btn.dataset.originalHtml = btn.innerHTML;
+    btn.textContent = '';
+    const sp = document.createElement('span');
+    sp.className = 'zf-spinner';
+    sp.setAttribute('aria-hidden', 'true');
+    btn.appendChild(sp);
+    if (labelText) {
+      btn.appendChild(document.createTextNode(' ' + labelText));
+    }
+}
+
 async function shareGoalkeepersSnapshot() {
     const dataEl = document.getElementById('goalkeepers-snapshot-data');
     if (!dataEl) return;
     const snap = JSON.parse(dataEl.textContent);
     const shareBtn = document.getElementById('goalkeepers-share-btn');
     if (shareBtn) {
-      shareBtn.disabled = true;
-      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
-      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang);
+      _setShareBtnLoading(shareBtn, extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang));
     }
     try {
       await ensureRubikFont();
@@ -1554,9 +1566,7 @@ async function shareStandingsSnapshot() {
     const snap = JSON.parse(dataEl.textContent);
     const shareBtn = document.getElementById('standings-share-btn');
     if (shareBtn) {
-      shareBtn.disabled = true;
-      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
-      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang);
+      _setShareBtnLoading(shareBtn, extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang));
     }
     try {
       await ensureRubikFont();
@@ -1625,9 +1635,7 @@ async function shareScorersSnapshot() {
     const snap = JSON.parse(dataEl.textContent);
     const shareBtn = document.getElementById('scorers-share-btn');
     if (shareBtn) {
-      shareBtn.disabled = true;
-      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
-      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang);
+      _setShareBtnLoading(shareBtn, extractCurrentLangText((snap.translations && snap.translations.share_label) || '', currentLang));
     }
 
     try {
@@ -1713,9 +1721,7 @@ async function shareMatchSnapshot() {
 
     const shareBtn = document.getElementById('mp-share-btn');
     if (shareBtn) {
-      shareBtn.disabled = true;
-      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
-      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText(matchData.translations.share_match || '', currentLang);
+      _setShareBtnLoading(shareBtn, extractCurrentLangText(matchData.translations.share_match || '', currentLang));
     }
 
     try {
@@ -1812,9 +1818,7 @@ async function shareRoundSnapshot(hubData, roundIndex, shareBtn) {
     if (!roundData || !roundData.partidos || roundData.partidos.length === 0) return;
 
     if (shareBtn) {
-      shareBtn.disabled = true;
-      shareBtn.dataset.originalHtml = shareBtn.innerHTML;
-      shareBtn.textContent = '\u23F3 ' + extractCurrentLangText(hubData.translations.share_round || '', currentLang);
+      _setShareBtnLoading(shareBtn, extractCurrentLangText(hubData.translations.share_round || '', currentLang));
     }
 
     try {
@@ -2374,9 +2378,7 @@ async function sharePlayerStorySnapshot() {
     const btn = document.getElementById('player-story-btn');
     const lang = _snapLang();
     if (btn) {
-      btn.disabled = true;
-      btn.dataset.originalHtml = btn.innerHTML;
-      btn.textContent = '\u23F3';
+      _setShareBtnLoading(btn, '');
     }
     try {
       await ensureRubikFont();
@@ -2481,9 +2483,7 @@ async function sharePlayerSeasonSnapshot(seasonKey, btn) {
     if (!sData) return;
     const lang = _snapLang();
     if (btn) {
-      btn.disabled = true;
-      btn.dataset.originalHtml = btn.innerHTML;
-      btn.textContent = '\u23F3';
+      _setShareBtnLoading(btn, '');
     }
     try {
       await ensureRubikFont();

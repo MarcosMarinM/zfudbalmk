@@ -6,6 +6,18 @@
 (function () {
   "use strict";
 
+  const BALL_ICO_HTML =
+    '<svg class="zf-ico zf-ico-ball" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"></circle>' +
+    '<polygon points="12,7.6 15.8,10.4 14.3,14.8 9.7,14.8 8.2,10.4" fill="currentColor"></polygon>' +
+    '<path d="M12 7.6V2.2M15.8 10.4l5.2-1.7M14.3 14.8l3.2 4.4M9.7 14.8l-3.2 4.4M8.2 10.4L3 8.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path></svg>';
+  const TEAM_ICO_HTML =
+    '<svg class="zf-ico zf-ico-team" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="9" cy="8" r="3.2"></circle>' +
+    '<path d="M3 19c0-3 2.5-5 6-5s6 2 6 5"></path>' +
+    '<circle cx="17" cy="9" r="2.5"></circle>' +
+    '<path d="M17 14c2.4 0 4.2 1.4 4.5 4"></path></svg>';
+
   const I18N = {
     mk: {
       pickPlaceholder: "Избери фудбалерка за споредба...",
@@ -502,11 +514,14 @@
 
   function renderMatchBadges(appRow, nameShort) {
     const t = tr();
-    const parts = [`${appRow[3]} ${t.minUnit}`];
-    if (appRow[6] > 0) parts.push(`⚽ ${appRow[6]}`);
-    if (appRow[7] > 0) parts.push(`🟨${appRow[7] > 1 ? appRow[7] : ""}`);
-    if (appRow[8] > 0) parts.push("🟥");
-    return `<span class="pcmp-m-badge" title="${esc(nameShort)}">${parts.join(" · ")}</span>`;
+    const parts = [esc(appRow[3] + " " + t.minUnit)];
+    if (appRow[6] > 0) parts.push('<span class="pcmp-ico-val">' + BALL_ICO_HTML + esc(String(appRow[6])) + "</span>");
+    if (appRow[7] > 0) {
+      const yCnt = appRow[7] > 1 ? esc(String(appRow[7])) : "";
+      parts.push('<span class="pcmp-ico-val"><span class="card-yellow pcmp-card-ico" aria-hidden="true"></span>' + yCnt + "</span>");
+    }
+    if (appRow[8] > 0) parts.push('<span class="card-red pcmp-card-ico" aria-hidden="true"></span>');
+    return '<span class="pcmp-m-badge" title="' + esc(nameShort) + '">' + parts.join(" · ") + "</span>";
   }
 
   function renderH2HMatchRow(item, clubs, comps, lang, nameA, nameB, isRival) {
@@ -1023,9 +1038,9 @@
         let duelBadge = "";
         if (pm) {
           const dp = [];
-          if (pm.rivals > 0) dp.push(`${pm.rivals} vs`);
-          if (pm.team > 0) dp.push(`${pm.team} 🤝`);
-          if (dp.length) duelBadge = `<span class="pcmp-opt-duel">${esc(dp.join(" · "))}</span>`;
+          if (pm.rivals > 0) dp.push(esc(pm.rivals + " vs"));
+          if (pm.team > 0) dp.push('<span class="pcmp-ico-val">' + esc(String(pm.team)) + TEAM_ICO_HTML + "</span>");
+          if (dp.length) duelBadge = '<span class="pcmp-opt-duel">' + dp.join(" · ") + "</span>";
         }
         const meta = `${r[6]} ${t.appsShort} · ${r[7]} ${t.goalsShort}`;
         chunks.push(`<button type="button" class="pcmp-opt" role="option" aria-selected="false" data-pcmp-idx="${i}">
