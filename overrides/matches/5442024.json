@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "id_partido": 5442024,
+  "reason": "Update card minutes (AM/DB)",
+  "base_payload_hash": "sha256:67d7e6dc63992be1ca4751c4010be53ce0d4b2ee364502293901824d59b78b05",
+  "cards": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Сара Коларовска",
+        "tipo": "Amarilla",
+        "minuto": "60",
+        "dorsal": 5
+      },
+      {
+        "side": "L",
+        "jugadora": "Медина Емини",
+        "tipo": "Amarilla",
+        "minuto": "62",
+        "dorsal": 9
+      },
+      {
+        "side": "V",
+        "jugadora": "Ениса Амити",
+        "tipo": "Amarilla",
+        "minuto": "42",
+        "dorsal": 2
+      },
+      {
+        "side": "V",
+        "jugadora": "Џељане Шаќири",
+        "tipo": "Roja",
+        "minuto": "BM",
+        "dorsal": 4
+      },
+      {
+        "side": "V",
+        "jugadora": "Икмете Лимани",
+        "tipo": "Amarilla",
+        "minuto": "60",
+        "dorsal": 8
+      },
+      {
+        "side": "V",
+        "jugadora": "Енџи Шерифи",
+        "tipo": "Amarilla",
+        "minuto": "53",
+        "dorsal": 10
+      },
+      {
+        "side": "V",
+        "jugadora": "Рона Рустеми",
+        "tipo": "Amarilla",
+        "minuto": "60",
+        "dorsal": 11
+      }
+    ]
+  }
+}

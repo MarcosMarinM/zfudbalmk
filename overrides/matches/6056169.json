@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id_partido": 6056169,
+  "reason": "Update card minutes (AM/DB)",
+  "base_payload_hash": "sha256:2adda2a672095648a89d3705828fb9803a0f6d7d71fbc61bfbf43a73d3ee0bd5",
+  "cards": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Јована Павловска",
+        "tipo": "Amarilla",
+        "minuto": "80",
+        "dorsal": 9
+      },
+      {
+        "side": "V",
+        "jugadora": "Викторија Панчурова",
+        "tipo": "Amarilla",
+        "minuto": "DPS",
+        "dorsal": 18
+      },
+      {
+        "side": "V",
+        "jugadora": "Маријана Јанков",
+        "tipo": "Amarilla",
+        "minuto": "87",
+        "dorsal": 5
+      }
+    ]
+  }
+}
