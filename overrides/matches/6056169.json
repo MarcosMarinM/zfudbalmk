@@ -28,5 +28,64 @@
         "dorsal": 5
       }
     ]
+  },
+  "penalties": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Катерина Милеска",
+        "resultado": "Gol",
+        "dorsal": 10
+      },
+      {
+        "side": "V",
+        "jugadora": "Радица Велкова",
+        "resultado": "Gol",
+        "dorsal": 4
+      },
+      {
+        "side": "L",
+        "jugadora": "Николина Батиниќ",
+        "resultado": "Gol",
+        "dorsal": 17
+      },
+      {
+        "side": "V",
+        "jugadora": "Маријана Јанков",
+        "resultado": "Gol",
+        "dorsal": 5
+      },
+      {
+        "side": "L",
+        "jugadora": "Ана Боризоска",
+        "resultado": "Gol",
+        "dorsal": 19
+      },
+      {
+        "side": "V",
+        "jugadora": "Теона Галабовска",
+        "resultado": "Gol",
+        "dorsal": 8
+      },
+      {
+        "side": "L",
+        "jugadora": "Сара Евтинџиоска",
+        "resultado": "Gol",
+        "dorsal": 22
+      },
+      {
+        "side": "V",
+        "jugadora": "Ане Бошеска",
+        "resultado": "Fallado",
+        "dorsal": 3
+      },
+      {
+        "side": "V",
+        "jugadora": "Слаѓана Ѓорѓиева",
+        "resultado": "Fallado",
+        "dorsal": 6
+      }
+    ]
   }
 }

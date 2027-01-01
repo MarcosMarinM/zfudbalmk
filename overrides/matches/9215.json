@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "id_partido": 9215,
+  "reason": "Add penalty shootout kickers from COMET",
+  "base_payload_hash": "sha256:8850202866935aa908a97e1099a2db28edbb37ce1a7361cf034ebeef65a488a0",
+  "penalties": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Марија Белистојаноска",
+        "resultado": "Gol",
+        "dorsal": 6
+      },
+      {
+        "side": "V",
+        "jugadora": "Теодора Бумбароска",
+        "resultado": "Gol",
+        "dorsal": 13
+      },
+      {
+        "side": "L",
+        "jugadora": "Ане Бошеска",
+        "resultado": "Gol",
+        "dorsal": 4
+      },
+      {
+        "side": "V",
+        "jugadora": "Елена Талимџиоска",
+        "resultado": "Gol",
+        "dorsal": 5
+      },
+      {
+        "side": "L",
+        "jugadora": "Сара Хусеин",
+        "resultado": "Gol",
+        "dorsal": 10
+      },
+      {
+        "side": "V",
+        "jugadora": "Ана Мицкоска",
+        "resultado": "Fallado",
+        "dorsal": 2
+      },
+      {
+        "side": "L",
+        "jugadora": "Теодора Димитровска",
+        "resultado": "Gol",
+        "dorsal": 15
+      },
+      {
+        "side": "V",
+        "jugadora": "Симона Тасева",
+        "resultado": "Gol",
+        "dorsal": 4
+      },
+      {
+        "side": "L",
+        "jugadora": "Јована Ѓорѓиоска Блажеска",
+        "resultado": "Fallado",
+        "dorsal": 18
+      },
+      {
+        "side": "V",
+        "jugadora": "Мила Талевска",
+        "resultado": "Fallado",
+        "dorsal": 10
+      }
+    ]
+  }
+}

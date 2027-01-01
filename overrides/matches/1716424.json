@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "id_partido": 1716424,
+  "reason": "Add penalty shootout kickers from COMET",
+  "base_payload_hash": "sha256:adc137bdf6af65ea2f0f87cc8b6afc1136fa5eb4fafde67bc981929dc407acaf",
+  "penalties": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "V",
+        "jugadora": "Ели Јаковска",
+        "resultado": "Fallado",
+        "dorsal": 11
+      },
+      {
+        "side": "V",
+        "jugadora": "Радица Чонева",
+        "resultado": "Fallado",
+        "dorsal": 14
+      },
+      {
+        "side": "V",
+        "jugadora": "Ангела Стојковска",
+        "resultado": "Fallado",
+        "dorsal": 17
+      },
+      {
+        "side": "V",
+        "jugadora": "Александра Марковска",
+        "resultado": "Fallado",
+        "dorsal": 10
+      },
+      {
+        "side": "L",
+        "jugadora": "Драгана Костова",
+        "resultado": "Fallado",
+        "dorsal": 10
+      },
+      {
+        "side": "L",
+        "jugadora": "Елма Шемсовиќ",
+        "resultado": "Fallado",
+        "dorsal": 6
+      },
+      {
+        "side": "L",
+        "jugadora": "Јулија Живиќ",
+        "resultado": "Gol",
+        "dorsal": 17
+      },
+      {
+        "side": "L",
+        "jugadora": "Ленче Андреевска",
+        "resultado": "Gol",
+        "dorsal": 7
+      }
+    ]
+  }
+}

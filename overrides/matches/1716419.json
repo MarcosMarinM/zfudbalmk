@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "id_partido": 1716419,
+  "reason": "Add penalty shootout kickers from COMET",
+  "base_payload_hash": "sha256:1a90428abc39609c139f8af9a27dc65b35ead7ac09c6df5bf0a97348d13fbafa",
+  "penalties": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "L",
+        "jugadora": "Џељане Шаќири",
+        "resultado": "Fallado",
+        "dorsal": 4
+      },
+      {
+        "side": "L",
+        "jugadora": "Медина Емини",
+        "resultado": "Gol",
+        "dorsal": 17
+      },
+      {
+        "side": "L",
+        "jugadora": "Енџи Шерифи",
+        "resultado": "Gol",
+        "dorsal": 10
+      },
+      {
+        "side": "L",
+        "jugadora": "Хава Мустафа",
+        "resultado": "Gol",
+        "dorsal": 9
+      },
+      {
+        "side": "L",
+        "jugadora": "Халиме Имери",
+        "resultado": "Gol",
+        "dorsal": 1
+      },
+      {
+        "side": "V",
+        "jugadora": "Мила Талевска",
+        "resultado": "Fallado",
+        "dorsal": 27
+      },
+      {
+        "side": "V",
+        "jugadora": "Дајана Ристовска",
+        "resultado": "Fallado",
+        "dorsal": 10
+      },
+      {
+        "side": "V",
+        "jugadora": "Викторија Јаневска",
+        "resultado": "Gol",
+        "dorsal": 9
+      },
+      {
+        "side": "V",
+        "jugadora": "Анастасија Маринковска",
+        "resultado": "Gol",
+        "dorsal": 8
+      },
+      {
+        "side": "V",
+        "jugadora": "Ана Димитровска",
+        "resultado": "Gol",
+        "dorsal": 7
+      }
+    ]
+  }
+}

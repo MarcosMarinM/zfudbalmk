@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "id_partido": 6056161,
+  "reason": "Add penalty shootout kickers from COMET",
+  "base_payload_hash": "sha256:ca72d27eac282b22dcfc2cfedb7a084ae364bb6f855a16cb1d3aa688bd0085b1",
+  "penalties": {
+    "mode": "replace",
+    "items": [
+      {
+        "side": "V",
+        "jugadora": "Кристина Мојсоска",
+        "resultado": "Gol",
+        "dorsal": 13
+      },
+      {
+        "side": "L",
+        "jugadora": "Миа Головска",
+        "resultado": "Fallado",
+        "dorsal": 77
+      },
+      {
+        "side": "V",
+        "jugadora": "Оливера Цоклеска",
+        "resultado": "Fallado",
+        "dorsal": 11
+      },
+      {
+        "side": "L",
+        "jugadora": "Ангела Стојковска",
+        "resultado": "Gol",
+        "dorsal": 17
+      },
+      {
+        "side": "V",
+        "jugadora": "Арлинда Адили",
+        "resultado": "Gol",
+        "dorsal": 10
+      },
+      {
+        "side": "L",
+        "jugadora": "Кристина Крстева",
+        "resultado": "Gol",
+        "dorsal": 8
+      },
+      {
+        "side": "V",
+        "jugadora": "Сара Синани",
+        "resultado": "Fallado"
+      },
+      {
+        "side": "L",
+        "jugadora": "Матеа Блажевска",
+        "resultado": "Fallado",
+        "dorsal": 10
+      },
+      {
+        "side": "V",
+        "jugadora": "Улза Максути",
+        "resultado": "Gol",
+        "dorsal": 7
+      },
+      {
+        "side": "L",
+        "jugadora": "Рабија Дервиши",
+        "resultado": "Gol",
+        "dorsal": 88
+      },
+      {
+        "side": "V",
+        "jugadora": "Веса Села",
+        "resultado": "Gol",
+        "dorsal": 9
+      },
+      {
+        "side": "L",
+        "jugadora": "Ева Величковска",
+        "resultado": "Gol",
+        "dorsal": 14
+      },
+      {
+        "side": "V",
+        "jugadora": "Ера Стеблева",
+        "resultado": "Gol",
+        "dorsal": 8
+      },
+      {
+        "side": "L",
+        "jugadora": "Михаела Додевска",
+        "resultado": "Gol",
+        "dorsal": 15
+      },
+      {
+        "side": "V",
+        "jugadora": "Марија Ничовска",
+        "resultado": "Fallado",
+        "dorsal": 44
+      },
+      {
+        "side": "L",
+        "jugadora": "Канита Емини",
+        "resultado": "Gol",
+        "dorsal": 19
+      }
+    ]
+  }
+}
