@@ -4,7 +4,20 @@ from __future__ import annotations
 import math
 from typing import Any
 
+HALF_TIME_MINUTE: int = 998
 AFTER_MATCH_MINUTE: int = 999
+
+
+def is_half_time_minute(val: Any) -> bool:
+    """Return True if *val* represents an explicit half-time / during-break ('DB' / 'HT' / 998) minute."""
+    if isinstance(val, bool) or val is None:
+        return False
+    if isinstance(val, str):
+        s = val.strip().upper()
+        return s in ("DB", "HT", str(HALF_TIME_MINUTE))
+    if isinstance(val, (int, float)):
+        return not math.isnan(val) and float(val) == float(HALF_TIME_MINUTE)
+    return False
 
 
 def is_after_match_minute(val: Any) -> bool:
@@ -47,8 +60,11 @@ def _split_stoppage_minute(m_str: str) -> tuple[str, str]:
 def formatear_minuto_partido(
     minuto: float | None,
     after_match_label: str = "\u041f\u043e \u043d\u0430\u0442\u043f\u0440\u0435\u0432\u0430\u0440\u043e\u0442",
+    half_time_label: str = "\u041d\u0430 \u043f\u043e\u043b\u0443\u0432\u0440\u0435\u043c\u0435",
 ) -> str:
     """Format a match minute, decoding concatenated stoppage time (e.g. 904 -> 90+4, 1202 -> 120+2)."""
+    if is_half_time_minute(minuto):
+        return half_time_label
     if _is_missing_num(minuto) or is_after_match_minute(minuto):
         return after_match_label
     assert minuto is not None
@@ -59,8 +75,10 @@ def formatear_minuto_partido(
     return m_str
 
 
-def calcular_minuto_sort(minuto: float | None) -> float:
+def calcular_minuto_sort(minuto: float | None, *, duracion_partido: float = 90.0) -> float:
     """Return a chronological sort key for a match minute (e.g. 904 -> 90.004, 1202 -> 120.002)."""
+    if is_half_time_minute(minuto):
+        return (float(duracion_partido) / 2.0) + 0.99
     if _is_missing_num(minuto) or is_after_match_minute(minuto):
         return float(AFTER_MATCH_MINUTE)
     assert minuto is not None

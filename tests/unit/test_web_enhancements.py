@@ -617,36 +617,56 @@ def test_after_match_am_card_override_rendering_and_editor() -> None:
     from zfudbalmk.site.pages_matches import render_match_page
     from zfudbalmk.text.minutes import (
         AFTER_MATCH_MINUTE,
+        HALF_TIME_MINUTE,
         calcular_minuto_sort,
         formatear_minuto_partido,
         is_after_match_minute,
+        is_half_time_minute,
     )
 
-    # 1. Minute helpers & Pydantic validation: AM valid on cards, rejected on goals
+    # 1. Minute helpers & Pydantic validation: AM & DB/HT valid on cards, rejected on goals
     assert parse_override_minute("AM", allow_after_match=True) == AFTER_MATCH_MINUTE
     assert parse_override_minute("am", allow_after_match=True) == AFTER_MATCH_MINUTE
+    assert parse_override_minute("DB", allow_after_match=True) == HALF_TIME_MINUTE
+    assert parse_override_minute("ht", allow_after_match=True) == HALF_TIME_MINUTE
     assert is_after_match_minute(AFTER_MATCH_MINUTE)
     assert is_after_match_minute("AM")
+    assert is_half_time_minute(HALF_TIME_MINUTE)
+    assert is_half_time_minute("DB")
     assert formatear_minuto_partido(AFTER_MATCH_MINUTE, after_match_label="After the match") == "After the match"
+    assert formatear_minuto_partido(HALF_TIME_MINUTE, half_time_label="At half-time") == "At half-time"
     assert calcular_minuto_sort(AFTER_MATCH_MINUTE) == 999.0
+    assert calcular_minuto_sort(HALF_TIME_MINUTE, duracion_partido=90.0) == 45.99
+    assert calcular_minuto_sort(HALF_TIME_MINUTE, duracion_partido=60.0) == 30.99
     assert _fmt_editor_minute(AFTER_MATCH_MINUTE) == "AM"
+    assert _fmt_editor_minute(HALF_TIME_MINUTE) == "DB"
 
     card_ok = CardItem(side="L", jugadora="Тест", minuto="AM", tipo="Roja")
+    card_db = CardItem(side="V", jugadora="Тест 2", minuto="DB", tipo="Amarilla")
     assert card_ok.minuto == "AM"
+    assert card_db.minuto == "DB"
     ov = MatchOverride.model_validate(
         {
             "schema": 1,
             "id_partido": 9950256,
-            "reason": "Post-match red card",
-            "cards": {"mode": "replace", "items": [{"side": "L", "jugadora": "Тест", "minuto": "AM", "tipo": "Roja"}]},
+            "reason": "Post-match & half-time cards",
+            "cards": {
+                "mode": "replace",
+                "items": [
+                    {"side": "L", "jugadora": "Тест", "minuto": "AM", "tipo": "Roja"},
+                    {"side": "V", "jugadora": "Тест 2", "minuto": "DB", "tipo": "Amarilla"},
+                ],
+            },
         }
     )
-    assert ov.cards is not None and ov.cards.items and ov.cards.items[0].minuto == "AM"
+    assert ov.cards is not None and ov.cards.items and ov.cards.items[1].minuto == "DB"
 
     with pytest.raises(ValueError, match="Invalid minute format"):
         GoalItem(side="L", jugadora="Тест", minuto="AM", tipo="Normal")
+    with pytest.raises(ValueError, match="Invalid minute format"):
+        GoalItem(side="L", jugadora="Тест", minuto="DB", tipo="Normal")
 
-    # 2. Rendered match page displays AM card in timeline with divider + localized short badge & in lineup
+    # 2. Rendered match page displays AM & DB cards in timeline with dividers + localized short badges
     clk = Clock.fixed("2026-12-31T12:00:00+01:00")
     pipe = run_pipeline(DB_PATH, REPO_ROOT)
     stats = run_stats(pipe, clk)
@@ -660,21 +680,107 @@ def test_after_match_am_card_override_rendering_and_editor() -> None:
 
     match_row = next(p for p in pipe.partidos_df if str(p.get("id_partido")) == "9950256")
     cards_for_match = ctx.tarjetas_by_match_id.get("9950256", [])
-    assert cards_for_match
+    assert len(cards_for_match) >= 2
     orig_mins = [c.get("minuto") for c in cards_for_match]
     try:
-        for c in cards_for_match:
-            if c.get("minuto") is None:
-                c["minuto"] = AFTER_MATCH_MINUTE
+        null_cards = [c for c in cards_for_match if c.get("minuto") is None]
+        assert len(null_cards) >= 2
+        null_cards[0]["minuto"] = AFTER_MATCH_MINUTE
+        null_cards[1]["minuto"] = HALF_TIME_MINUTE
         html = render_match_page(ctx, match_row)
         assert 'class="mp-timeline-divider"' in html
         assert 'class="mp-minute is-after-match"' in html
         assert '<span class="lang-es" title="Después del partido">DP</span>' in html
         assert '<span class="lang-en" title="After the match">AM</span>' in html
+        assert '<span class="lang-es" title="En el descanso">DE</span>' in html
+        assert '<span class="lang-en" title="At half-time">HT</span>' in html
+        assert "En el descanso" in html
         assert "Después del partido" in html
+        # Half-time card must render BEFORE after-match card in timeline order
+        assert html.index("En el descanso") < html.index("Después del partido")
     finally:
         for c, om in zip(cards_for_match, orig_mins):
             c["minuto"] = om
+
+
+def test_own_goals_credited_to_scoring_team_in_match_summary_timeline_and_snapshot() -> None:
+    import re as _re
+
+    from zfudbalmk.site.pages_matches import render_match_page
+
+    clk = Clock.fixed("2026-12-31T12:00:00+01:00")
+    pipe = run_pipeline(DB_PATH, REPO_ROOT)
+    stats = run_stats(pipe, clk)
+    ctx = SiteContext(
+        pipe=pipe,
+        stats=stats,
+        clock=clk,
+        logos_existentes_slugs=set(),
+        logos_64_existentes=set(),
+    )
+
+    # 1. Away players scoring own goals for Home (1472088: Istatov 30-0 Plačkovica, 2 away OGs)
+    m_home_og = next(p for p in pipe.partidos_df if str(p.get("id_partido")) == "1472088")
+    html_home = render_match_page(ctx, m_home_og)
+    snap_m = _re.search(
+        r'<script type="application/json" id="match-snapshot-data">(.*?)</script>', html_home, _re.DOTALL
+    )
+    assert snap_m is not None
+    snap = json.loads(snap_m.group(1))
+    assert len(snap["homeGoals"]) == 30
+    assert len(snap["awayGoals"]) == 0
+    assert sum(1 for g in snap["homeGoals"] if g["is_autogol"]) == 2
+
+    goals_home_m = _re.search(r'<div class="mp-goals-home">(.*?)</div><div class="mp-goals-away">(.*?)</div>', html_home, _re.DOTALL)
+    assert goals_home_m is not None
+    assert "Авалаџиска" in goals_home_m.group(1)
+    assert "Илијева" in goals_home_m.group(1)
+    assert goals_home_m.group(2) == ""
+
+    # Timeline must place own goals on the HOME side with own-goal label
+    assert _re.search(
+        r'<div class="mp-timeline-event home">.*?Авалаџиска.*?class="mp-og-label".*?<div class="mp-minute">36</div>',
+        html_home,
+        _re.DOTALL,
+    )
+    assert not _re.search(
+        r'<div class="mp-timeline-event visitor">.*?Авалаџиска',
+        html_home,
+        _re.DOTALL,
+    )
+
+    # 2. Home player scoring own goal for Away (542504: Skopje 2014 3-2 Kočani, 1 home OG at 34')
+    m_away_og = next(p for p in pipe.partidos_df if str(p.get("id_partido")) == "542504")
+    html_away = render_match_page(ctx, m_away_og)
+    snap_m2 = _re.search(
+        r'<script type="application/json" id="match-snapshot-data">(.*?)</script>', html_away, _re.DOTALL
+    )
+    assert snap_m2 is not None
+    snap2 = json.loads(snap_m2.group(1))
+    assert len(snap2["homeGoals"]) == 3
+    assert len(snap2["awayGoals"]) == 2
+    assert sum(1 for g in snap2["awayGoals"] if g["is_autogol"]) == 1
+    assert _re.search(
+        r'<div class="mp-timeline-event visitor">.*?<div class="mp-minute">34</div>.*?Шаќири.*?class="mp-og-label"',
+        html_away,
+        _re.DOTALL,
+    )
+
+
+def test_rjsmin_preserves_html_classes_and_spacing_in_js_assets() -> None:
+    import rjsmin
+
+    for js_path in sorted((REPO_ROOT / "assets" / "js").glob("*.js")):
+        mini = str(rjsmin.jsmin(js_path.read_text(encoding="utf-8")))
+        assert 'type="button"class=' not in mini, f"Nested template literal corrupted in {js_path.name}"
+        assert 'pcmp-h2h-tab${effH2HMode === "teammates" ? "active"' not in mini, (
+            f"rjsmin stripped leading space before active class in {js_path.name}"
+        )
+        assert "${esc(t.tabTeammates)}(" not in mini, (
+            f"rjsmin stripped space before count in {js_path.name}"
+        )
+
+
 
 
 

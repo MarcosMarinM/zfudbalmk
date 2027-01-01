@@ -1900,13 +1900,17 @@ function initializeTeamProfilePage() {
     else curStreakText = `${curCount} ${t.form_losses_in_row || 'losses in a row'}`;
     const curStreakSub = (curType !== 'L' && curUnbeaten > curCount) ? `${curUnbeaten} ${t.form_unbeaten_in_row || 'unbeaten'}` : '';
 
+    const formWinCtrlHtml = played.length > 5
+      ? `<div class="segmented-control" role="group">
+          <button type="button" class="seg-btn team-form-win-btn${formWindowSize === 5 ? ' active' : ''}" data-win="5">${t.form_last_5 || 'Last 5'}</button>
+          <button type="button" class="seg-btn team-form-win-btn${formWindowSize === 10 ? ' active' : ''}" data-win="10">${t.form_last_10 || 'Last 10'}</button>
+        </div>`
+      : '';
+
     let html = `<div class="team-form-card">
       <div class="team-form-header">
         <h4 class="team-form-title">${t.standings_form || 'Form'}</h4>
-        ${played.length > 5 ? `<div class="segmented-control" role="group">
-          <button type="button" class="seg-btn team-form-win-btn${formWindowSize === 5 ? ' active' : ''}" data-win="5">${t.form_last_5 || 'Last 5'}</button>
-          <button type="button" class="seg-btn team-form-win-btn${formWindowSize === 10 ? ' active' : ''}" data-win="10">${t.form_last_10 || 'Last 10'}</button>
-        </div>` : ''}
+        ${formWinCtrlHtml}
       </div>
       <div class="team-form-strip">`;
 
@@ -2396,10 +2400,13 @@ function initializeTeamProfilePage() {
       recentMatches: recentForStory
     } : null;
 
+    const h2hStoryBtnHtml = totalPlayed > 0
+      ? `<button type="button" class="player-contribute-btn zf-action-btn h2h-story-btn" id="h2h-story-btn">${t.share_story_btn || 'Summary image'}</button>`
+      : '';
     let html = `<div class="h2h-duel-toolbar">
       <button type="button" class="h2h-back-btn" id="h2h-back-all-btn">${t.h2h_back_to_all || '← All opponents'}</button>
       <div class="h2h-duel-actions">
-        ${totalPlayed > 0 ? `<button type="button" class="player-contribute-btn zf-action-btn h2h-story-btn" id="h2h-story-btn">${t.share_story_btn || 'Summary image'}</button>` : ''}
+        ${h2hStoryBtnHtml}
         <button type="button" class="player-contribute-btn zf-action-btn" id="h2h-copy-link-btn">${t.copy_link_btn || 'Copy link'}</button>
       </div>
     </div>`;
@@ -3332,15 +3339,21 @@ function initializeTodayWidget() {
         const suf = m[7] === 1 ? '*' : '';
         const pen = (m[8] !== null && m[9] !== null) ? ` (${m[8]}-${m[9]})` : '';
         const score = `${m[5]}-${m[6]}${suf}${pen}`;
+        const locLogoHtml = loc && loc[4]
+          ? `<img class="mini-logo" src="${escapeSearchHtml(loc[4])}" width="16" height="16" loading="lazy" alt=""/>`
+          : '';
+        const visLogoHtml = vis && vis[4]
+          ? `<img class="mini-logo" src="${escapeSearchHtml(vis[4])}" width="16" height="16" loading="lazy" alt=""/>`
+          : '';
         return `<a class="today-match-row" href="natprevari/${encodeURIComponent(m[0])}.html">
           <div class="today-match-meta">
             <span class="today-year-badge">${m[1]}</span>
             <span class="today-match-comp">${escapeSearchHtml(pickCompName(comp, lang))}</span>
           </div>
           <div class="today-match-line">
-            <span class="today-team today-team--home">${escapeSearchHtml(pickClubName(loc, lang))}${loc && loc[4] ? `<img class="mini-logo" src="${escapeSearchHtml(loc[4])}" width="16" height="16" loading="lazy" alt=""/>` : ''}</span>
+            <span class="today-team today-team--home">${escapeSearchHtml(pickClubName(loc, lang))}${locLogoHtml}</span>
             <span class="today-score">${escapeSearchHtml(score)}</span>
-            <span class="today-team today-team--away">${vis && vis[4] ? `<img class="mini-logo" src="${escapeSearchHtml(vis[4])}" width="16" height="16" loading="lazy" alt=""/>` : ''}${escapeSearchHtml(pickClubName(vis, lang))}</span>
+            <span class="today-team today-team--away">${visLogoHtml}${escapeSearchHtml(pickClubName(vis, lang))}</span>
           </div>
         </a>`;
       }).join('');

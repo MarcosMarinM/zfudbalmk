@@ -4,9 +4,11 @@ from __future__ import annotations
 from .collation import mk_sort_key, sort_mk, uca_root_sort_key
 from .minutes import (
     AFTER_MATCH_MINUTE,
+    HALF_TIME_MINUTE,
     calcular_minuto_sort,
     formatear_minuto_partido,
     is_after_match_minute,
+    is_half_time_minute,
     minuto_jugado_descanso,
 )
 from .names import normalize_for_join, reordenar_nombre_idempotente, str_squish
@@ -22,6 +24,7 @@ from .translit import (
 
 __all__ = [
     "AFTER_MATCH_MINUTE",
+    "HALF_TIME_MINUTE",
     "MAP_CYR_TO_LAT_DIACRITICS",
     "MAP_ID_PLAIN",
     "MAP_LATIN_DIACRITICS",
@@ -32,6 +35,7 @@ __all__ = [
     "generar_terminos_busqueda",
     "icu_title_case",
     "is_after_match_minute",
+    "is_half_time_minute",
     "is_latin",
     "latin_to_cyrillic_pipeline",
     "minuto_jugado_descanso",

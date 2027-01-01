@@ -2947,6 +2947,10 @@ a.mp-team-link:hover .mp-team-name { color: var(--accent-strong); }
 .mp-timeline-event .event-icon { font-size: 0.95rem; margin: 0; flex-shrink: 0; display: inline-flex; align-items: center; }
 .mp-timeline-event .player-name { font-size: 0.86rem; font-weight: 600; }
 .mp-timeline-event .sub-name { font-size: 0.76rem; }
+.mp-tl-player-wrap { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
+.mp-timeline-event.home .mp-tl-player-wrap { justify-content: flex-end; }
+.mp-tl-player-wrap .player-name { display: inline; }
+.mp-tl-player-wrap .mp-og-label { margin-left: 0; }
 .mp-minute {
   font-size: 0.78rem;
   font-weight: 700;

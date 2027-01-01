@@ -14,7 +14,12 @@ from ..dictionaries import (
     resolver_club_canonico,
 )
 from ..stats.cup_bracket import crear_mapa_claves_ronda_copa
-from ..text.minutes import calcular_minuto_sort, formatear_minuto_partido, is_after_match_minute
+from ..text.minutes import (
+    calcular_minuto_sort,
+    formatear_minuto_partido,
+    is_after_match_minute,
+    is_half_time_minute,
+)
 from ..text.names import str_squish
 from ..text.slug import generar_id_seguro
 from .calendars import render_cal_subscribe_widget
@@ -106,7 +111,17 @@ def _safe_val(value: Any, fallback: Any = None) -> str | None:
     return None
 
 
+_HALF_TIME_SPANS_HTML = (
+    '<span class="lang-mk">\u041d\u0430 \u043f\u043e\u043b\u0443\u0432\u0440\u0435\u043c\u0435</span>'
+    '<span class="lang-sq">N\u00eb pushim</span>'
+    '<span class="lang-es">En el descanso</span>'
+    '<span class="lang-en">At half-time</span>'
+)
+
+
 def _fmt_minute_html(ctx: SiteContext, minuto: Any) -> str:
+    if is_half_time_minute(minuto):
+        return _HALF_TIME_SPANS_HTML
     if minuto is None or isinstance(minuto, bool) or is_after_match_minute(minuto):
         return t_html(ctx, "match_timeline_after_match")
     try:
@@ -119,6 +134,13 @@ def _fmt_minute_html(ctx: SiteContext, minuto: Any) -> str:
 
 
 def _fmt_timeline_minute_html(ctx: SiteContext, minuto: Any) -> str:
+    if is_half_time_minute(minuto):
+        return (
+            '<span class="lang-mk" title="\u041d\u0430 \u043f\u043e\u043b\u0443\u0432\u0440\u0435\u043c\u0435">\u041f\u0412</span>'
+            '<span class="lang-sq" title="N\u00eb pushim">PU</span>'
+            '<span class="lang-es" title="En el descanso">DE</span>'
+            '<span class="lang-en" title="At half-time">HT</span>'
+        )
     if is_after_match_minute(minuto):
         return (
             '<span class="lang-mk" title="\u041f\u043e \u043d\u0430\u0442\u043f\u0440\u0435\u0432\u0430\u0440\u043e\u0442">\u041f\u041d</span>'
@@ -156,6 +178,122 @@ def _canonical_team_name(ctx: SiteContext, team_name: Any) -> str | None:
     return ctx.entidad_by_tname_lower.get(tn, str(team_name))
 
 
+def _match_team_side(
+    ctx: SiteContext,
+    team_val: Any,
+    *,
+    local_mk: str,
+    visit_mk: str,
+    loc_norm: str,
+    vis_norm: str,
+    loc_nosp: str,
+    vis_nosp: str,
+    raw_loc_norm: str | None,
+    raw_vis_norm: str | None,
+) -> bool | None:
+    """Resolve whether *team_val* refers to the home (True), away (False), or unknown (None) team."""
+    if team_val is None:
+        return None
+    tv = str(team_val).strip()
+    if not tv:
+        return None
+    if tv == local_mk:
+        return True
+    if tv == visit_mk:
+        return False
+    tv_norm = _norm_team_name(tv)
+    orig = ctx.entidad_by_tname_lower.get(tv_norm) if tv_norm else None
+    canon = orig if orig is not None else tv
+    canon_norm = _norm_team_name(canon)
+    if canon == local_mk:
+        return True
+    if canon == visit_mk:
+        return False
+    if canon_norm and canon_norm == loc_norm:
+        return True
+    if canon_norm and canon_norm == vis_norm:
+        return False
+    if tv_norm and tv_norm == loc_norm:
+        return True
+    if tv_norm and tv_norm == vis_norm:
+        return False
+    if canon_norm and raw_loc_norm and canon_norm == raw_loc_norm:
+        return True
+    if canon_norm and raw_vis_norm and canon_norm == raw_vis_norm:
+        return False
+    if tv_norm and raw_loc_norm and tv_norm == raw_loc_norm:
+        return True
+    if tv_norm and raw_vis_norm and tv_norm == raw_vis_norm:
+        return False
+    if canon_norm and loc_norm and re.search(re.escape(loc_norm), canon_norm, re.IGNORECASE):
+        return True
+    if canon_norm and vis_norm and re.search(re.escape(vis_norm), canon_norm, re.IGNORECASE):
+        return False
+    if tv_norm and loc_norm and re.search(re.escape(loc_norm), tv_norm, re.IGNORECASE):
+        return True
+    if tv_norm and vis_norm and re.search(re.escape(vis_norm), tv_norm, re.IGNORECASE):
+        return False
+    if canon_norm and loc_nosp and loc_nosp in _RE_WS.sub("", canon_norm):
+        return True
+    if canon_norm and vis_nosp and vis_nosp in _RE_WS.sub("", canon_norm):
+        return False
+    if tv_norm and loc_nosp and loc_nosp in _RE_WS.sub("", tv_norm):
+        return True
+    if tv_norm and vis_nosp and vis_nosp in _RE_WS.sub("", tv_norm):
+        return False
+    return None
+
+
+def _resolve_goal_is_local(
+    ctx: SiteContext,
+    g: dict[str, Any],
+    *,
+    local_mk: str,
+    visit_mk: str,
+    raw_loc_norm: str | None,
+    raw_vis_norm: str | None,
+    ap_team_by_pid: dict[str, str],
+) -> bool | None:
+    """Return True if *g* is credited to the home team, False for away, or None if unresolved.
+
+    ``equipo_acreditado`` already denotes the beneficiary team (opposite of the scorer's team
+    for own goals) and must NEVER be flipped. Only when falling back to the player's own team
+    (lineup / ``equipo_jugadora`` / ``equipo``) do we invert for ``tipo == 'Autogol'``.
+    """
+    loc_norm = _norm_team_name(local_mk) or ""
+    vis_norm = _norm_team_name(visit_mk) or ""
+    loc_nosp = _RE_WS.sub("", loc_norm)
+    vis_nosp = _RE_WS.sub("", vis_norm)
+    kw = {
+        "local_mk": local_mk,
+        "visit_mk": visit_mk,
+        "loc_norm": loc_norm,
+        "vis_norm": vis_norm,
+        "loc_nosp": loc_nosp,
+        "vis_nosp": vis_nosp,
+        "raw_loc_norm": raw_loc_norm,
+        "raw_vis_norm": raw_vis_norm,
+    }
+
+    # 1. Credited team directly (never flip!)
+    ac_local = _match_team_side(ctx, g.get("equipo_acreditado"), **kw)
+    if ac_local is not None:
+        return ac_local
+
+    # 2. Fallback: player's own team (lineup -> equipo_jugadora -> equipo), flipped for Autogol
+    pl_local: bool | None = None
+    gid = str(g["id"]) if g.get("id") is not None else None
+    if gid and gid in ap_team_by_pid:
+        pl_local = _match_team_side(ctx, ap_team_by_pid[gid], **kw)
+    if pl_local is None:
+        pl_local = _match_team_side(ctx, g.get("equipo_jugadora"), **kw)
+    if pl_local is None:
+        pl_local = _match_team_side(ctx, g.get("equipo"), **kw)
+    if pl_local is None:
+        return None
+    return (not pl_local) if g.get("tipo") == "Autogol" else pl_local
+
+
 def _generar_cronologia(
     ctx: SiteContext,
     partido_info: dict[str, Any],
@@ -178,6 +316,7 @@ def _generar_cronologia(
 
     # Distinct (id, equipo) pairs from alineacion_partido (preserving many-to-many semantics)
     mapa_jug_eq: dict[str, list[str]] = defaultdict(list)
+    ap_team_by_pid: dict[str, str] = {}
     for ap in alineacion_partido:
         apid = ap.get("id")
         eq = ap.get("equipo")
@@ -186,46 +325,46 @@ def _generar_cronologia(
             eq_s = str(eq)
             if eq_s not in mapa_jug_eq[apid_s]:
                 mapa_jug_eq[apid_s].append(eq_s)
+            if apid_s not in ap_team_by_pid:
+                ap_team_by_pid[apid_s] = eq_s
 
     eventos: list[dict[str, Any]] = []
 
-    # Step 1: Goals
+    # Step 1: Goals (credited to beneficiary team, so own goals appear on the scoring team's side)
     for gol in goles_raw:
         gid = str(gol["id"]) if gol.get("id") is not None else None
-        eq_list = mapa_jug_eq.get(gid, [None]) if gid else [None]
-        for eq_canon in eq_list:
-            ea_coal = eq_canon if eq_canon is not None else (gol.get("equipo") if gol.get("equipo") is not None else gol.get("equipo_acreditado"))
-            ea_coal = _canonical_team_name(ctx, ea_coal)
-            ea_norm = _norm_team_name(ea_coal)
-            if raw_local is not None and ea_coal == raw_local:
-                ea_final = local_mk
-            elif raw_visit is not None and ea_coal == raw_visit:
-                ea_final = visit_mk
-            elif ea_norm is not None and raw_local_norm is not None and ea_norm == raw_local_norm:
-                ea_final = local_mk
-            elif ea_norm is not None and raw_visit_norm is not None and ea_norm == raw_visit_norm:
-                ea_final = visit_mk
-            elif ea_norm is not None and local_norm is not None and ea_norm == local_norm:
-                ea_final = local_mk
-            elif ea_norm is not None and visit_norm is not None and ea_norm == visit_norm:
-                ea_final = visit_mk
-            else:
-                ea_final = ea_coal
-
-            fb_name = _safe_val(gol.get("jugadora"), gid)
-            pr = _get_player_row_with_fallback(ctx, gid, fb_name)
-            eventos.append(
-                {
-                    "minuto": gol.get("minuto"),
-                    "icono": "\u26bd",
-                    "equipo_canonico_mk": ea_final,
-                    "tipo_evento": "autogol" if gol.get("tipo") == "Autogol" else "gol",
-                    "jugadora_id": gid,
-                    "jugadora_nombre": player_name_spans_from_row(ctx, pr),
-                    "jugadora_sub_id": None,
-                    "jugadora_sub_nombre": None,
-                }
+        is_loc_goal = _resolve_goal_is_local(
+            ctx,
+            gol,
+            local_mk=local_mk,
+            visit_mk=visit_mk,
+            raw_loc_norm=raw_local_norm,
+            raw_vis_norm=raw_visit_norm,
+            ap_team_by_pid=ap_team_by_pid,
+        )
+        if is_loc_goal is True:
+            ea_final: str | None = local_mk
+        elif is_loc_goal is False:
+            ea_final = visit_mk
+        else:
+            ea_final = _canonical_team_name(
+                ctx, gol.get("equipo_acreditado") or gol.get("equipo_jugadora") or gol.get("equipo")
             )
+
+        fb_name = _safe_val(gol.get("jugadora"), gid)
+        pr = _get_player_row_with_fallback(ctx, gid, fb_name)
+        eventos.append(
+            {
+                "minuto": gol.get("minuto"),
+                "icono": "\u26bd",
+                "equipo_canonico_mk": ea_final,
+                "tipo_evento": "autogol" if gol.get("tipo") == "Autogol" else "gol",
+                "jugadora_id": gid,
+                "jugadora_nombre": player_name_spans_from_row(ctx, pr),
+                "jugadora_sub_id": None,
+                "jugadora_sub_nombre": None,
+            }
+        )
 
     # Step 2: Cards (dedup yellow at same minute as double-yellow red)
     da_keys: set[tuple[str, str]] = set()
@@ -310,6 +449,8 @@ def _generar_cronologia(
         _proc_cambios(resumen_partido.get("cambios_visitante"), visit_mk)
 
     # Filter minuto not None, compute es_local, sort stably by calcular_minuto_sort
+    dur_val = partido_info.get("duracion_partido")
+    dur_partido = float(dur_val) if dur_val is not None else 90.0
     filtered: list[dict[str, Any]] = []
     for ev in eventos:
         m = ev["minuto"]
@@ -327,7 +468,7 @@ def _generar_cronologia(
             mf = float(m)
         except (TypeError, ValueError):
             mf = None
-        ev["_sort"] = calcular_minuto_sort(mf)
+        ev["_sort"] = calcular_minuto_sort(mf, duracion_partido=dur_partido)
         filtered.append(ev)
 
     filtered.sort(key=lambda ev: ev["_sort"])
@@ -778,14 +919,10 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
     tarjetas_partido = [_with_player(r) for r in tarjetas_raw]
     penales_partido = [_with_player(r) for r in penales_raw]
 
-    # Classify goals into home vs away
+    # Classify goals into home vs away (credited to beneficiary team; never double-flip equipo_acreditado)
     raw_pi = resumen_partido.get("partido_info") if resumen_partido else None
     raw_loc_norm = _norm_team_name(raw_pi.get("local") if raw_pi else None)
     raw_vis_norm = _norm_team_name(raw_pi.get("visitante") if raw_pi else None)
-    loc_norm = _norm_team_name(local_mk) or ""
-    vis_norm = _norm_team_name(visit_mk) or ""
-    loc_nosp = _RE_WS.sub("", loc_norm)
-    vis_nosp = _RE_WS.sub("", vis_norm)
 
     ap_team_by_pid: dict[str, str] = {}
     for ap in alineacion_partido:
@@ -800,90 +937,21 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
     goles_na_list: list[dict[str, Any]] = []
 
     for g in goles_partido:
-        eq = g.get("equipo")
-        eq_ac = g.get("equipo_acreditado")
-        eq_ac_norm = _norm_team_name(eq_ac)
-        orig_ac = ctx.entidad_by_tname_lower.get(eq_ac_norm) if eq_ac_norm else None
-        eq_ac_canon = orig_ac if orig_ac is not None else eq_ac
-        if eq_ac_canon == "":
-            eq_ac_canon = None
-        eq_ac_canon_norm = _norm_team_name(eq_ac_canon)
-        eq_norm = _norm_team_name(eq)
-
-        is_pl_local: bool | None = None
-        # 1. Exact original matches
-        if eq == local_mk:
-            is_pl_local = True
-        elif eq == visit_mk:
-            is_pl_local = False
-        elif eq_ac == local_mk:
-            is_pl_local = True
-        elif eq_ac == visit_mk:
-            is_pl_local = False
-        elif eq_ac_canon == local_mk:
-            is_pl_local = True
-        elif eq_ac_canon == visit_mk:
-            is_pl_local = False
-        # 2. Normalized exact matches
-        elif eq_ac_canon_norm is not None and eq_ac_canon_norm == loc_norm:
-            is_pl_local = True
-        elif eq_ac_canon_norm is not None and eq_ac_canon_norm == vis_norm:
-            is_pl_local = False
-        elif eq_ac_norm is not None and eq_ac_norm == loc_norm:
-            is_pl_local = True
-        elif eq_ac_norm is not None and eq_ac_norm == vis_norm:
-            is_pl_local = False
-        elif eq_norm is not None and eq_norm == loc_norm:
-            is_pl_local = True
-        elif eq_norm is not None and eq_norm == vis_norm:
-            is_pl_local = False
-        # 3. Raw resumen fallback
-        elif eq_ac_canon_norm is not None and raw_loc_norm is not None and eq_ac_canon_norm == raw_loc_norm:
-            is_pl_local = True
-        elif eq_ac_canon_norm is not None and raw_vis_norm is not None and eq_ac_canon_norm == raw_vis_norm:
-            is_pl_local = False
-        elif eq_ac_norm is not None and raw_loc_norm is not None and eq_ac_norm == raw_loc_norm:
-            is_pl_local = True
-        elif eq_ac_norm is not None and raw_vis_norm is not None and eq_ac_norm == raw_vis_norm:
-            is_pl_local = False
-        elif eq_norm is not None and raw_loc_norm is not None and eq_norm == raw_loc_norm:
-            is_pl_local = True
-        elif eq_norm is not None and raw_vis_norm is not None and eq_norm == raw_vis_norm:
-            is_pl_local = False
-        # 4. Fuzzy substring (regex/fixed)
-        elif eq_ac_canon_norm and loc_norm and re.search(loc_norm, eq_ac_canon_norm, re.IGNORECASE):
-            is_pl_local = True
-        elif eq_ac_canon_norm and vis_norm and re.search(vis_norm, eq_ac_canon_norm, re.IGNORECASE):
-            is_pl_local = False
-        elif eq_norm and loc_norm and re.search(loc_norm, eq_norm, re.IGNORECASE):
-            is_pl_local = True
-        elif eq_norm and vis_norm and re.search(vis_norm, eq_norm, re.IGNORECASE):
-            is_pl_local = False
-        # 4b. Space-stripped fixed
-        elif eq_ac_canon_norm and loc_nosp and loc_nosp in _RE_WS.sub("", eq_ac_canon_norm):
-            is_pl_local = True
-        elif eq_ac_canon_norm and vis_nosp and vis_nosp in _RE_WS.sub("", eq_ac_canon_norm):
-            is_pl_local = False
-        elif eq_norm and loc_nosp and loc_nosp in _RE_WS.sub("", eq_norm):
-            is_pl_local = True
-        elif eq_norm and vis_nosp and vis_nosp in _RE_WS.sub("", eq_norm):
-            is_pl_local = False
-
-        # 5. Lineup fallback
-        if is_pl_local is None and g.get("id") is not None:
-            eq_al = ap_team_by_pid.get(str(g["id"]))
-            if eq_al is not None:
-                is_pl_local = eq_al == local_mk
-
-        # 6. Flip for Autogol
-        if is_pl_local is None:
+        is_loc_goal = _resolve_goal_is_local(
+            ctx,
+            g,
+            local_mk=local_mk,
+            visit_mk=visit_mk,
+            raw_loc_norm=raw_loc_norm,
+            raw_vis_norm=raw_vis_norm,
+            ap_team_by_pid=ap_team_by_pid,
+        )
+        if is_loc_goal is None:
             goles_na_list.append(g)
+        elif is_loc_goal:
+            goles_local_list.append(g)
         else:
-            is_loc_goal = (not is_pl_local) if g.get("tipo") == "Autogol" else is_pl_local
-            if is_loc_goal:
-                goles_local_list.append(g)
-            else:
-                goles_visit_list.append(g)
+            goles_visit_list.append(g)
 
     def _min_sort_raw(g: dict[str, Any]) -> tuple[int, float]:
         m = g.get("minuto")
@@ -1034,9 +1102,18 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             return f'<p class="mp-timeline-no-events">{t_html(ctx, "match_timeline_no_events")}</p>'
         should_link = not is_nt_match or local_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430" or visit_mk == "\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0438\u0458\u0430"
         ev_htmls: list[str] = []
+        shown_half_time_divider = False
         shown_after_match_divider = False
         for e in cronologia:
+            is_ht = is_half_time_minute(e["minuto"])
             is_am = is_after_match_minute(e["minuto"])
+            if is_ht and not shown_half_time_divider:
+                shown_half_time_divider = True
+                ev_htmls.append(
+                    '<div class="mp-timeline-divider">'
+                    f"<span>{_HALF_TIME_SPANS_HTML}</span>"
+                    "</div>"
+                )
             if is_am and not shown_after_match_divider:
                 shown_after_match_divider = True
                 ev_htmls.append(
@@ -1045,7 +1122,7 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
                     "</div>"
                 )
             min_fmt = _fmt_timeline_minute_html(ctx, e["minuto"])
-            min_cls = "mp-minute is-after-match" if is_am else "mp-minute"
+            min_cls = "mp-minute is-after-match" if (is_am or is_ht) else "mp-minute"
             p_name = e["jugadora_nombre"] or ""
             jid = e["jugadora_id"]
             if should_link and jid:
@@ -1065,6 +1142,9 @@ def render_match_page(ctx: SiteContext, partido_info: dict[str, Any]) -> str:
             icon_el = f'<div class="event-icon">{e["icono"]}</div>'
             if e["tipo_evento"] == "cambio":
                 block = f'{icon_el}<div class="player-stack">{p_el}{sub_el}</div>'
+            elif e["tipo_evento"] == "autogol":
+                og_el = f'<span class="mp-og-label">{t_html(ctx, "own_goal_label")}</span>'
+                block = f'{icon_el}<span class="mp-tl-player-wrap">{p_el}{og_el}</span>'
             else:
                 block = f"{icon_el}{p_el}"
 

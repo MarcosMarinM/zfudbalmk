@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ..text.minutes import AFTER_MATCH_MINUTE
+from ..text.minutes import AFTER_MATCH_MINUTE, HALF_TIME_MINUTE
 
 Side = Literal["L", "V"]
 GoalType = Literal["Normal", "Penal", "Autogol"]
@@ -17,7 +17,7 @@ _RE_MINUTE_TEXT = re.compile(r"^(\d{1,3})(?:\+(\d{1,2}))?$")
 
 
 def parse_override_minute(value: str | int | None, *, allow_after_match: bool = False) -> int | None:
-    """Convert override minute ('90+2', 34, or 'AM' for cards) into integer encoding (902 / 34 / 999)."""
+    """Convert override minute ('90+2', 34, or 'DB'/'HT'/'AM' for cards) into integer encoding."""
     if value is None:
         return None
     if isinstance(value, int) and not isinstance(value, bool):
@@ -25,11 +25,15 @@ def parse_override_minute(value: str | int | None, *, allow_after_match: bool = 
     s = str(value).strip().rstrip("'")
     if not s:
         return None
-    if allow_after_match and s.upper() == "AM":
-        return AFTER_MATCH_MINUTE
+    if allow_after_match:
+        up = s.upper()
+        if up == "AM":
+            return AFTER_MATCH_MINUTE
+        if up in ("DB", "HT"):
+            return HALF_TIME_MINUTE
     m = _RE_MINUTE_TEXT.match(s)
     if not m:
-        hint = "'34', '90+2', or 'AM'" if allow_after_match else "'34' or '90+2'"
+        hint = "'34', '90+2', 'DB', or 'AM'" if allow_after_match else "'34' or '90+2'"
         raise ValueError(f"Invalid minute format: {value!r} (expected e.g. {hint})")
     base, added = m.group(1), m.group(2)
     if added is not None:

@@ -645,12 +645,16 @@
     const effH2HMode = h2hMode === "teammates" && shared.teammates.length > 0 ? "teammates" : "rivals";
     state.h2hMode = effH2HMode;
 
+    const teammatesTabHtml = shared.teammates.length > 0
+      ? `<button type="button" class="pcmp-h2h-tab${effH2HMode === "teammates" ? " active" : ""}" data-pcmp-h2h="teammates">${esc(t.tabTeammates)} (${shared.teammates.length})</button>`
+      : "";
+
     html += `<div class="pcmp-section">
       <div class="pcmp-h2h-head">
         <h4 class="pcmp-section-title">${esc(t.secH2H)}</h4>
         <div class="pcmp-h2h-tabs" role="tablist">
           <button type="button" class="pcmp-h2h-tab${effH2HMode === "rivals" ? " active" : ""}" data-pcmp-h2h="rivals">${esc(t.tabRivals)} (${shared.rivals.length})</button>
-          ${shared.teammates.length > 0 ? `<button type="button" class="pcmp-h2h-tab${effH2HMode === "teammates" ? " active" : ""}" data-pcmp-h2h="teammates">${esc(t.tabTeammates)} (${shared.teammates.length})</button>` : ""}
+          ${teammatesTabHtml}
         </div>
       </div>`;
 
@@ -680,6 +684,10 @@
         const pctD = (dr / totD) * 100;
         const pctL = (wB / totD) * 100;
 
+        const tugSegW = pctW > 0 ? `<div class="h2h-tug-seg--w" style="width:${pctW.toFixed(1)}%"></div>` : "";
+        const tugSegD = pctD > 0 ? `<div class="h2h-tug-seg--d" style="width:${pctD.toFixed(1)}%"></div>` : "";
+        const tugSegL = pctL > 0 ? `<div class="h2h-tug-seg--l" style="width:${pctL.toFixed(1)}%"></div>` : "";
+
         html += `<div class="pcmp-duel-summary">
           <div class="pcmp-duel-trio">
             <div class="pcmp-trio-item"><span class="pcmp-trio-num pcmp-trio-num--w">${wA}</span><span class="pcmp-trio-lbl">${esc(nameA)}</span></div>
@@ -687,9 +695,9 @@
             <div class="pcmp-trio-item"><span class="pcmp-trio-num pcmp-trio-num--l">${wB}</span><span class="pcmp-trio-lbl">${esc(nameB)}</span></div>
           </div>
           <div class="h2h-tug-bar">
-            ${pctW > 0 ? `<div class="h2h-tug-seg--w" style="width:${pctW.toFixed(1)}%"></div>` : ""}
-            ${pctD > 0 ? `<div class="h2h-tug-seg--d" style="width:${pctD.toFixed(1)}%"></div>` : ""}
-            ${pctL > 0 ? `<div class="h2h-tug-seg--l" style="width:${pctL.toFixed(1)}%"></div>` : ""}
+            ${tugSegW}
+            ${tugSegD}
+            ${tugSegL}
           </div>
           <div class="pcmp-duel-kpis">
             <div class="pcmp-duel-kpi"><span class="pcmp-kpi-lbl">${esc(t.duelGoals)}</span><span class="pcmp-kpi-val">${gA} : ${gB}</span></div>

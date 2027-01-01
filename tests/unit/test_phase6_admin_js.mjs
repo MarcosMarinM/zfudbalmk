@@ -213,14 +213,17 @@ async function testValidators() {
   assert.equal(ovWarn.ok, true);
   assert.equal(ovWarn.warnings.length, 1);
 
-  // After-match ("AM") minute accepted for cards and rejected for goals
+  // After-match ("AM") and During-break ("DB"/"HT") minutes accepted for cards and rejected for goals
   const ovAmCard = V.validateMatchOverride({
     schema: 1,
     id_partido: 9950256,
-    reason: "Post-match card",
+    reason: "Post-match & half-time cards",
     cards: {
       mode: "replace",
-      items: [{ side: "L", jugadora: "Хава Мустафа", minuto: "AM", tipo: "Roja" }],
+      items: [
+        { side: "L", jugadora: "Хава Мустафа", minuto: "AM", tipo: "Roja" },
+        { side: "V", jugadora: "Драгана Костова", minuto: "DB", tipo: "Amarilla" },
+      ],
     },
   });
   assert.equal(ovAmCard.ok, true);
@@ -228,21 +231,32 @@ async function testValidators() {
   const ovAmGoal = V.validateMatchOverride({
     schema: 1,
     id_partido: 9950256,
-    reason: "Invalid AM goal",
+    reason: "Invalid AM/DB goal",
     goals: {
       mode: "replace",
-      items: [{ side: "L", jugadora: "A", minuto: "AM", tipo: "Normal" }],
+      items: [{ side: "L", jugadora: "A", minuto: "DB", tipo: "Normal" }],
     },
   });
   assert.equal(ovAmGoal.ok, false);
 
   const builtAm = Editor.buildMatchOverridePayload({
     id_partido: 9950256,
-    reason: "Post-match card",
-    initial: { cards: [{ side: "L", jugadora: "Хава Мустафа", minuto: "", dorsal: 7, tipo: "Roja" }] },
-    current: { cards: [{ side: "L", jugadora: "Хава Мустафа", minuto: "am", dorsal: 7, tipo: "Roja" }] },
+    reason: "Post-match & half-time cards",
+    initial: {
+      cards: [
+        { side: "L", jugadora: "Хава Мустафа", minuto: "", dorsal: 7, tipo: "Roja" },
+        { side: "V", jugadora: "Драгана Костова", minuto: "", dorsal: 9, tipo: "Amarilla" },
+      ],
+    },
+    current: {
+      cards: [
+        { side: "L", jugadora: "Хава Мустафа", minuto: "am", dorsal: 7, tipo: "Roja" },
+        { side: "V", jugadora: "Драгана Костова", minuto: "ht", dorsal: 9, tipo: "Amarilla" },
+      ],
+    },
   });
   assert.equal(builtAm.payload.cards.items[0].minuto, "AM");
+  assert.equal(builtAm.payload.cards.items[1].minuto, "DB");
 
   // Manual match ID < 900000000 rejected
   const mmBad = V.validateManualMatch({

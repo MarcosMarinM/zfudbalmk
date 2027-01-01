@@ -30,6 +30,7 @@
     knownCompIds: new Set(),
     officialIds: new Set(),
     overrideMatchIds: new Set(),
+    healthStaged: new Map(),
   };
 
   function $(id) {
@@ -521,14 +522,17 @@
     $("ed-json-preview").textContent = JSON.stringify(payload, null, 2);
     const dirtyBox = $("ed-dirty-summary");
     const saveBtn = $("btn-ed-save");
+    const stageBtn = $("btn-ed-stage");
     if (changedSections.length > 0) {
       dirtyBox.textContent = `Secciones incluidas en el parche: ${changedSections.join(", ")}.`;
       dirtyBox.className = "tag tag-override";
       saveBtn.disabled = false;
+      if (stageBtn) stageBtn.disabled = Boolean(state.activeMatch.is_manual);
     } else {
       dirtyBox.textContent = "Sin cambios en el acta todavía. Edita cualquier pestaña arriba y pulsa Guardar.";
       dirtyBox.className = "muted";
       saveBtn.disabled = true;
+      if (stageBtn) stageBtn.disabled = true;
     }
   }
 
@@ -954,7 +958,45 @@
     }
   }
 
+  function renderHealthStagingBar() {
+    const bar = $("health-staging-bar");
+    const cnt = $("health-staged-count");
+    const list = $("health-staged-list");
+    const commitBtn = $("btn-health-stage-commit");
+    if (!bar || !list) return;
+    const items = Array.from(state.healthStaged.values());
+    bar.classList.toggle("hidden", items.length === 0);
+    if (cnt) cnt.textContent = String(items.length);
+    if (commitBtn) commitBtn.textContent = `Publicar lote (${items.length})`;
+    clearNode(list);
+    for (const item of items) {
+      const btnRm = el("button", { type: "button", class: "btn btn-sm", text: "Quitar" });
+      btnRm.addEventListener("click", () => {
+        state.healthStaged.delete(item.key);
+        renderDataHealthTab();
+      });
+      list.appendChild(
+        el("div", { class: "contrib-staging-row" }, [
+          el("span", null, [
+            el("strong", { text: item.label }),
+            document.createTextNode(` — ${item.summary}`),
+          ]),
+          btnRm,
+        ])
+      );
+    }
+  }
+
+  function isMatchStagedInHealth(mid) {
+    const midStr = String(mid);
+    for (const item of state.healthStaged.values()) {
+      if (item.matchId === midStr) return true;
+    }
+    return false;
+  }
+
   function renderDataHealthTab() {
+    renderHealthStagingBar();
     const dh = state.meta && state.meta.data_health;
     const kpiGrid = $("health-kpi-grid");
     const badge = $("health-badge");
@@ -1059,24 +1101,29 @@
             : "Ocultar esta notificación de Salud de datos",
         });
         btnDismiss.addEventListener("click", () => {
-          prepareCommit(
-            [
-              {
-                path: "health_ignored.txt",
-                intent: {
-                  op: "upsert",
-                  id_partido: String(a.id_partido),
-                  kind: ignKind,
-                  reason: ignReason,
-                },
-              },
-            ],
-            isCardOnly
-              ? `admin: mark match ${a.id_partido} missing-minute cards as post-match`
-              : `admin: dismiss missing-minute alert for match ${a.id_partido}`,
-            { ok: true, errors: [], warnings: [] }
-          );
+          const midStr = String(a.id_partido);
+          state.healthStaged.set(`hi:${midStr}:${ignKind}`, {
+            key: `hi:${midStr}:${ignKind}`,
+            matchId: midStr,
+            path: "health_ignored.txt",
+            intent: {
+              op: "upsert",
+              id_partido: midStr,
+              kind: ignKind,
+              reason: ignReason,
+            },
+            label: `#${midStr} · ${a.local} – ${a.visitante}`,
+            summary: isCardOnly ? "Marcar tarjetas como pos-partido" : "Ignorar aviso de minuto",
+            warnings: [],
+          });
+          renderDataHealthTab();
         });
+        const incTd = el("td");
+        incTd.appendChild(document.createTextNode(parts.join(" · ")));
+        if (isMatchStagedInHealth(a.id_partido)) {
+          incTd.appendChild(document.createTextNode(" "));
+          incTd.appendChild(el("span", { class: "tag tag-staged", text: "En lote" }));
+        }
         anBody.appendChild(
           el("tr", null, [
             el("td", { class: "num", text: a.id_partido }),
@@ -1084,7 +1131,7 @@
             el("td", { text: a.comp }),
             el("td", { text: a.fecha || "-" }),
             el("td", { text: `${a.local} – ${a.visitante}` }),
-            el("td", { text: parts.join(" · ") }),
+            incTd,
             el("td", { class: "row-inline" }, [btnEdit, btnDismiss]),
           ])
         );
@@ -1106,16 +1153,17 @@
         if (ig.cards_no_min > 0) parts.push(`${ig.cards_no_min} tarjeta(s)`);
         const btnRestore = el("button", { type: "button", class: "btn btn-sm", text: "Restaurar" });
         btnRestore.addEventListener("click", () => {
-          prepareCommit(
-            [
-              {
-                path: "health_ignored.txt",
-                intent: { op: "delete", id_partido: String(ig.id_partido), kind: ig.kind },
-              },
-            ],
-            `admin: restore data health alert for match ${ig.id_partido}`,
-            { ok: true, errors: [], warnings: [] }
-          );
+          const midStr = String(ig.id_partido);
+          state.healthStaged.set(`hi-del:${midStr}:${ig.kind}`, {
+            key: `hi-del:${midStr}:${ig.kind}`,
+            matchId: midStr,
+            path: "health_ignored.txt",
+            intent: { op: "delete", id_partido: midStr, kind: ig.kind },
+            label: `#${midStr} · ${ig.local} – ${ig.visitante}`,
+            summary: "Restaurar aviso en Salud de datos",
+            warnings: [],
+          });
+          renderDataHealthTab();
         });
         ignBody.appendChild(
           el("tr", null, [
@@ -1274,9 +1322,30 @@
     const dh = state.meta && state.meta.data_health;
     if (!dh) return;
     const hiOps = (operations || []).filter((o) => o.path === "health_ignored.txt");
-    if (!hiOps.length) return;
+    const ovOps = (operations || []).filter((o) => o.path && o.path.startsWith("overrides/matches/"));
+    if (!hiOps.length && !ovOps.length) return;
     dh.event_anomalies = Array.isArray(dh.event_anomalies) ? dh.event_anomalies : [];
     dh.ignored_anomalies = Array.isArray(dh.ignored_anomalies) ? dh.ignored_anomalies : [];
+
+    for (const opObj of ovOps) {
+      const payload = opObj.intent && opObj.intent.payload;
+      if (!payload || !payload.id_partido) continue;
+      const mid = String(payload.id_partido);
+      const idx = dh.event_anomalies.findIndex((a) => String(a.id_partido) === mid);
+      if (idx === -1) continue;
+      const cur = { ...dh.event_anomalies[idx] };
+      if (payload.cards && Array.isArray(payload.cards.items)) {
+        cur.cards_no_min = payload.cards.items.filter((c) => !String(c.minuto || "").trim()).length;
+      }
+      if (payload.goals && Array.isArray(payload.goals.items)) {
+        cur.goals_no_min = payload.goals.items.filter((g) => !String(g.minuto || "").trim()).length;
+      }
+      if ((cur.goals_no_min || 0) <= 0 && (cur.cards_no_min || 0) <= 0) {
+        dh.event_anomalies.splice(idx, 1);
+      } else {
+        dh.event_anomalies[idx] = cur;
+      }
+    }
 
     for (const opObj of hiOps) {
       const it = opObj.intent || {};
@@ -1356,6 +1425,9 @@
       $("modal-commit").classList.add("hidden");
       $("modal-match").classList.add("hidden");
       if (res.local) {
+        if (state.pendingCommit && state.pendingCommit.fromHealthBatch) {
+          state.healthStaged.clear();
+        }
         applyHealthIgnoredOptimistically(operations);
         showBanner(
           `Guardado en local (${res.changedPaths.join(", ")}). Validación Pydantic OK. Pulsa «Build y previsualizar» para ver el resultado.`,
@@ -1364,6 +1436,9 @@
       } else if (res.noop) {
         showBanner("No hubo cambios efectivos respecto a la rama remota.", "warn");
       } else {
+        if (state.pendingCommit && state.pendingCommit.fromHealthBatch) {
+          state.healthStaged.clear();
+        }
         applyHealthIgnoredOptimistically(operations);
         showBanner(
           `Commit ${res.commitSha.slice(0, 7)} publicado en ${state.branch} (${res.attempts} intento/s).`,
@@ -1455,20 +1530,46 @@
           (a) => (a.cards_no_min || 0) > 0 && (a.goals_no_min || 0) === 0
         );
         if (!cardOnly.length) return;
-        const ops = cardOnly.map((a) => ({
-          path: "health_ignored.txt",
-          intent: {
-            op: "upsert",
-            id_partido: String(a.id_partido),
-            kind: "cards",
-            reason: "Pos-partido",
-          },
-        }));
+        for (const a of cardOnly) {
+          const midStr = String(a.id_partido);
+          state.healthStaged.set(`hi:${midStr}:cards`, {
+            key: `hi:${midStr}:cards`,
+            matchId: midStr,
+            path: "health_ignored.txt",
+            intent: {
+              op: "upsert",
+              id_partido: midStr,
+              kind: "cards",
+              reason: "Pos-partido",
+            },
+            label: `#${midStr} · ${a.local} – ${a.visitante}`,
+            summary: "Marcar tarjetas como pos-partido",
+            warnings: [],
+          });
+        }
+        renderDataHealthTab();
+      });
+    }
+    const btnHealthStageClear = $("btn-health-stage-clear");
+    if (btnHealthStageClear) {
+      btnHealthStageClear.addEventListener("click", () => {
+        state.healthStaged.clear();
+        renderDataHealthTab();
+      });
+    }
+    const btnHealthStageCommit = $("btn-health-stage-commit");
+    if (btnHealthStageCommit) {
+      btnHealthStageCommit.addEventListener("click", () => {
+        const items = Array.from(state.healthStaged.values());
+        if (!items.length) return;
+        const ops = items.map((it) => ({ path: it.path, intent: it.intent }));
+        const warnings = items.flatMap((it) => it.warnings || []);
         prepareCommit(
           ops,
-          `admin: mark ${cardOnly.length} missing-minute card matches as post-match`,
-          { ok: true, errors: [], warnings: [] }
+          `admin: apply ${items.length} data health updates`,
+          { ok: true, errors: [], warnings }
         );
+        if (state.pendingCommit) state.pendingCommit.fromHealthBatch = true;
       });
     }
     for (const hid of ["health-pl-missing", "health-pl-search"]) {
@@ -1541,6 +1642,56 @@
       $(id).addEventListener("change", syncGeneralFromInputs);
     }
     $("ed-reason").addEventListener("input", updateEditorBadgesAndSummary);
+
+    // Stage Visual Match Override into Salud de datos batch tray
+    const btnEdStage = $("btn-ed-stage");
+    if (btnEdStage) {
+      btnEdStage.addEventListener("click", () => {
+        if (!state.activeMatch || !state.editorCurrent || state.activeMatch.is_manual) return;
+        const mid = String(state.activeMatch.id_partido);
+        const raw = state.activeMatchDetail && state.activeMatchDetail.raw;
+        const existingOv = state.activeMatchDetail && state.activeMatchDetail.override;
+        let reason = $("ed-reason").value.trim();
+        const { payload: probePayload, changedSections } = Editor.buildMatchOverridePayload({
+          id_partido: mid,
+          reason: reason || "Update card minutes (AM/DB)",
+          base_payload_hash: raw && raw.payload_hash ? raw.payload_hash : null,
+          initial: state.editorInitial,
+          current: state.editorCurrent,
+          existingOverride: existingOv,
+          hasOfficialResult: state.officialIds.has(mid),
+        });
+        if (!reason && changedSections.length === 1 && changedSections[0].startsWith("Tarjetas")) {
+          reason = "Update card minutes (AM/DB)";
+          $("ed-reason").value = reason;
+        }
+        const payload = { ...probePayload, reason };
+        const val = Validators.validateMatchOverride(payload, { officialIds: state.officialIds });
+        if (changedSections.length === 0) {
+          val.ok = false;
+          val.errors.push("No se ha detectado ningún cambio en el acta.");
+        }
+        if (!val.ok) {
+          showBanner(val.errors.join(" | "), "err");
+          return;
+        }
+        state.healthStaged.set(`ov:${mid}`, {
+          key: `ov:${mid}`,
+          matchId: mid,
+          path: `overrides/matches/${mid}.json`,
+          intent: { op: "upsert", payload },
+          label: `#${mid} · ${state.activeMatch.local || "?"} – ${state.activeMatch.visitante || "?"}`,
+          summary: `Parche acta: ${changedSections.join(", ")}`,
+          warnings: val.warnings || [],
+        });
+        $("modal-match").classList.add("hidden");
+        renderDataHealthTab();
+        showBanner(
+          `Partido #${mid} añadido al lote de Salud de datos (${state.healthStaged.size} cambio/s pendientes).`,
+          "ok"
+        );
+      });
+    }
 
     // Save Visual Match Override (or Manual Match edit)
     $("btn-ed-save").addEventListener("click", () => {

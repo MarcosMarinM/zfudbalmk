@@ -581,6 +581,21 @@
 
         <div id="health-kpi-grid" class="health-kpi-grid"></div>
 
+        <!-- Staging tray for batching Salud de datos edits & dismissals into one commit -->
+        <div id="health-staging-bar" class="contrib-staging-bar hidden">
+          <div class="contrib-staging-head">
+            <div>
+              <strong>Lote pendiente de Salud de datos (<span id="health-staged-count">0</span>)</strong>
+              <span class="muted">Revisa los partidos que quieras (editar tarjetas AM/DB o marcar pos-partido) y publícalo todo de golpe.</span>
+            </div>
+            <div class="row-inline">
+              <button type="button" id="btn-health-stage-clear" class="btn btn-sm">Vaciar lote</button>
+              <button type="button" id="btn-health-stage-commit" class="btn btn-primary btn-sm">Publicar lote</button>
+            </div>
+          </div>
+          <div id="health-staged-list" class="contrib-staging-list"></div>
+        </div>
+
         <!-- A. Actas con eventos sin minuto -->
         <div class="section-card">
           <div class="health-section-head">
@@ -1407,6 +1422,7 @@
           </div>
           <div class="row-inline">
             <button type="button" id="btn-ed-delete" class="btn btn-danger hidden">Eliminar parche</button>
+            <button type="button" id="btn-ed-stage" class="btn" disabled>Añadir al lote</button>
             <button type="button" id="btn-ed-save" class="btn btn-primary" disabled>Guardar correcciones del acta</button>
           </div>
         </div>

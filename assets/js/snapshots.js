@@ -210,6 +210,33 @@ function snapshotText(ctx, text, x, y, maxWidth, size, weight, color, align, bas
     if (supportsTracking) ctx.letterSpacing = '0px';
 }
 
+function snapshotTextTight(ctx, text, x, y, maxWidth, size, weight, color, align, baseline, trackingEm, minTrackingEm) {
+    var supportsTracking = typeof ctx.letterSpacing === 'string';
+    var fontSize = size;
+    var tr = trackingEm || 0;
+    var minTr = typeof minTrackingEm === 'number' ? minTrackingEm : -0.095;
+    var applyFont = function (fs, tEm) {
+      snapshotFont(ctx, weight, fs);
+      if (supportsTracking) ctx.letterSpacing = (tEm * fs).toFixed(2) + 'px';
+    };
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = baseline;
+    applyFont(fontSize, tr);
+    if (supportsTracking) {
+      while (ctx.measureText(text).width > maxWidth && tr > minTr) {
+        tr = Math.max(minTr, +(tr - 0.005).toFixed(4));
+        applyFont(fontSize, tr);
+      }
+    }
+    while (fontSize > 14 && ctx.measureText(text).width > maxWidth) {
+      fontSize -= 1;
+      applyFont(fontSize, tr);
+    }
+    ctx.fillText(text, x, y);
+    if (supportsTracking) ctx.letterSpacing = '0px';
+}
+
 function snapshotFits(ctx, text, maxWidth, size, weight, trackingEm) {
     var supportsTracking = typeof ctx.letterSpacing === 'string';
     snapshotFont(ctx, weight, size);
@@ -2176,8 +2203,8 @@ function drawPlayerCompareStorySnapshot(ctx, W, H, data) {
     drawStoryCrestTile(ctx, data.logoB, rightCx, crestY, 156, 28, BORDER);
     snapshotText(ctx, 'VS', W / 2, crestY, 140, 52, '600', ACCENT, 'center', 'middle', -0.02);
 
-    snapshotText(ctx, data.nameA || '', leftCx, 566, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
-    snapshotText(ctx, data.nameB || '', rightCx, 566, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
+    snapshotTextTight(ctx, data.nameA || '', leftCx, 566, 430, 42, '600', TEXT, 'center', 'middle', -0.02, -0.095);
+    snapshotTextTight(ctx, data.nameB || '', rightCx, 566, 430, 42, '600', TEXT, 'center', 'middle', -0.02, -0.095);
 
     if (data.posA) snapshotText(ctx, data.posA, leftCx, 612, 200, 25, '600', ACCENT, 'center', 'middle', 0);
     if (data.posB) snapshotText(ctx, data.posB, rightCx, 612, 200, 25, '600', ACCENT, 'center', 'middle', 0);
@@ -2267,8 +2294,8 @@ function drawClubH2HStorySnapshot(ctx, W, H, data) {
     snapshotText(ctx, String(data.totalPlayed || 0), W / 2, crestY - 12, 180, 66, '600', ACCENT, 'center', 'middle', -0.02);
     snapshotText(ctx, String(data.matchesLabel || '').toUpperCase(), W / 2, crestY + 40, 200, 24, '600', MUTED, 'center', 'middle', 0.01);
 
-    snapshotText(ctx, data.nameA || '', leftCx, 610, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
-    snapshotText(ctx, data.nameB || '', rightCx, 610, 410, 42, '600', TEXT, 'center', 'middle', -0.02);
+    snapshotTextTight(ctx, data.nameA || '', leftCx, 610, 430, 42, '600', TEXT, 'center', 'middle', -0.02, -0.095);
+    snapshotTextTight(ctx, data.nameB || '', rightCx, 610, 430, 42, '600', TEXT, 'center', 'middle', -0.02, -0.095);
 
     // Big W / D / L summary strip
     var padX = card.x + 60;
